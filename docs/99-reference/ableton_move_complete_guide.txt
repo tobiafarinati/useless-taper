@@ -1,0 +1,1345 @@
+================================================================================
+ABLETON MOVE — GUIDA COMPLETA PER LLM
+Estratta dal manuale ufficiale (2024) + organizzata per massima leggibilità
+================================================================================
+
+INDICE
+------
+1.  Cos'è Ableton Move — panoramica generale
+2.  Specifiche hardware
+3.  Connessioni fisiche
+4.  Controlli fisici — descrizione dettagliata
+5.  Accensione e setup iniziale
+6.  Menu Setup — opzioni di configurazione
+7.  Move Manager — gestione file via browser
+8.  Connettività (Audio, MIDI, Link, Cloud)
+9.  Modalità operative — Standalone vs Control Live
+10. Concetti fondamentali (Set, Track, Clip, Preset)
+11. Set Overview — gestione dei Set
+12. Strumenti ed effetti — Track Preset
+13. Note Mode — suonare e sequenziare
+14. Layout pad, scale e ottave
+15. Tempo, Groove e Metronomo
+16. Editing note e step
+17. Editing clip (Loop Mode)
+18. Workflow Settings
+19. Recording e Capturing
+20. Sampling
+21. Mixing e volume
+22. Session Mode
+23. Control Live Mode (controller per Ableton Live)
+24. USB Operation Modes
+25. Riferimento completo controlli
+26. Glossario termini
+
+================================================================================
+1. COS'È ABLETON MOVE
+================================================================================
+
+Ableton Move è uno strumento standalone compatto e portatile progettato per
+catturare e performare composizioni spontanee in movimento. È il dispositivo
+ideale per la creazione musicale rapida e intuitiva senza bisogno di computer.
+
+Caratteristiche principali:
+- Funziona in autonomia (Standalone Mode) senza computer
+- Si integra con l'ecosistema Ableton: Note, Live, Push
+- Può essere usato come controller per Ableton Live (Control Live Mode)
+- Può essere usato come interfaccia audio
+- Si sincronizza con altri dispositivi via Ableton Link (Wi-Fi o cablato)
+- Trasferimento Set su cloud (Ableton Cloud)
+- Sampling integrato (microfono, linea in, resample)
+- Connessione dispositivi MIDI via USB-A
+
+================================================================================
+2. SPECIFICHE HARDWARE
+================================================================================
+
+DISPLAY:
+- 1.3" OLED bianco, risoluzione 128×64 pixel
+
+CONTROLLI:
+- 32 pad in silicone morbido, velocity-sensitive, retroilluminati
+- Wheel (rotella) touch-sensitive, clickable (conferma selezioni)
+- 9 encoder ad alta risoluzione, touch-sensitive (8 encoder device + 1 volume)
+- 16 step button retroilluminati multifunzione (sequencer + funzioni shift)
+- 20 pulsanti retroilluminati per navigazione, record, loop, ecc.
+
+AUDIO:
+- Uscita stereo: jack 3.5 mm
+- Ingresso stereo: jack 3.5 mm
+- Microfono incorporato
+- Speaker incorporato
+
+CONNETTIVITÀ:
+- Wi-Fi integrato
+- USB-A (MIDI device, max 500 mA power supply)
+- USB-C (alimentazione, computer, audio interface)
+
+PROCESSORE:
+- Quad-core ARM Cortex-A72
+- 2 GB RAM
+- 64 GB SD Card integrata
+
+BATTERIA:
+- Ricaricabile, durata ~4 ore di utilizzo
+- Ricarica via USB-C (almeno 7.5W per caricare mentre in uso)
+
+================================================================================
+3. CONNESSIONI FISICHE
+================================================================================
+
+Sul retro del dispositivo:
+
+1. POWER BUTTON — pulsante giallo per accensione/spegnimento
+2. AUDIO OUTPUT (jack 3.5mm stereo) — uscita verso monitor/cuffie
+3. AUDIO INPUT (jack 3.5mm stereo) — ingresso da sorgente esterna per sampling
+4. USB-A — per connettere dispositivi MIDI class-compliant
+5. USB-C — per alimentazione o connessione al computer
+
+NOTA: USB-A supporta dispositivi low-speed e full-speed.
+Non supporta dispositivi hi-speed (es. Push).
+
+================================================================================
+4. CONTROLLI FISICI — DESCRIZIONE DETTAGLIATA
+================================================================================
+
+4.1 PAD GRID (32 pad, 8 colonne × 4 righe)
+--------------------------------------------
+- Silicone morbido, velocity-sensitive
+- Supportano Polyphonic Aftertouch (pressione per modulare parametri)
+- In Note Mode: suonano note secondo il layout scelto
+- In Session Mode: rappresentano clip/scene
+- In Set Overview: rappresentano i Set
+
+4.2 WHEEL (rotella centrale)
+-----------------------------
+- Girare: scorrere menu / cambiare valori
+- Premere: confermare selezione
+- Touch-sensitive: il tocco viene rilevato
+- Girare tenendo Shift: incrementi fini
+
+4.3 ENCODER (8+1)
+------------------
+- 8 encoder di sinistra: controllano parametri degli strumenti/effetti
+  (touch-sensitive: toccandoli si vede il parametro sul display)
+- 1 encoder VOLUME (in alto a destra): volume output, track, set
+- Girare: modifica il valore del parametro
+- Toccando un encoder: display mostra nome e valore del parametro
+
+4.4 STEP BUTTONS (16 button numerati)
+---------------------------------------
+- In Note Mode: rappresentano i 16 step (1/16 note di default)
+  - Il LED sotto Step 1, 5, 9, 13 indica inizio di ogni beat
+- In Loop Mode: rappresentano le battute della clip
+- Con Shift premuto: icone appaiono sotto alcuni step per accedere
+  a funzioni speciali (Groove, Tempo, Note Repeat, Workflow, Setup)
+
+4.5 PULSANTI FUNZIONE (descrizione per nome)
+---------------------------------------------
+
+PLAY       — avvia/ferma playback
+             (Shift + Play in Session Mode = retrigger tutte le clip attive)
+
+RECORD     — avvia/ferma registrazione
+             (se transport fermo, inizia dopo count-in)
+             (con clip esistente: overdub)
+
+BACK       — esce da menu/browser/Sampling Mode
+             (tieni premuto: esce dal menu/view corrente)
+             (in Set Overview con slot selezionato: passa a Note Mode)
+
+NOTE/SESSION TOGGLE — alterna tra Note Mode e Session Mode
+             (tieni premuto: preview dell'altro modo senza switchare)
+             (in Set Overview: entra in Session Mode)
+
+TRACK BUTTONS (4 pulsanti) — selezionano la track corrispondente
+             (tieni premuto su track non selezionata: preview momentaneo)
+             (in Set Overview: passa a Note Mode)
+
+CAPTURE    — cattura note suonate senza stare in record
+             (cattura anche automation girando gli encoder)
+             (con transport fermo: rileva il tempo e imposta BPM)
+             (può aggiungere a clip vuote o esistenti)
+
+SAMPLING   — entra in Sampling Mode per campionare audio
+             (microfono integrato, ingresso linea, o resample)
+
+LOOP       — entra in Loop Mode (step button = battute della clip)
+             (duplica battute, aggiusta loop length, edita tutte le note)
+
+MUTE       — muta/desmuta track o pad Drum Rack
+
+DELETE     — elimina Set (in Set Overview)
+             — elimina clip (Note/Session Mode)
+             — elimina tutte le note di un pad Drum Rack selezionato
+             — (tieni Delete + tocca encoder: elimina automation)
+
+COPY (Duplicate) — copia Set (in Set Overview)
+             — copia note e step range (in Note Mode)
+             — copia battute (in Loop Mode)
+             — copia clip (in Session Mode)
+             (premi di nuovo Copy per cancellare clipboard)
+
+UNDO       — annulla ultima azione
+             (Shift + Undo = Redo)
+
+PLUS (+)   — cambia ottava verso l'alto (strumenti melodici)
+             — (tieni step + plus = traspone la nota su di un semitono)
+
+MINUS (-)  — cambia ottava verso il basso
+             — (tieni step + minus = traspone la nota giù di un semitono)
+
+LEFT ARROW  — naviga tra le battute della clip
+              — (tieni step + left = nudge note indietro)
+
+RIGHT ARROW — naviga tra le battute della clip
+              — (tieni step + right = nudge note avanti)
+
+SHIFT      — pulsante modificatore. Tieni premuto per accedere a funzioni
+             secondarie mostrate come icone sotto i step button
+
+================================================================================
+5. ACCENSIONE E SETUP INIZIALE
+================================================================================
+
+ACCENDERE:
+- Premi il pulsante giallo sul retro
+- La prima volta: tutorial di onboarding (Wi-Fi, error reporting, aggiornamento)
+- Si può saltare il tutorial con l'opzione "Skip" sulla wheel
+
+SPEGNERE:
+- Premi il power button → premi la wheel per confermare
+- (Back = annulla spegnimento)
+- Forza spegnimento: tieni premuto power button per 10 secondi
+
+CHARGING:
+- Collega USB-C all'alimentatore o al computer (≥7.5W)
+- Messaggio sul display conferma la ricarica
+- Con Move spento: icona batteria appare brevemente
+- Se batteria si esaurisce durante uso: Set salvato automaticamente, spegnimento sicuro
+
+AVVIO:
+- Move si avvia sempre in Standalone Mode
+- Va al Set Overview con 4 Set demo o opzione di crearne uno nuovo
+
+================================================================================
+6. MENU SETUP
+================================================================================
+
+ACCESSO: Shift + Step 2
+(L'icona del menu Setup lampeggia sotto Step 2 quando è aperto)
+
+NAVIGAZIONE MENU:
+- Wheel per scorrere voci
+- Premere wheel per aprire voce selezionata
+- Freccia → indica sottomenu; trattino - indica toggle
+- Back button per tornare al livello precedente
+- Back dal livello top o doppio Back da sottomenu per uscire
+
+VOCI PRINCIPALI DEL MENU SETUP:
+
+BATTERY
+  - Mostra livello batteria e stato (es. "Charging")
+  - Durata stimata: ~4 ore
+
+WI-FI
+  - Wi-Fi Off/On toggle
+  - Lista reti disponibili (girare wheel per scorrere, premere per selezionare)
+  - Inserimento password con wheel (caratteri, maiuscole con Shift)
+  - Simbolo ✓ accanto alla rete attiva
+  - "Forget" per dimenticare una rete
+  NOTA: non accessibile in Control Live Mode
+
+UPDATE
+  - Asterisco (*) quando c'è aggiornamento disponibile
+  - Richiede Wi-Fi
+  - Opzione "Install" + versione disponibile
+  - Toggle notifiche aggiornamenti (Notify On/Off)
+  - "Check Update" per verifica manuale
+  - "Current Version" mostra versione installata
+
+CLOUD (Ableton Cloud)
+  - Indica se Cloud è attivo
+  - Mostra hostname per accedere a Move Manager
+  NOTA: non disponibile in Control Live Mode
+
+CONTROL LIVE / STANDALONE
+  - Passa a Control Live Mode (connetti USB-C al computer + apri Live)
+  - Quando in Control Live: la voce diventa "Standalone" per tornare
+
+LINK
+  - Attiva/disattiva Ableton Link per sincronizzazione BPM wireless
+  - Mostra numero di partecipanti Link connessi
+  - Quando attivo: l'icona Link appare sul display in Note/Session Mode
+
+MIDI
+  - Toggle tra MIDI Thru Off e MIDI Thru On
+  - Configura MIDI channel per invio/ricezione dati MIDI
+  - Impostazione MIDI clock in/out
+  
+MOVE MANAGER
+  - Mostra hostname (es. move.local) e authentication code
+  - Accedere via browser: http://move.local
+
+ADVANCED SETTINGS
+  - Factory Reset: resetta Move alle impostazioni di fabbrica
+  - Diagnostics: strumenti di diagnosi
+
+ADJUST BRIGHTNESS
+  - Regola luminosità LED pad e display
+
+================================================================================
+7. MOVE MANAGER (gestione file via browser)
+================================================================================
+
+Move Manager è lo strumento di gestione file basato su browser web.
+
+CONNESSIONE:
+1. Move e computer devono essere sulla stessa rete Wi-Fi
+   OPPURE connettere Move al computer via USB-C
+2. Aprire browser sul computer e andare all'indirizzo mostrato in Setup > Move Manager
+   (tipicamente: http://move.local)
+
+AUTENTICAZIONE:
+- Al primo accesso: codice di autenticazione mostrato nel Setup menu su Move
+- Tieni premuto Move Manager nel Setup menu per rigenerare un nuovo codice
+- L'autenticazione persiste; non serve rifare ogni volta
+- In Control Live Mode: devi temporaneamente tornare a Standalone per autenticarti
+
+PAGINE DI MOVE MANAGER:
+
+SETS PAGE
+  - Visualizza tutti i Set salvati su Move
+  - Ordinamento: per data creazione, ultima modifica, ordine manuale
+  - Download Set: scarica Set come file .ablbundle
+  - Rinomina Set: doppio click sul nome
+  - Opzioni aggiuntive: copia, elimina, condividi
+
+RECORDINGS PAGE
+  - Visualizza le registrazioni audio effettuate
+  - Download registrazioni
+
+SAMPLES PAGE
+  - Visualizza i sample caricati su Move
+  - Upload sample: trascina file audio (WAV, AIFF, ecc.) o cartelle
+  - Organizzazione in cartelle
+  - I sample caricati appaiono nel browser di Move
+
+PRESETS PAGE
+  - Visualizza e gestisce i preset salvati
+  - Download/upload preset
+
+SETTINGS PAGE
+  - Aggiornamento software da Move Manager
+  - Attivazione Ableton Cloud:
+    1. Login con account Ableton
+    2. Attiva Cloud per sincronizzazione Set con Note/Live
+
+ADVANCED PAGE
+  - Opzioni avanzate di gestione
+
+================================================================================
+8. CONNETTIVITÀ
+================================================================================
+
+8.1 AUDIO HARDWARE
+
+USCITA AUDIO (jack 3.5mm stereo):
+- Connetti monitor attivi, cuffie o mixer esterni
+- Uscita stereo ad alta qualità
+
+INGRESSO AUDIO (jack 3.5mm stereo):
+- Connetti sorgenti esterne (strumenti, mixer, ecc.) per sampling
+- Supporta segnale stereo o mono
+
+MOVE COME AUDIO INTERFACE:
+- Connetti Move al computer via USB-C
+- Seleziona Move come dispositivo audio in Live (Audio Settings) o nel sistema operativo
+- Funziona sia in Standalone Mode che in Control Live Mode
+
+8.2 MIDI HARDWARE (via USB-A)
+
+- Connetti dispositivi MIDI class-compliant (low-speed o full-speed)
+- Move eroga fino a 500 mA ai dispositivi connessi
+- MIDI Thru: configura nel Setup menu
+- NOTA: in Control Live Mode non è possibile inviare/ricevere MIDI via USB-A
+
+8.3 ABLETON LINK (sincronizzazione BPM)
+
+Ableton Link è una tecnologia che mantiene dispositivi sincronizzati in tempo
+sulla stessa rete (wired o wireless).
+
+- Compatibile con: Move, Note, Live, Push, e app iOS/Android Link-enabled
+- Attivazione: Setup menu > Link > attiva
+- I dispositivi si sincronizzano automaticamente quando sulla stessa rete
+- Quando Link è attivo: icona Link visibile sul display di Move in Note/Session Mode
+- Il numero di partecipanti è mostrato nel Setup menu
+- Funziona via Wi-Fi o rete cablata condivisa
+
+8.4 ABLETON CLOUD
+
+Ableton Cloud permette il trasferimento di Set tra Move, Note e Live.
+
+ATTIVAZIONE:
+1. Apri Move Manager nel browser
+2. Settings page > attiva Ableton Cloud con account Ableton
+
+UTILIZZO:
+- I Set di Note sincronizzati appaiono nel Set Overview di Move
+- Upload di un Set da Move al Cloud:
+  In Set Overview: tieni premuto il pad del Set > opzioni Cloud
+- Rimozione dal Cloud: stesse opzioni nel Set Overview
+- NOTA: non disponibile in Control Live Mode
+
+================================================================================
+9. MODALITÀ OPERATIVE
+================================================================================
+
+Move opera in due modalità principali:
+
+STANDALONE MODE (default)
+- Move funziona come strumento autonomo
+- Non richiede computer
+- Tutte le funzionalità di creazione musicale disponibili
+- Wi-Fi per Link, Cloud, Move Manager
+- USB-A per MIDI devices
+
+CONTROL LIVE MODE
+- Move diventa controller per Ableton Live
+- Richiede connessione USB-C al computer con Live aperto
+- Richiede software version 1.1 o superiore su Move
+- Move può anche essere usato come audio interface in questa modalità
+- Move Manager funziona anche in Control Live Mode
+- MIDI via USB-A non disponibile in Control Live Mode
+- Wi-Fi (se già connesso prima) rimane attivo
+- Passaggio: Setup menu > Control Live
+- Ritorno a Standalone: Setup menu > Standalone
+
+================================================================================
+10. CONCETTI FONDAMENTALI
+================================================================================
+
+SET
+  Un Set è un pezzo musicale su Move.
+  - Contiene 4 track
+  - Ha fino a 8 clip per track
+  - Si salva automaticamente (quando entri nel Set Overview, quando esci, allo spegnimento)
+  - Move può contenere fino a 32 Set
+  - Ogni Set ha un colore assegnato al pad nel Set Overview
+
+TRACK
+  - Ogni Set ha 4 track
+  - Ogni track contiene un Track Preset (strumento + effetti)
+  - Si seleziona con i Track Button a sinistra dei pad
+
+TRACK PRESET
+  - Include: 1 strumento + 2 effetti
+  - Si può usare così com'è o personalizzare i dispositivi
+  - Tipi di strumenti disponibili: Drift, Wavetable, Meld, Drum Sampler, Melodic Sampler, ecc.
+
+CLIP
+  - Contenitore di note (e automation)
+  - Creata tramite sequencing, recording o capturing
+  - Ogni track può avere fino a 8 clip
+  - Ha una lunghezza (loop length) configurabile
+
+NOTE MODE
+  - Modalità principale di creazione musicale
+  - Record, capture, edit clip
+  - Suonare e sequenziare note
+  - Browsestrumenti e preset
+
+SESSION MODE
+  - Modalità per arrangiare, copiare e lanciare clip
+  - 2 effetti globali per Set
+  - Ideale per ordinare clip e performare live
+
+SET OVERVIEW
+  - Panoramica di tutti i Set
+  - Accesso da qualsiasi modalità
+  - Switch tra Set, crea nuovi Set, copia/elimina Set
+
+================================================================================
+11. SET OVERVIEW
+================================================================================
+
+ACCESSO:
+- I 32 pad rappresentano i 32 slot Set
+- Un pad illuminato = Set con contenuto
+- Pad bianco = Set selezionato
+- Pad verde pulsante = Set con clip in riproduzione (non selezionato)
+- Pad fioco = blocco di clip contenuto nel pad
+
+NAVIGAZIONE TRA MODALITÀ:
+- Da Note Mode o Session Mode:
+  premi Note/Session Toggle per passare all'altra modalità
+- Per andare al Set Overview:
+  tieni premuto il pulsante di navigazione dedicato
+- Dal Set Overview: premi un pad per aprire quel Set in Note Mode
+  oppure premi Back button con slot selezionato
+
+OPZIONI NEL SET OVERVIEW:
+
+Creare nuovo Set:
+  - Naviga a uno slot vuoto, premi il pad
+
+Cambiare colore di un pad:
+  - Tieni premuto il pad del Set
+  - Ruota la wheel per scegliere colore
+  - Premi la wheel per confermare
+
+Opzioni Ableton Cloud:
+  - Tieni premuto il pad del Set
+  - Opzioni: upload su Cloud, rimozione dal Cloud
+
+Copiare un Set:
+  - Premi Copy + pad sorgente → poi pad destinazione
+  - (Premi Copy di nuovo per cancellare clipboard)
+
+Eliminare un Set:
+  - Premi Delete + pad del Set da eliminare
+
+================================================================================
+12. STRUMENTI ED EFFETTI — TRACK PRESET
+================================================================================
+
+COSA SONO:
+Un Track Preset include uno strumento (instrument device) e due effetti (effect devices).
+Si può usarlo così com'è oppure personalizzare ogni dispositivo.
+
+STRUMENTI DISPONIBILI:
+- Drift — synth analogico/subtrattivo
+- Wavetable — synth wavetable
+- Meld — synth
+- Drum Sampler — drum machine con sample
+- Melodic Sampler — sampler melodico
+- (altri preset di fabbrica)
+
+BROWSING E SWAP PRESET:
+
+Per entrare nel browser preset:
+- In Note Mode: tieni premuto il Track Button della track da modificare
+  oppure usa lo shortcut dedicato
+
+Navigazione browser:
+- Wheel per scorrere categorie/preset
+- Premere wheel per confermare selezione
+- Back per tornare indietro/uscire
+
+Categorie browser (browser categories):
+- Drum — preset per drum machine
+- Melodic — preset melodici
+- Bass — preset bassi
+- Lead — preset lead
+- Pad — preset armonie/pad
+- Keys — preset tastiera
+- (ecc.)
+
+Autoload:
+- Quando attivato, i preset vengono caricati in anteprima mentre scorri
+- Si attiva/disattiva nel Workflow Settings
+
+SALVARE PRESET:
+- Dopo aver modificato i parametri di un Track Preset
+- Accedi all'opzione Save (nel menu del dispositivo o shortcut)
+- Il preset salvato appare nel browser sotto User presets
+
+================================================================================
+13. NOTE MODE — SUONARE E SEQUENZIARE
+================================================================================
+
+NOTE MODE è la modalità principale per creare musica.
+
+DEVICE VIEW:
+- Il display mostra il nome del parametro e il valore quando si tocca un encoder
+- Gli encoder controllano i parametri dello strumento/effetto della track selezionata
+- Main Bank (bank predefinito): i parametri principali del dispositivo
+
+BANKS:
+Ogni dispositivo può avere più "bank" di parametri:
+- Navigazione tra bank: tieni Shift + muovi tra le opzioni di bank sul display
+- Main Bank: parametri principali
+- Modulation Bank (se disponibile)
+- FX Bank (effetti)
+
+SUONARE CON I PAD:
+- I 32 pad generano note secondo il layout scelto
+- Velocity: suona piano per velocità bassa, premi forte per alta velocità
+- Polyphonic Aftertouch: pressione su pad già premuto modula parametri
+  (supportato da Drift e Wavetable)
+- Pressure viene registrata/catturata automaticamente
+
+================================================================================
+14. LAYOUT PAD, SCALE E OTTAVE
+================================================================================
+
+14.1 LAYOUT PER STRUMENTI MELODICI
+
+I pad possono essere organizzati in diversi layout:
+
+LAYOUT SCALE (default per strumenti melodici):
+- I 32 pad mostrano note di una scala selezionata
+- Organizzazione: da basso-sinistra (nota bassa) ad alto-destra (nota alta)
+- Solo le note della scala sono suonabili (non si può sbagliare nota)
+- Le ottave sono mostrate in colori diversi (o pattern LED diversi)
+
+Layout disponibili:
+- Configurabili da Scale Settings (accessibili in Note Mode)
+- Scala: Chromatic, Major, Minor, Pentatonic, ecc.
+- Root note: la nota fondamentale della scala (C, D, E, F, G, A, B)
+
+LAYOUT 16 PITCHES:
+- I 16 pad inferiori mostrano le 16 altezze di una singola ottava
+  (tutte le note cromatiche o della scala)
+- Utile per suonare in stile tastiera
+- Plus/Minus per cambiare ottava
+- NON supporta "hold step + plus/minus" per trasporre note singole
+
+FULL VELOCITY:
+- Attivando Full Velocity tutti i pad inviano velocità massima (127)
+  indipendentemente dalla pressione
+- Utile per sequencing preciso o performance consistente
+
+POLYPHONIC AFTERTOUCH:
+- Dopo aver premuto un pad, applicare più pressione
+- Modula parametri dello strumento in modo indipendente per ogni nota
+- Strumenti compatibili: Drift, Wavetable
+- I dati di aftertouch vengono registrati/catturati automaticamente
+
+14.2 SCALE E TONALITÀ
+
+Accesso Scale Settings:
+- Shift + uno degli step button designato (icona scala visibile)
+
+Parametri:
+- SCALE: tipo di scala (Major, Minor, Dorian, Chromatic, ecc.)
+- ROOT: nota fondamentale (C, C#, D, D#, E, F, F#, G, G#, A, A#, B)
+
+14.3 SEQUENCING NOTE
+
+COME SEQUENZIARE:
+1. Seleziona una track
+2. Premi un pad (nota) E CONTEMPORANEAMENTE premi uno o più step button
+3. La nota appare nello step selezionato
+
+Strumenti melodici:
+- Tieni premuto più pad contemporaneamente + premi step = accordo nello step
+
+Drum Rack:
+- Ogni pad corrisponde a un suono del kit
+- Premi pad del suono + step per aggiungere quel suono allo step
+
+VISUALIZZAZIONE STEP:
+- Step attivi (con note): LED illuminato
+- Step corrente durante playback: LED lampeggiante o diverso
+- Step vuoti: LED spento o fioco
+
+================================================================================
+15. TEMPO, GROOVE E METRONOMO
+================================================================================
+
+ACCESSO:
+Tutte le impostazioni di tempo sono accessibili tramite:
+Shift + step button con icona Tempo, o altri step dedicati
+
+15.1 TEMPO
+
+- Ruota la wheel nel menu Tempo per cambiare BPM
+- Shift + wheel per incrementi fini
+- Range: valori BPM tipici (60-200 BPM circa)
+- Con Ableton Link attivo: il BPM è sincronizzato con gli altri dispositivi Link
+
+Rilevamento automatico BPM:
+- Premi Capture con transport fermo e dopo aver suonato
+- Move rileva il tempo del tuo gioco e imposta il BPM di conseguenza
+
+15.2 GROOVE
+
+- Aggiunge swing/groove al playback
+- 0% = nessun groove (timing preciso)
+- 100% = perfetto triplet 16th swing
+- >100% = swing esagerato oltre il triplet
+- Wheel per cambiare valore, Shift + wheel per incrementi fini
+- L'icona groove rimane sotto il settimo step button quando groove è attivo
+- Premi wheel per confermare e tornare alla Device View
+
+15.3 METRONOMO
+
+- Attivazione: Shift + step button con icona metronomo
+- Suona clic durante recording per mantenere il tempo
+- Opzione Count-In: conta prima di iniziare la registrazione
+
+================================================================================
+16. EDITING NOTE E STEP
+================================================================================
+
+16.1 VELOCITY (VELOCITÀ NOTA)
+
+Per cambiare velocity di una nota:
+1. Tieni premuto lo step che contiene la nota
+2. Ruota la wheel per cambiare la velocity
+3. Il display mostra il valore corrente
+
+Oppure:
+- Suona il pad con la velocità desiderata durante la registrazione
+
+16.2 NOTE TRANSPOSITION (TRASPOSIZIONE NOTA)
+
+Trasporre una singola nota (strumenti melodici con layout scale):
+1. Tieni premuto lo step che contiene la nota
+2. Premi Plus per alzare di un semitono
+3. Premi Minus per abbassare di un semitono
+
+NOTA: Non funziona con il layout 16 Pitches.
+
+Trasposizione intera clip:
+- In Loop Mode: seleziona le battute → usa Plus/Minus
+- Per tutte le note del clip
+
+16.3 NOTE LENGTH (DURATA NOTA)
+
+Per cambiare la durata di una nota:
+1. Tieni premuto lo step iniziale della nota
+2. Premi lo step finale desiderato → la nota si estende fino a quel step
+
+16.4 NOTE NUDGE (SPOSTAMENTO TEMPORALE)
+
+Per spostare una nota nel tempo:
+1. Tieni premuto lo step della nota
+2. Premi Left Arrow: sposta la nota indietro
+3. Premi Right Arrow: sposta la nota avanti
+
+L'ampiezza dello spostamento dipende dallo Step Grid impostato.
+
+16.5 ADJUSTING NOTES IN LOOP MODE
+
+In Loop Mode (premi Loop button):
+- Gli step button rappresentano le battute della clip
+- Puoi selezionare più battute contemporaneamente
+- Le note in tutte le battute selezionate vengono editate insieme
+
+16.6 ARPEGGIATOR E NOTE REPEAT
+
+Accesso: Shift + step button con icona Arp/Repeat
+
+ARPEGGIATOR:
+- Suddivide accordi tenuti in pattern arpeggiate
+- Configura: rate, ordine note (up, down, up-down, random), ecc.
+
+NOTE REPEAT:
+- Ripete automaticamente le note a un rate specificato
+- Tieni premuto un pad per repetere la nota al rate impostato
+- Utile per drum roll, chord strum, ecc.
+
+16.7 QUANTIZE NOTE
+
+Per quantizzare le note nel clip:
+- Accedi al menu Quantize (Shift + step button dedicato)
+- Sceglie il valore di griglia (1/16, 1/8, 1/4, ecc.)
+- Shift + wheel per valore di Quantize Amount
+
+16.8 COPYING NOTE E STEP RANGES
+
+Per copiare un range di step:
+1. Premi Copy
+2. Tieni premuto il primo step del range → poi il secondo step (selezione range)
+3. Premi lo step destinazione per incollare
+
+16.9 AGGIUNGERE/RIMUOVERE PIÙ NOTE
+
+Aggiungere note a più step contemporaneamente:
+- Tieni premuto un pad + premi più step consecutivamente
+
+Rimuovere note:
+- Tieni premuto uno step già attivo + premi Delete
+  oppure premi lo step attivo con Delete tenuto
+
+================================================================================
+17. EDITING CLIP (LOOP MODE)
+================================================================================
+
+LOOP MODE: premi il pulsante LOOP
+
+In Loop Mode:
+- I 16 step button rappresentano le battute della clip
+- Battute illuminate = parte del loop corrente
+- Puoi navigare tra le battute con Left/Right Arrow
+
+17.1 LOOP LENGTH (LUNGHEZZA LOOP)
+
+Per cambiare la lunghezza del loop:
+- Tieni premuta la prima battuta + premi l'ultima battuta desiderata
+- Oppure usa l'opzione nel menu Loop
+
+Valori tipici: 1, 2, 4, 8 battute
+
+17.2 DOUBLING THE LOOP
+
+Per raddoppiare il loop:
+- Accedi all'opzione Double Loop (nel menu di Loop Mode)
+- Le note vengono duplicate nella seconda metà
+
+17.3 DUPLICATING CLIPS
+
+Per duplicare una clip:
+- Copy + Track Button della track
+- Incolla su un altro slot
+
+17.4 DELETING CLIPS E NOTE
+
+Eliminare un'intera clip:
+- Delete + seleziona la clip (via track button o pad in Session Mode)
+
+Eliminare tutte le note di un pad Drum Rack:
+- Delete + pad del Drum Rack
+
+Eliminare note specifiche:
+- Tieni Delete + tocca lo step contenente la nota
+
+================================================================================
+18. WORKFLOW SETTINGS
+================================================================================
+
+Accesso: Shift + step button con icona Workflow Settings
+
+18.1 QUANTIZE
+
+- Imposta la risoluzione di quantizzazione per la registrazione
+- Valori: 1/32, 1/16, 1/8, 1/4, None
+- Con None: le note vengono registrate con il timing esatto
+- Si applica automaticamente durante la registrazione
+
+18.2 STEP GRID
+
+- Imposta la risoluzione degli step nel sequencer
+- Valori: 1/16 (default), 1/8, 1/4, 1/32
+- Influenza anche l'ampiezza del Note Nudge
+
+18.3 COUNT-IN E AUTOLOAD
+
+COUNT-IN:
+- Off: la registrazione inizia immediatamente
+- 1 Bar: conta 1 battuta prima di iniziare a registrare
+- 2 Bars: conta 2 battute
+- Con Count-In + metronomo: senti il clic prima della registrazione
+
+AUTOLOAD:
+- On: i preset vengono caricati in anteprima mentre scorri il browser
+- Off: devi confermare esplicitamente per caricare un preset
+
+================================================================================
+19. RECORDING E CAPTURING
+================================================================================
+
+19.1 RECORDING NOTES
+
+REGISTRAZIONE SEMPLICE:
+1. Seleziona track
+2. Premi RECORD (il transport parte dopo il count-in se configurato)
+3. Suona sui pad
+4. Premi RECORD o PLAY per fermare
+
+OVERDUB:
+- Premi RECORD su una clip già esistente
+- Le nuove note vengono aggiunte senza cancellare quelle esistenti
+
+REGISTRAZIONE CON COUNT-IN E METRONOMO:
+1. Attiva metronomo (Shift + step button metronomo)
+2. Imposta Count-In nel Workflow Settings
+3. Premi RECORD → senti il clic → inizia a suonare dopo il count-in
+
+LOOP RECORDING:
+- La clip registra in loop continuamente
+- Ogni volta che il loop riparte si è in overdub automaticamente
+
+19.2 RECORDING AUTOMATION
+
+COSA È L'AUTOMATION:
+- Variazioni dei parametri encoder registrate nel tempo
+- Esempio: filtro che si apre e chiude durante la clip
+
+REGISTRAZIONE AUTOMATION:
+1. Premi RECORD
+2. Gira gli encoder durante la registrazione
+3. I movimenti encoder vengono registrati nella clip
+
+DEACTIVATING AUTOMATION:
+- Tieni Delete + tocca l'encoder automatizzato
+  → l'automation di quel parametro viene eliminata
+
+CHECKING AUTOMATION STATUS:
+- Tocca un encoder per vedere se è automatizzato
+- Il display indica lo stato dell'automation
+
+PER-STEP AUTOMATION:
+- Tieni premuto lo step → gira un encoder
+- L'encoder avrà un valore diverso in quello step specifico
+- Permette automazioni non continue, passo per passo
+
+19.3 CAPTURING NOTES E AUTOMATION
+
+CAPTURING è diverso dalla registrazione normale:
+- Suoni SENZA essere in record
+- Move "ricorda" retroattivamente tutto ciò che hai suonato
+- Premi CAPTURE → le note vengono inserite nella clip
+
+CAPTURING AUTOMATION:
+- Gira gli encoder senza essere in record
+- Premi CAPTURE → i movimenti encoder vengono catturati
+
+RILEVAMENTO TEMPO (BPM):
+- Suona con transport fermo (non in record)
+- Premi CAPTURE → Move analizza il timing e imposta il BPM
+
+CAPTURING A CLIP VUOTA O ESISTENTE:
+- Se la clip è vuota: le note catturate la riempiono
+- Se la clip ha già note: le note catturate vengono aggiunte (merge)
+
+================================================================================
+20. SAMPLING
+================================================================================
+
+SAMPLING = registrare audio esterno e usarlo come sample in un pad.
+
+20.1 SAMPLING MODE
+
+Accesso: premi SAMPLING button
+
+In Sampling Mode:
+- LED del Sampling button pulsa in rosso
+- Display mostra "Press pad" prompt
+- ATTENZIONE: se tocchi/giri/premi la wheel in questa fase,
+  esci da Sampling Mode (la wheel è riservata per uscire)
+
+Selezione input: scegli la sorgente prima o dopo aver premuto un pad
+
+20.2 SELEZIONARE L'INPUT SOURCE
+
+Sorgenti disponibili:
+- MICROPHONE: microfono integrato
+- LINE IN: ingresso audio jack 3.5mm
+- RESAMPLE: ricampiona l'output principale di Move (tutto quello che senti)
+
+Selezione: nel menu Sampling Mode, scegli la sorgente con la wheel
+
+20.3 RECORDING SAMPLES
+
+PROCEDURA SAMPLING:
+1. Premi SAMPLING button → display mostra "Press pad"
+2. Premi il pad dove vuoi salvare il sample
+3. Scegli sorgente (mic, line in, resample)
+4. Premi RECORD per iniziare la registrazione del sample
+5. Suona/canta/produci il suono da campionare
+6. Premi RECORD per fermare
+7. Move analizza e carica il sample nel pad
+
+Il sample viene automaticamente:
+- Mappato sul pad selezionato
+- Tagliato e ottimizzato per l'uso
+
+20.4 MIC E LINE IN SAMPLING
+
+ADJUSTING INPUT GAIN:
+- Durante il sampling: encoder volume per regolare il gain dell'input
+- Display mostra il livello del segnale in entrata
+- Assicurati che il segnale non distorca (troppo alto) né sia troppo basso
+
+MONITORING:
+- Attiva monitoring per sentire il segnale in entrata mentre campioni
+- Toggle On/Off dal menu Sampling Mode
+- ATTENZIONE al feedback se usi speaker integrato con microfono!
+
+20.5 RESAMPLING
+
+Resampling = campiona l'output di Move stesso.
+- Utile per catturare combinazioni di strumenti, effetti applicati, ecc.
+- Sorgente: RESAMPLE nel menu Sampling Mode
+- Il processo è identico al normal sampling
+
+20.6 MULTI-PAD RECORDING
+
+- Puoi registrare un sample e distribuirlo su più pad contemporaneamente
+- Accedi all'opzione Multi-pad nel menu Sampling Mode
+- I pad selezionati ricevono il sample registrato
+
+20.7 SAMPLE PARAMETERS
+
+Dopo aver registrato un sample, puoi modificare i suoi parametri:
+
+PARAMETRI IN DRUM SAMPLER (per ogni pad):
+Usando gli 8 encoder del device:
+1. Transpose/Detune — trasposizione in semitoni (Shift per cents)
+2. Sample Start — punto di inizio del sample
+3. Sample End — punto di fine del sample
+4. Loop — attiva/disattiva loop del sample
+5. Attack — tempo di attacco dell'inviluppo
+6. Decay — tempo di decay
+7. Sustain — livello di sustain
+8. Release — tempo di release
+
+Parametri aggiuntivi:
+- Velocity → Volume: la velocity influisce sul volume del sample
+- Pan: posizione nel campo stereo
+
+PARAMETRI IN MELODIC SAMPLER:
+1. Transpose/Detune — semitoni/cents
+2. Sample Start — punto di inizio
+3. Sample End — punto di fine
+4. Loop On/Off
+5. Fade In — dissolvenza in entrata
+6. Fade Out — dissolvenza in uscita
+7. Fine Tune — accordatura fine
+8. Gain — volume del sample
+
+================================================================================
+21. MIXING E VOLUME
+================================================================================
+
+21.1 OUTPUT VOLUME (volume principale)
+
+- Encoder VOLUME (in alto a destra) = volume output generale
+- Regola il livello del main output verso speaker/cuffie/linea
+
+21.2 TRACK VOLUME
+
+Per regolare il volume di una singola track:
+- Seleziona la track (Track Button)
+- Encoder VOLUME per regolare il volume di quella track
+- Il display mostra il valore di volume della track
+
+TRACK VOLUME ACTIVITY:
+- Quando una track è attiva/produce suono: indicatore visivo sul display
+- Permette di monitorare le track in tempo reale
+
+21.3 MUTING TRACK
+
+- Premi MUTE + Track Button della track da silenziare
+- Il LED del Track Button cambia colore per indicare che è mutata
+- Premi di nuovo MUTE + Track Button per togliere il mute
+
+21.4 MUTING DRUM RACK PAD
+
+- Premi MUTE + pad del Drum Rack da silenziare
+- Funziona per singoli pad (non intera track)
+
+21.5 SAMPLE GAIN
+
+- Volume individuale per ogni sample in un Drum Rack
+- Encoder dedicato nei parametri del Drum Sampler
+
+21.6 SET VOLUME
+
+- Volume globale del Set (diverso dall'output principale)
+- Accessibile tramite encoder VOLUME quando nessuna track è selezionata
+  o tramite il menu Set options
+
+21.7 BUILT-IN LIMITER
+
+- Move include un limiter incorporato sull'output
+- Previene clipping e distorsione
+- Opera automaticamente, non richiede configurazione
+
+================================================================================
+22. SESSION MODE
+================================================================================
+
+SESSION MODE è la modalità per arrangiare e performare con le clip.
+
+ACCESSO: Note/Session Toggle
+
+IN SESSION MODE:
+- I pad rappresentano le clip (layout: 4 track × 8 clip)
+- Ogni colonna = una track
+- Ogni riga = una scena (scene)
+
+22.1 WORKING WITH CLIPS
+
+VISUALIZZAZIONE CLIP:
+- Pad illuminato = clip con contenuto
+- Pad verde lampeggiante = clip in riproduzione
+- Pad grigio = slot vuoto
+
+CREATING NEW CLIPS:
+- Premi un pad vuoto per creare una nuova clip vuota
+- La clip viene creata nella posizione selezionata
+
+LAUNCHING CLIPS E PLAYING SCENES:
+- Premi un pad per lanciare/fermare la clip
+- Lancia più clip nella stessa riga per eseguire una scena
+
+COPYING CLIPS:
+- Copy + pad sorgente → pad destinazione
+- Copia la clip in un nuovo slot
+
+DELETING CLIPS:
+- Delete + pad della clip da eliminare
+
+RETRIGGERING CLIPS:
+- Shift + Play = retrigger di tutte le clip attive
+  (ripartono tutte dall'inizio simultaneamente)
+
+22.2 ADJUSTING A SET'S MAIN EFFECTS
+
+In Session Mode:
+- Due effetti globali per il Set (es. Reverb, Delay)
+- Gli encoder controllano i parametri di questi effetti globali
+- Parametri comuni: Mix (wet/dry), Decay, Feedback, ecc.
+- Le modifiche si sentono su tutte le track del Set
+
+================================================================================
+23. CONTROL LIVE MODE (controller per Ableton Live)
+================================================================================
+
+In Control Live Mode, Move diventa un controller hardware per Ableton Live.
+Richiede: software Move versione 1.1+, connessione USB-C, Ableton Live aperto.
+
+23.1 CONTROLLI IN CONTROL LIVE MODE
+
+SELEZIONARE TRACK:
+- Track Button: seleziona la track corrispondente in Live
+- Navigazione a sinistra/destra: Minus/Plus per scorrere le track
+- Il display mostra la track selezionata
+
+23.2 NOTE MODE FEATURES IN CONTROL LIVE MODE
+
+In Control Live Mode, Note Mode di Move si mappa sulle funzioni di Live:
+
+INSTRUMENT SUB-MODE:
+- I pad suonano lo strumento della track selezionata in Live
+- Layout scale come in Standalone Mode
+- Encoder controllano i parametri dello strumento in Live
+
+DRUM SUB-MODE:
+- Attivo quando la track selezionata in Live ha un Drum Rack
+- I pad corrispondono ai pad del Drum Rack in Live
+- Encoder per parametri Drum Rack
+
+SLICING SUB-MODE:
+- Per strumenti Slice-based
+- I pad triggherano le slice del sample
+
+23.3 SESSION MODE FEATURES IN CONTROL LIVE MODE
+
+SESSION OVERVIEW SUB-MODE:
+- Panoramica della sessione di Live
+- Pad = clip launcher di Live
+- Lancio, stop, creazione di clip come in Live
+
+DEFAULT SUB-MODE:
+- Comportamento base del controller
+- Accesso a funzioni standard di Live
+
+23.4 DIFFERENZE DA STANDALONE MODE
+
+- Non si creano Set su Move in questo modo
+- Move controlla Live, non la sua memoria interna
+- Sampling Mode non disponibile
+- Wi-Fi (se attivo prima) rimane funzionante
+- MIDI via USB-A non disponibile
+- Audio interface funzionante
+
+================================================================================
+24. USB OPERATION MODES
+================================================================================
+
+STANDALONE MODE — CONNESSIONI USB:
+
+Senza computer:
+- USB-C: solo alimentazione (carica la batteria)
+- USB-A: collegamento dispositivi MIDI
+
+Con computer via USB-C:
+- USB-C: alimentazione + audio interface + accesso Move Manager
+- USB-A: collegamento dispositivi MIDI
+- Transfer file via Move Manager (stessa rete Wi-Fi o USB-C)
+
+CONTROL LIVE MODE — CONNESSIONI USB:
+
+Con computer via USB-C:
+- USB-C: controllo Live + audio interface + alimentazione + Move Manager
+- USB-A: NON disponibile per MIDI in questo modo
+- Move Manager accessibile
+
+CHARGING:
+- In entrambe le modalità: Move si ricarica se il computer eroga ≥7.5W
+
+================================================================================
+25. RIFERIMENTO COMPLETO CONTROLLI
+================================================================================
+
+PULSANTE          | AZIONE PRINCIPALE              | AZIONE SHIFT / COMBINATA
+------------------|-------------------------------|----------------------------------
+PLAY              | Avvia/ferma playback           | Shift+Play (Session) = retrigger
+RECORD            | Avvia/ferma registrazione      | —
+BACK              | Esce da menu/browser           | Tieni = esce immediatamente
+NOTE/SESSION      | Alterna Note/Session Mode      | Tieni = preview temporaneo
+TRACK 1-4         | Seleziona track                | Tieni = view temporanea
+CAPTURE           | Cattura note/automation        | —
+SAMPLING          | Entra in Sampling Mode         | —
+LOOP              | Entra in Loop Mode             | —
+MUTE              | Muta/desmuta track             | Mute+pad = muta pad Drum Rack
+DELETE            | Elimina (dipende contesto)     | Delete+encoder = elimina automation
+COPY (Duplicate)  | Copia (dipende contesto)       | —
+UNDO              | Annulla ultima azione          | Shift+Undo = Redo
+PLUS (+)          | Ottava su (melodico)           | Tieni step + Plus = trasponi su
+MINUS (-)         | Ottava giù (melodico)          | Tieni step + Minus = trasponi giù
+LEFT ARROW        | Naviga battute ←               | Tieni step + Left = nudge ←
+RIGHT ARROW       | Naviga battute →               | Tieni step + Right = nudge →
+SHIFT             | Modificatore                   | —
+WHEEL             | Scorrere/modificare valori     | Premere = conferma
+STEP 1-16         | Step sequencer                 | Shift+Step = shortcut funzioni
+
+SHIFT + STEP BUTTON — FUNZIONI RAPIDE:
+- Shift + Step 2   → Setup Menu
+- Shift + Step N   → Tempo (step con icona Tempo)
+- Shift + Step N   → Groove (step con icona Groove)
+- Shift + Step N   → Metronome
+- Shift + Step N   → Note Repeat / Arpeggiator
+- Shift + Step N   → Quantize
+- Shift + Step N   → Scale Settings
+- Shift + Step N   → Workflow Settings
+(le icone appaiono sotto i step button quando Shift è tenuto)
+
+ENCODER — FUNZIONI:
+- Encoder 1-8: parametri strumento/effetto della track selezionata
+- Encoder VOLUME (top right): volume (output / track / set / pad)
+
+================================================================================
+26. GLOSSARIO TERMINI
+================================================================================
+
+AUTOLOAD
+  Funzione che carica automaticamente il preset in anteprima mentre si scorre
+  il browser. Se disabilitata, si deve confermare manualmente.
+
+AUTOMATION
+  Variazione di un parametro (encoder) registrata nel tempo all'interno di
+  una clip. Permette di avere filtri, volume, e altri parametri che cambiano
+  durante la riproduzione.
+
+CAPTURING
+  Funzione che registra retroattivamente le note suonate senza essere in
+  modalità record. Move bufferizza continuamente ciò che si suona.
+
+CLIP
+  Contenitore di note e automation. Ogni track può avere fino a 8 clip.
+
+CONTROL LIVE MODE
+  Modalità in cui Move funziona come controller hardware per Ableton Live
+  connesso via USB-C.
+
+COUNT-IN
+  Conteggio prima dell'inizio della registrazione (1 o 2 battute con clic).
+
+DRUM RACK
+  Dispositivo che mappa suoni diversi su pad diversi. Tipico per drum machine.
+
+GROOVE
+  Quantità di swing applicata al playback. 0% = perfetto, 100% = triplet swing.
+
+LINK (Ableton Link)
+  Tecnologia di sincronizzazione BPM wireless tra dispositivi sulla stessa rete.
+
+LOOP LENGTH
+  Durata della clip in battute (1, 2, 4, 8 bar, ecc.).
+
+LOOP MODE
+  Modalità in cui i step button rappresentano le battute della clip per editare
+  a livello di struttura.
+
+MELODIC SAMPLER
+  Strumento che usa sample registrati distribuiti sulla griglia di pad in modo
+  melodico (ogni pad = altezza diversa dello stesso sample).
+
+NOTE MODE
+  Modalità principale di Move per suonare, sequenziare, registrare e modificare
+  le note. Opposto di Session Mode.
+
+OVERDUB
+  Registrazione su una clip già esistente aggiungendo nuove note senza
+  cancellare quelle già presenti.
+
+PAD LAYOUT
+  Organizzazione dei pad in Note Mode. Può essere in scala (melodico) o
+  Drum Rack (percussioni).
+
+POLYPHONIC AFTERTOUCH
+  Pressione applicata su un pad già premuto. Crea modulazione indipendente
+  per ogni nota. Supportato da Drift e Wavetable.
+
+PRESET (Track Preset)
+  Combinazione di strumento + 2 effetti pronta all'uso. Può essere modificata
+  e salvata dall'utente.
+
+RESAMPLE
+  Campionare l'output audio di Move stesso (ciò che si sente in uscita).
+
+SCENE
+  Riga di clip in Session Mode. Lanciare una scena avvia tutte le clip
+  di quella riga contemporaneamente.
+
+SESSION MODE
+  Modalità per arrangiare e performare con le clip. I pad rappresentano
+  le clip del Set.
+
+SET
+  Unità base di un progetto musicale su Move. Contiene 4 track, ognuna con
+  fino a 8 clip. Si salva automaticamente.
+
+SET OVERVIEW
+  Schermata con tutti i 32 Set disponibili su Move.
+
+STANDALONE MODE
+  Modalità in cui Move funziona come strumento autonomo senza computer.
+
+STEP GRID
+  Risoluzione temporale del sequencer (1/32, 1/16, 1/8, 1/4).
+
+TRACK
+  Uno dei 4 canali di un Set. Contiene un Track Preset e fino a 8 clip.
+
+VELOCITY
+  Forza con cui si preme un pad. Influisce tipicamente sul volume della nota.
+  Range: 1-127.
+
+WAVETABLE
+  Tipo di sintetizzatore che usa forme d'onda tabellari per generare suoni.
+  Supporta Polyphonic Aftertouch.
+
+================================================================================
+NOTE TECNICHE AGGIUNTIVE PER SVILUPPATORI / RNBO
+================================================================================
+
+RNBO TAKEOVER MODE:
+- Disponibile da firmware v1.5.1+ e RNBO v1.4.3+
+- Accesso: Shift + Step 2 → fondo menu → "RNBO"
+- Permette di caricare patch RNBO custom direttamente su Move
+- Interfaccia web: http://move.local:3000
+- Export da Max 9: Export Sidebar → target move.local → "Run on Selected Target"
+
+MIDI PROTOCOL DI MOVE (canale 16):
+- Pad grid 8×4 (32 pad): Note On/Off ch.16, note 36-67
+  Row 1 (bassa): 36-43, Row 2: 44-51, Row 3: 52-59, Row 4 (alta): 60-67
+- Step buttons (16): Note 16-31 ch.16
+- Encoder touch: Note 0-7 (vel=127 premuto, 0 rilasciato)
+- Encoder rotation: CC 71-78, relativo 2's complement
+  (1-63=positivo, 65-127=negativo con val_reale = val-128)
+- Aftertouch pad: Key Pressure ch.16
+- Pulsanti funzione: CC ch.16 (vari CC number)
+- Nav buttons: Plus=CC55, Minus=CC54, Left=CC62, Right=CC63
+- Track buttons: CC 40-43 ch.16
+- Volume encoder: CC 7 ch.16
+
+LED PROTOCOL:
+- SysEx: [0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x3B, chan, idx, R_lo, R_hi, G_lo, G_hi, B_lo, B_hi, 0xF7]
+- Usare template led-driver per gestione automatica
+
+DISPLAY:
+- 128×64 pixel, 1-bit (bianco/nero)
+- Buffer: 1056 byte (32 header + 1024 immagine)
+- Buffer RNBO: data screenview @type UInt8 @external true @size 1056
+
+================================================================================
+Fine documento — Ableton Move Complete Guide per LLM
+Estratto dal manuale ufficiale Ableton Move (versione 2024)
+================================================================================

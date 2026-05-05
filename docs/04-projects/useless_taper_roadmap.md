@@ -1,0 +1,348 @@
+# Useless Taper Roadmap
+
+Purpose: implementation order for Useless Taper, a four-track tape recorder instrument.
+
+## Phase 0: Specification
+
+- [x] Treat four-track tape recorder behavior as the design target.
+- [x] Create a reverse-engineering document.
+- [x] Create engine and visual-interface technical spec.
+- [x] Add edge-case policy for drop overlap, lift all, loop record, clipboard, source pool, and visual sync.
+- [x] Use the modern reference behavior as the primary target when references differ.
+- [x] Add implementable spec sections for invariants, transactions, undo, memory, varispeed, fades, snapshot schema, error codes, and reference behavior tests.
+- [x] Decide whether the first build exposes 1 track or 4 tracks.
+- [x] Decide product architecture: C++ core + Max wrapper/UI, with pure JS kept as oracle/reference model.
+- [x] Create C++/Max operational implementation plan.
+
+Default decision for now:
+
+```text
+Engine: 4 stereo tracks.
+First UI: 4-track capable; it may initially show one focused track plus overview if that is faster.
+Audio: 32-bit float stereo-capable source storage.
+Tapes: data model supports up to 8 tapes.
+```
+
+## Phase 1: Core Data Model
+
+- [x] Define fixed-size-style take/source limits.
+- [x] Define source audio storage strategy for pure JS prototype.
+- [x] Define clipboard format.
+- [x] Define tape table for up to 8 tapes.
+- [x] Define tape style state.
+- [x] Define undo/redo checkpoint format.
+- [x] Define engine invariants and validation functions in code.
+- [x] Define command transaction wrapper.
+- [x] Define error codes.
+- [x] Define debug snapshot schema.
+- [x] Define active track.
+- [x] Define selected take.
+- [x] Define playhead, loop in, loop out, speed, direction.
+- [x] Define sample-accurate split points.
+
+Pass condition:
+
+```text
+The pure JS engine can represent an empty 4-track tape and a list of takes without playing audio yet.
+```
+
+## Phase 1.5: Engine Test Harness
+
+- [x] Seed source audio without UI.
+- [x] Create test takes without UI.
+- [x] Assert no same-track overlap.
+- [x] Assert take cannot read outside source.
+- [x] Test split invariants.
+- [x] Test lift/drop invariants.
+- [x] Test source pool full failure.
+- [x] Test debug snapshot shape.
+- [x] Test undo checkpoint dry run.
+- [x] Test transaction rollback on invalid command.
+- [x] Test drop replace/refuse overlap policy.
+- [x] Test slide collision clamps.
+- [x] Test metadata join for source-contiguous adjacent takes.
+- [x] Test remove-range edge cases: whole take, left edge, right edge, middle split, multiple takes/gaps.
+- [x] Test reverse record near tape start.
+- [x] Test varispeed recording timeline mapping.
+- [x] Test 2x recording plays normally at 2x and slow at normal speed.
+- [x] Test 0.5x recording plays normally at 0.5x.
+- [x] Test stable take ordering in snapshots.
+- [x] Test project restore rejects missing source audio.
+- [x] Test source/tape mapping for varispeed split.
+- [x] Test source/tape mapping for varispeed remove middle.
+- [x] Test source/tape mapping for varispeed region lift.
+- [x] Test drop preserves source/tape mapping.
+- [x] Test split + join reconstructs varispeed mapping.
+- [x] Test merge drop reads varispeed clipboard through source/tape mapping.
+- [x] Test overdub over varispeed material flattens rendered segment to 1:1.
+- [x] Test reverse selection renders varispeed take/range predictably.
+- [x] Test normalize selection renders varispeed range predictably.
+- [x] Test per-tape loop, mixer, and grid state isolation.
+- [x] Test tape switch clears clipboard without touching undo/redo stack.
+- [x] Test serialize/restore with multi-tape state and rendered destructive edits.
+
+Pass condition:
+
+```text
+Core metadata behavior can be tested without Max UI or audio monitoring.
+```
+
+## Phase 2: Playback
+
+- [x] Implement offline track rendering through take metadata.
+- [x] Resolve timeline position to active take per track.
+- [x] Read source audio through take metadata.
+- [x] Mix tracks to stereo output.
+- [x] Add per-track level and pan.
+- [x] Add mute/solo behavior.
+- [x] Handle gaps as silence.
+- [x] Apply deterministic take fade in/out.
+- [x] Pure JS transport clamps at tape end unless loop is active.
+- [x] Pure JS transport emits stop event at tape end/start unless loop is active.
+
+Pass condition:
+
+```text
+Manually seeded takes play back correctly across gaps and track boundaries in the pure JS offline renderer.
+```
+
+## Phase 3: Record First Take
+
+- [x] Record input arrays into source storage in pure JS simulation.
+- [x] Create a take on the selected track from record start to record stop.
+- [x] Preserve exact sample start and length.
+- [x] Undo simulated record.
+- [x] Pure JS source metadata is separated from raw source audio storage.
+- [x] Pure JS public source creation is transactional.
+- [x] Pure JS non-destructive public commands validate through transactions.
+- [ ] Draw the take visually.
+- [x] Pure JS jump to tape start.
+- [x] Pure JS jump to recorded content end.
+- [x] Pure JS jump to next/previous take boundary.
+- [x] Pure JS play/stop/toggle transport helpers.
+- [x] Pure JS arm on/off transport helpers.
+- [x] Pure JS record on/off wrappers around record start/stop.
+- [x] Pure JS tape erase with undo.
+
+Pass condition:
+
+```text
+Record, stop, rewind, play behaves like basic tape recording.
+```
+
+## Phase 4: Take Editing
+
+- [x] Pure JS select active track.
+- [x] Pure JS select take under playhead.
+- [ ] Show take states: inactive, active track, selected/editable.
+- [ ] Scrub playhead.
+- [x] Pure JS split take at playhead.
+- [x] Pure JS lift selected take to clipboard and remove it from tape.
+- [x] Pure JS drop clipboard at playhead.
+- [x] Pure JS repeated Drop advances playhead to end of dropped take.
+- [x] Pure JS slide take without overlapping neighbors.
+- [x] Pure JS metadata join selected take with nearest adjacent source-contiguous take.
+- [x] Pure JS rendered join for adjacent non-contiguous takes and selected regions.
+- [x] Pure JS insert blank tape/splice-in silence globally across tracks.
+- [ ] Add short crossfades after split/lift/drop/join where needed.
+
+Pass condition:
+
+```text
+The core take workflow works before overdub or loop is added.
+```
+
+## Phase 5: Loop And Region Lift
+
+- [x] Pure JS loop in marker.
+- [x] Pure JS loop out marker.
+- [x] Pure JS loop toggle.
+- [x] Pure JS selected take sets loop range.
+- [x] Pure JS transport wraps inside loop.
+- [x] Pure JS render can cross loop boundary.
+- [x] Pure JS loop record wraps and overdubs earlier passes.
+- [x] Pure JS undo restores previous state after loop record.
+- [x] Pure JS region lift using range/loop-style selection.
+- [x] Pure JS region lift across gaps preserves clipboard range length.
+- [x] Pure JS Lift All / multitrack range clipboard.
+- [x] Pure JS Drop All preserves relative track offsets.
+- [x] Pure JS undo restores multitrack lift state.
+- [ ] Hardware/reference verification for exact single-track vs all-track region lift behavior.
+- [ ] Move looped sections by bar while playing.
+
+Pass condition:
+
+```text
+Loop is transport state, not the same thing as take selection.
+```
+
+## Phase 6: Overdub And Destructive Tape Behavior
+
+- [ ] C++/Max realtime recording on empty space creates a new take.
+- [x] Pure JS record on empty space creates a new take.
+- [x] Pure JS recording over existing material overdubs automatically.
+- [x] Pure JS overdub renders committed audio for the affected span.
+- [x] Existing takes are split around the overdub span.
+- [x] The overdubbed span becomes a new take/region.
+- [x] Overdub across multiple takes and gaps is covered by automatic tests.
+- [x] Undo restores pre-overdub layout/audio in automatic tests.
+- [x] Pure JS record level controls printed input level.
+- [x] Pure JS record pan controls printed input pan.
+- [x] Pure JS input monitoring state.
+- [x] Pure JS count-in/armed recording state without audio click generation.
+
+Pass condition:
+
+```text
+Recording over a take sounds like overdub and leaves editable take boundaries.
+```
+
+## Phase 7: Varispeed And Reverse
+
+- [x] Pure JS varispeed render changes playback speed/timing.
+- [x] Pure JS fractional varispeed render uses interpolation.
+- [x] Pure JS transport speed advances playhead by speed.
+- [x] Pure JS optional tape physics ramps actual speed toward target speed.
+- [x] Pure JS scrub reads audio under the moved playhead.
+- [x] Pure JS reverse transport direction.
+- [x] Pure JS reverse playback render.
+- [x] Pure JS reverse record.
+- [x] Pure JS reverse record clamps at tape start.
+- [x] Pure JS reverse loop record.
+- [x] Pure JS reverse selected take/range with undo.
+- [x] Pure JS normalize selected take/range with undo.
+- [x] Pure JS varispeed recording maps source time to tape time without destructively stretching source audio.
+- [ ] Tape-style quality/color changes with speed.
+- [ ] Full realtime varispeed recording behavior in C++.
+- [ ] Fixed speed steps with modifier.
+- [x] Pure JS reverse is transport direction, not an effect.
+- [ ] Rec-arm mode: record armed while tape moves manually by scrub/crank-like control.
+- [x] Pure JS tape grid metadata command.
+- [x] Pure JS beat/bar navigation from per-tape tempo/grid.
+- [x] Pure JS grid split cuts selected range at beat/bar markers without moving audio.
+- [x] Pure JS bounce can print live speed changes into the destination track.
+
+Pass condition:
+
+```text
+Tape speed and direction behave like physical tape.
+```
+
+## Phase 8: Multitrack Workflow
+
+- [ ] Expose 4 track lanes.
+- [ ] Track select T1-T4.
+- [x] Pure JS track select T1-T4.
+- [x] Pure JS mixer level per track.
+- [x] Pure JS mixer pan per track.
+- [x] Pure JS mute/solo behavior.
+- [x] Pure JS Lift all tracks/range.
+- [x] Pure JS Drop all tracks/range.
+- [x] Pure JS Merge drop to one track.
+- [x] Pure JS Bounce/resample via out-to-in simulation.
+- [ ] C++/Max realtime/offline merge drop/bounce implementation.
+
+Pass condition:
+
+```text
+The tape behaves as a 4-track machine.
+```
+
+## Phase 9: Storage And Export
+
+- [ ] Save tape state.
+- [ ] Restore tape state.
+- [x] Pure JS serialize project state.
+- [x] Pure JS restore project state.
+- [x] Pure JS restore rejects invalid project without changing state.
+- [x] Pure JS source metadata/audio consistency validation.
+- [ ] Host-managed or disk-backed storage strategy.
+- [x] Pure JS import audio into tape as source + take.
+- [x] Pure JS import replace/refuse overlap policy.
+- [x] Pure JS import undo restores previous tape state.
+- [x] Pure JS export four tape tracks.
+- [x] Pure JS trim exported tape tracks to actual recorded content length.
+- [ ] Optional album stereo print.
+- [ ] Album-style stereo print that records the live output/mixdown, including tape tricks and performance speed changes.
+- [ ] Define whether album print is a separate stereo target or an export/render command in Useless Taper.
+- [ ] User-facing tape undo/redo controls.
+
+## Phase 10: Tape Browser And Tape Management
+
+- [x] Pure JS load/select one of 8 tapes.
+- [x] Pure JS create/reset new tape.
+- [x] Pure JS rename tape.
+- [x] Pure JS erase tape content.
+- [x] Pure JS store tape style per tape.
+- [x] Pure JS switch tape style without corrupting take/source state.
+- [x] Pure JS persist loop points and tempo/grid metadata per tape.
+- [x] Pure JS persist mixer state per tape.
+- [x] Pure JS tape erase/new undo restores previous state.
+- [ ] User-facing tape browser UI.
+
+## Phase 11: Tape Tricks And Performance Controls
+
+- [ ] Loop in trick.
+- [ ] Loop out trick.
+- [ ] Loop toggle trick.
+- [ ] Break trick: stop audible tape while preserving timing behavior when loop is active.
+- [ ] Define Break as distinct from normal Stop.
+- [ ] Break trick with optional tape-physics ramp when physics is enabled.
+- [ ] Reverse trick: toggle transport direction while rolling.
+- [x] Pure JS rendered join uses the same join command for adjacent non-contiguous takes and selected regions.
+- [ ] Chop trick: tempo-locked repeat effect.
+- [ ] Define Chop repeat length from tape grid/tempo.
+- [ ] Implement Chop as performance playback behavior first, not destructive editing.
+- [ ] Memo 1 / Memo 2 state capture for tape/mixer parameters.
+- [ ] Define Memo slots: transport speed/direction, loop state, mixer state, tape trick state, active track, and selected tape.
+- [ ] Implement Memo 1 recall.
+- [ ] Implement Memo 2 recall.
+
+## Phase 11.5: Tape Sound, Sync, And Performance Polish
+
+- [ ] Tape style audio coloration for each tape style.
+- [ ] Decide which parameters belong to each tape style: saturation, noise, bandwidth, wow/flutter, stereo width, transient softness.
+- [ ] Implement tape style processing as optional/output-stage coloration, not as destructive source rewriting.
+- [ ] Metronome/count-in audio generation.
+- [ ] Count-in alignment tests against record start.
+- [ ] External host transport sync: play, stop, continue, song-position style updates where Max/host allows.
+- [ ] External MIDI/control mapping for play, stop, reverse, loop toggle, previous/next bar, and tape tricks.
+- [ ] Define clock ownership rules: internal tape transport vs host-synced tape transport.
+
+## Do Not Build Yet
+
+- Full Move UI.
+- Decorative tape graphics.
+- Complex waveform editing.
+- Generic DAW-style clip arranger.
+- Arbitrary sample shifting without take metadata.
+
+## Phase 12: C++ / Max Product Path
+
+- [x] Choose C++ + Max as the product path.
+- [x] Keep pure JS as oracle/reference model.
+- [x] Document why the JS engine must not be ported line by line.
+- [x] Define C++ fixed-array/data-oriented direction.
+- [x] Define Max responsibilities: UI, waveform, import/export, project wrapper, event polling.
+- [ ] Add JS golden fixture exporter.
+- [ ] Add JS fuzz/property tests for random edit sequences.
+- [ ] Create C++ core scaffold and build/test command.
+- [ ] Implement C++ fixed constants and empty engine.
+- [ ] Implement C++ take/source/tape/track arrays.
+- [ ] Implement C++ invariants and validation.
+- [ ] Implement C++ source/tape-time mapping helpers.
+- [ ] Implement C++ offline render parity against JS fixtures.
+- [ ] Implement minimal Max external scaffold.
+- [ ] Implement C++ realtime playback after offline parity.
+- [ ] Implement C++ record first take.
+- [ ] Implement C++ split/lift/drop/join metadata.
+- [ ] Implement C++ undo deltas.
+- [ ] Implement C++ loop/overdub commit-at-stop.
+- [ ] Implement rendered editor operations in non-realtime C++/Max path.
+- [ ] Implement Max UI only after snapshots/events are stable.
+
+Pass condition:
+
+```text
+The product implementation follows the C++/Max plan and uses JS fixtures as the oracle for behavior.
+```
