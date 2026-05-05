@@ -1,0 +1,1047 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "tools/export_useless_taper_golden_fixtures.js",
+  "note": "Golden fixtures from the JS oracle for C++ parity tests.",
+  "cases": [
+    {
+      "name": "empty_engine",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [],
+      "takes": [],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "expectations": {
+        "snapshotTakeCount": 0,
+        "renderMix": {
+          "startSample": 0,
+          "lengthSamples": 4,
+          "left": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "right": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "name": "single_take_gap_silence",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [
+        {
+          "id": 1,
+          "left": [
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            41,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            78,
+            79,
+            80,
+            81,
+            82,
+            83,
+            84,
+            85,
+            86,
+            87,
+            88,
+            89,
+            90,
+            91,
+            92,
+            93,
+            94,
+            95,
+            96,
+            97,
+            98,
+            99,
+            100,
+            101,
+            102,
+            103,
+            104,
+            105,
+            106,
+            107,
+            108,
+            109
+          ],
+          "right": [
+            -10,
+            -11,
+            -12,
+            -13,
+            -14,
+            -15,
+            -16,
+            -17,
+            -18,
+            -19,
+            -20,
+            -21,
+            -22,
+            -23,
+            -24,
+            -25,
+            -26,
+            -27,
+            -28,
+            -29,
+            -30,
+            -31,
+            -32,
+            -33,
+            -34,
+            -35,
+            -36,
+            -37,
+            -38,
+            -39,
+            -40,
+            -41,
+            -42,
+            -43,
+            -44,
+            -45,
+            -46,
+            -47,
+            -48,
+            -49,
+            -50,
+            -51,
+            -52,
+            -53,
+            -54,
+            -55,
+            -56,
+            -57,
+            -58,
+            -59,
+            -60,
+            -61,
+            -62,
+            -63,
+            -64,
+            -65,
+            -66,
+            -67,
+            -68,
+            -69,
+            -70,
+            -71,
+            -72,
+            -73,
+            -74,
+            -75,
+            -76,
+            -77,
+            -78,
+            -79,
+            -80,
+            -81,
+            -82,
+            -83,
+            -84,
+            -85,
+            -86,
+            -87,
+            -88,
+            -89,
+            -90,
+            -91,
+            -92,
+            -93,
+            -94,
+            -95,
+            -96,
+            -97,
+            -98,
+            -99,
+            -100,
+            -101,
+            -102,
+            -103,
+            -104,
+            -105,
+            -106,
+            -107,
+            -108,
+            -109
+          ]
+        }
+      ],
+      "takes": [
+        {
+          "id": 1,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 10,
+          "lengthSamples": 50,
+          "sourceId": 1,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 50,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        }
+      ],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "expectations": {
+        "readAt": [
+          {
+            "track": 0,
+            "sample": 9,
+            "value": [
+              0,
+              0
+            ]
+          },
+          {
+            "track": 0,
+            "sample": 10,
+            "value": [
+              10,
+              -10
+            ]
+          },
+          {
+            "track": 0,
+            "sample": 59,
+            "value": [
+              59,
+              -59
+            ]
+          },
+          {
+            "track": 0,
+            "sample": 60,
+            "value": [
+              0,
+              0
+            ]
+          }
+        ],
+        "renderTrack": {
+          "track": 0,
+          "startSample": 8,
+          "lengthSamples": 6,
+          "left": [
+            0,
+            0,
+            10,
+            11,
+            12,
+            13
+          ],
+          "right": [
+            0,
+            0,
+            -10,
+            -11,
+            -12,
+            -13
+          ]
+        }
+      }
+    },
+    {
+      "name": "multitrack_mute_mix",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [
+        {
+          "id": 1,
+          "left": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "right": [
+            0,
+            -1,
+            -2,
+            -3,
+            -4,
+            -5,
+            -6,
+            -7
+          ]
+        },
+        {
+          "id": 2,
+          "left": [
+            100,
+            101,
+            102,
+            103,
+            104,
+            105,
+            106,
+            107
+          ],
+          "right": [
+            -100,
+            -101,
+            -102,
+            -103,
+            -104,
+            -105,
+            -106,
+            -107
+          ]
+        }
+      ],
+      "takes": [
+        {
+          "id": 1,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 0,
+          "lengthSamples": 8,
+          "sourceId": 1,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 8,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 2,
+          "active": true,
+          "tapeId": 0,
+          "track": 1,
+          "startSample": 0,
+          "lengthSamples": 8,
+          "sourceId": 2,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 8,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        }
+      ],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": true,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "expectations": {
+        "renderMix": {
+          "startSample": 0,
+          "lengthSamples": 4,
+          "left": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "right": [
+            0,
+            -1,
+            -2,
+            -3
+          ]
+        }
+      }
+    },
+    {
+      "name": "source_tape_time_mapping",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [
+        {
+          "id": 1,
+          "left": [
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "right": [
+            -10,
+            -11,
+            -12,
+            -13,
+            -14,
+            -15,
+            -16,
+            -17
+          ]
+        }
+      ],
+      "takes": [
+        {
+          "id": 1,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 0,
+          "lengthSamples": 4,
+          "sourceId": 1,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 8,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        }
+      ],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "expectations": {
+        "renderTrack": {
+          "track": 0,
+          "startSample": 0,
+          "lengthSamples": 4,
+          "left": [
+            10,
+            12,
+            14,
+            16
+          ],
+          "right": [
+            -10,
+            -12,
+            -14,
+            -16
+          ]
+        }
+      }
+    },
+    {
+      "name": "loop_wrap_transport",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [],
+      "takes": [],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": true,
+        "startSample": 90,
+        "endSample": 100
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 93,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "expectations": {
+        "playheadSample": 93
+      }
+    },
+    {
+      "name": "musical_phrase_level_pan_mix",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [
+        {
+          "id": 1,
+          "left": [
+            0,
+            0.229610059,
+            0.424264069,
+            0.55432772,
+            0.6,
+            0.55432772,
+            0.424264069,
+            0.229610059,
+            0,
+            -0.229610059,
+            -0.424264069,
+            -0.55432772,
+            -0.6,
+            -0.55432772,
+            -0.424264069,
+            -0.229610059,
+            0,
+            0.229610059,
+            0.424264069,
+            0.55432772,
+            0.6,
+            0.55432772,
+            0.424264069,
+            0.229610059,
+            0,
+            -0.229610059,
+            -0.424264069,
+            -0.55432772,
+            -0.6,
+            -0.55432772,
+            -0.424264069,
+            -0.229610059
+          ],
+          "right": [
+            0.172207545,
+            0.318198052,
+            0.41574579,
+            0.45,
+            0.41574579,
+            0.318198052,
+            0.172207545,
+            0,
+            -0.172207545,
+            -0.318198052,
+            -0.41574579,
+            -0.45,
+            -0.41574579,
+            -0.318198052,
+            -0.172207545,
+            0,
+            0.172207545,
+            0.318198052,
+            0.41574579,
+            0.45,
+            0.41574579,
+            0.318198052,
+            0.172207545,
+            0,
+            -0.172207545,
+            -0.318198052,
+            -0.41574579,
+            -0.45,
+            -0.41574579,
+            -0.318198052,
+            -0.172207545,
+            0
+          ]
+        },
+        {
+          "id": 2,
+          "left": [
+            0.7,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0.7,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0.7,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0.7,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "right": [
+            -0.35,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -0.35,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -0.35,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -0.35,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "takes": [
+        {
+          "id": 1,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 0,
+          "lengthSamples": 32,
+          "sourceId": 1,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 32,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 2,
+          "active": true,
+          "tapeId": 0,
+          "track": 1,
+          "startSample": 4,
+          "lengthSamples": 24,
+          "sourceId": 2,
+          "sourceStartSample": 4,
+          "sourceLengthSamples": 24,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        }
+      ],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 0.75,
+          "pan": -0.25
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 0.5,
+          "pan": 0.5
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "expectations": {
+        "renderMix": {
+          "startSample": 0,
+          "lengthSamples": 16,
+          "left": [
+            0,
+            0.172207544,
+            0.318198052,
+            0.41574579,
+            0.45,
+            0.41574579,
+            0.318198052,
+            0.172207544,
+            0.175,
+            -0.172207544,
+            -0.318198052,
+            -0.41574579,
+            -0.45,
+            -0.41574579,
+            -0.318198052,
+            -0.172207544
+          ],
+          "right": [
+            0.096866744,
+            0.178986404,
+            0.233857007,
+            0.253125,
+            0.233857007,
+            0.178986404,
+            0.096866744,
+            0,
+            -0.271866744,
+            -0.178986404,
+            -0.233857007,
+            -0.253125,
+            -0.233857007,
+            -0.178986404,
+            -0.096866744,
+            0
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1102,6 +1102,9 @@ class UselessTaperEngine {
         this.assertTrack(track);
         const start = base + entry.relativeStartSample;
         const end = start + entry.lengthSamples;
+        if (start < 0 || end > this.getTape(this.transport.activeTapeId).lengthSamples) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "drop would exceed tape length");
+        }
         if (replaceOverlap) {
           this.removeRangeOnTrack(this.transport.activeTapeId, track, start, end);
         } else if (this.hasOverlap(this.transport.activeTapeId, track, start, end)) {

@@ -17,6 +17,10 @@ Last verified: 2026-05-01.
 - Live API overview: https://docs.cycling74.com/api/latest/max7/vignettes/live_api_overview/
 - Max for Live MIDI Tools: https://docs.cycling74.com/userguide/m4l/live_miditools/
 - Sharing Max for Live devices: https://docs.cycling74.com/userguide/m4l/live_sharing/
+- Max externals overview: https://docs.cycling74.com/userguide/externals/
+- Max SDK repository: https://github.com/Cycling74/max-sdk
+- Max package template: https://github.com/Cycling74/max-package-template
+- Max 8.2 SDK overview: https://cycling74.com/articles/the-max-8-2-sdk-an-overview
 - `plugin~`: https://docs.cycling74.com/reference/plugin~
 - `plugout~`: https://docs.cycling74.com/reference/plugout~
 - `live.path`: https://docs.cycling74.com/reference/live.path
@@ -250,6 +254,49 @@ Rules:
 - UI and Live API work belongs in Max scheduler/JS.
 - File and network work should not block performance-critical operations.
 - Use `deferlow`, queues, or chunked jobs where appropriate.
+
+## Native Externals
+
+Use a native external when:
+
+- the audio core needs C/C++ performance or deterministic memory behavior;
+- MSP block processing is the integration point;
+- the Max patch should remain a command/UI wrapper around a stable engine;
+- the same engine may later be tested outside Max.
+
+Recommended architecture:
+
+```text
+Max/MSP external
+  -> message methods convert Max atoms to core commands
+  -> dsp64 perform method moves audio blocks only
+  -> core emits bounded state/events
+  -> Max UI renders snapshots/events
+```
+
+Keep the external wrapper thin. The external should not duplicate take tables, source mapping, overlap rules, undo rules, or tape timelines.
+
+Build notes:
+
+- Cycling '74's Max SDK is the primary low-level C/C++ SDK for externals.
+- The SDK uses CMake in current examples/templates.
+- Clone SDK repositories recursively when submodules are required.
+- On Apple Silicon, unsigned built externals may need ad-hoc codesigning.
+- Do not vendor the Max SDK into a project unless there is an explicit packaging decision.
+
+C++ object notes:
+
+- Max object memory is allocated through Max object allocation APIs.
+- Do not assume C++ constructors/destructors run for fields embedded directly in a Max object struct.
+- Store non-trivial C++ state behind a pointer allocated with `new`, or use a known SDK pattern that explicitly constructs/destructs it.
+- Call `dsp_free` for MSP objects during free.
+
+Realtime notes:
+
+- Do not allocate, lock, print, parse JSON, or perform file I/O inside the audio perform method.
+- Pre-size scratch buffers during setup or DSP changes.
+- Route heavy editor commands outside the audio callback.
+- Keep message-side commands deterministic and bounded when they may be triggered during playback.
 
 ## UI Design
 

@@ -78,7 +78,7 @@ Audio samples should not be moved around casually. Editing should change take me
 
 The first pure JS engine has started.
 
-Current implemented files:
+Current pure JS implemented files:
 
 ```text
 src/useless_taper_engine/errors.js
@@ -86,7 +86,81 @@ src/useless_taper_engine/schema.js
 src/useless_taper_engine/engine.js
 src/useless_taper_engine/index.js
 tools/run_useless_taper_engine_tests.js
+tools/run_useless_taper_fuzz_tests.js
+tools/run_all_tests.sh
 ```
+
+Current C++ core scaffold files:
+
+```text
+include/useless_taper_core/engine.hpp
+src/useless_taper_core/engine.cpp
+tools/cpp_tests/core_smoke_test.cpp
+tools/cpp_tests/golden_fixture_parity_test.cpp
+tools/run_useless_taper_cpp_tests.sh
+tools/export_useless_taper_golden_fixtures.js
+fixtures/useless_taper_core_golden.json
+max/README.md
+max/CMakeLists.txt
+max/externals/useless_taper_tilde.cpp
+max/patchers/useless_taper_external_smoke.maxpat
+max/patchers/useless_taper_ui_v0.maxpat
+vendor/max-sdk
+```
+
+The C++ core scaffold currently proves:
+
+- fixed constants for 4 tracks, 8 tapes, 512 takes, 512 sources;
+- empty engine snapshot;
+- append-only stereo source pool;
+- source creation;
+- take creation;
+- same-track overlap rejection;
+- different-track overlap allowed;
+- source range validation;
+- JS-compatible interpolated source/tape-time mapping;
+- gap silence;
+- offline track rendering;
+- offline 4-track mix rendering;
+- track level/pan/mute/solo state;
+- loop playhead wrap.
+- realtime-shape playback block API writes into caller-provided stereo buffers;
+- playback block advances the shared playhead;
+- playback block stops at tape end when loop is disabled;
+- playback block wraps and keeps playing when loop is enabled;
+- C++ record first take on empty tape;
+- C++ recording appends input blocks directly to source pool;
+- C++ recording supports multiple input blocks and mono input duplication;
+- C++ zero-length recording is rejected;
+- C++ recording over existing takes commits a destructive overdub at stop;
+- C++ overdub renders old track audio plus input into a new source/take;
+- C++ overdub splits covered source-contiguous material around the printed region;
+- C++ undo/redo restores overdub layout/audio.
+- C++ loop record v1 wraps input into the loop range and commits accumulated passes at stop;
+- C++ loop record can overdub existing loop material and undo restores the prior tape state.
+- C++ select take;
+- C++ split selected take at playhead using metadata/source-time mapping;
+- C++ lift selected take to single-take clipboard;
+- C++ drop clipboard at playhead and advance playhead;
+- C++ drop rejects overlap for now; replace/drop-all are later steps;
+- C++ join source-contiguous adjacent takes by metadata;
+- C++ join of adjacent non-contiguous takes renders the range into a committed source/take;
+- C++ rendered join is undoable/redoable.
+- C++ bounded undo/redo delta stack with 7 levels;
+- C++ undo/redo covers record first take, split, lift, drop, and metadata join;
+- C++ redo is invalidated by a new destructive delta.
+- Max external scaffold `useless.taper~` wraps the C++ core behind message methods and an MSP `dsp64` perform hook;
+- Max scaffold routes `play`, `stop`, `seek`, `loop`, `record_start`, `record_stop`, `split`, `lift`, `drop`, `join`, `undo`, and `redo`;
+- Max scaffold keeps non-trivial C++ state behind a heap-allocated state pointer, not embedded directly in Max object memory;
+- Max SDK is cloned recursively under `vendor/max-sdk`.
+- Max scaffold builds locally to `build/max/externals/useless.taper~.mxo`.
+- C++ exposes a bounded `UiSnapshot` with transport, loop, mixer, takes, clipboard, and undo/redo flags.
+- Max external exposes `snapshot` and emits `transport`, `loop`, `undo`, `clipboard`, `take`, and `snapshot_done` messages from a data outlet.
+- Max smoke patch routes snapshot output to `print useless_taper_snapshot`.
+- Max UI v0 patcher has basic transport/edit buttons, snapshot polling, and diagnostic snapshot/take output.
+- `tools/build_max_external.sh` builds the Max external and symlinks it into `max/externals` for local Max loading.
+- JS golden fixture export for empty engine, take/gap read, multitrack mute mix, source/tape-time mapping, loop wrap, and a more audio-like level/pan phrase.
+- C++ golden fixture parity reads the JS fixture JSON, rebuilds the C++ engine state, renders, and compares output buffers.
 
 The pure JS engine currently proves:
 
@@ -183,20 +257,34 @@ The pure JS engine currently proves:
 - transport wraps without stopping when loop is enabled;
 - beat/bar grid navigation is implemented from per-tape grid metadata.
 - stabilization tests cover varispeed reverse/normalize, per-tape loop/mixer/grid isolation, tape-switch clipboard clearing, and multi-tape serialize/restore.
+- deterministic JS fuzz/property tests cover random edit sequences across create, split, lift, drop, join, record/overdub, undo/redo, loop, tape switch, and erase.
+- fuzz testing found and fixed drop-at-end preflight: drop now rejects tape overflow with `invalid_command` before invariant rollback.
 
-Current test command:
+Current test commands:
 
 ```text
+tools/run_all_tests.sh
+tools/build_max_external.sh
 node tools/run_useless_taper_engine_tests.js
+node tools/run_useless_taper_fuzz_tests.js
+bash tools/run_useless_taper_cpp_tests.sh
+node tools/export_useless_taper_golden_fixtures.js
+cmake -S max -B build/max -DMAX_SDK_PATH=/Users/tobiafarinati/Desktop/useless-taper/vendor/max-sdk
+cmake --build build/max
 ```
 
 Current result:
 
 ```text
 113/113 tests passed
+10/10 JS fuzz sequences passed
+26/26 C++ core smoke tests passed
+6 golden fixture cases exported
+6/6 C++ golden fixture parity cases passed
+Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
-Next implementation layer: C++ + Max product implementation, with the pure JS engine kept as oracle/reference model.
+Next implementation layer: manual Max test of `useless_taper_ui_v0.maxpat`, then replace diagnostic text output with an actual timeline/take renderer.
 
 C++/Max execution plan:
 

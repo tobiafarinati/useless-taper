@@ -1,0 +1,3 @@
+build/
+vendor/max-sdk/
+max/externals/*.mxo

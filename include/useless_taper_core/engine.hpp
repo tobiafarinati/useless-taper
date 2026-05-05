@@ -1,0 +1,281 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace useless_taper {
+
+constexpr int kTracks = 4;
+constexpr int kChannels = 2;
+constexpr int kMaxTapes = 8;
+constexpr int kMaxTakes = 512;
+constexpr int kMaxSources = 512;
+constexpr int kUndoLevels = 7;
+constexpr int kEventQueueSize = 128;
+
+enum class ErrorCode {
+  Ok,
+  InvalidArgument,
+  InvalidState,
+  NoFreeSourceSlot,
+  NoFreeTakeSlot,
+  SourceNotFound,
+  TakeNotFound,
+  SourceRangeInvalid,
+  OverlapDetected,
+  ZeroLengthTake,
+  InvalidSplit,
+  ClipboardEmpty,
+  JoinNotPossible,
+  UndoEmpty,
+  RedoEmpty,
+};
+
+struct Result {
+  ErrorCode code = ErrorCode::Ok;
+
+  [[nodiscard]] bool ok() const { return code == ErrorCode::Ok; }
+};
+
+struct Transport {
+  bool isPlaying = false;
+  bool isRecording = false;
+  bool isArmed = false;
+  int direction = 1;
+  double desiredSpeed = 1.0;
+  double targetSpeed = 1.0;
+  double actualSpeed = 1.0;
+  bool physicsEnabled = false;
+  int64_t playheadSample = 0;
+  int activeTrack = 0;
+  int activeTapeId = 0;
+  int selectedTakeId = 0;
+  bool loopEnabled = false;
+  int64_t loopStartSample = 0;
+  int64_t loopEndSample = 0;
+};
+
+struct TrackMixer {
+  float level = 1.0f;
+  float pan = 0.0f;
+  bool mute = false;
+  bool solo = false;
+};
+
+struct TakeSnapshot {
+  int id = 0;
+  int tapeId = 0;
+  int track = 0;
+  int64_t startSample = 0;
+  int64_t lengthSamples = 0;
+  int sourceId = 0;
+  int64_t sourceStartSample = 0;
+  int64_t sourceLengthSamples = 0;
+  float gain = 1.0f;
+  float pan = 0.0f;
+  int64_t fadeInSamples = 0;
+  int64_t fadeOutSamples = 0;
+};
+
+struct Snapshot {
+  Transport transport;
+  std::array<TrackMixer, kTracks> mixer;
+  std::vector<TakeSnapshot> takes;
+  bool canUndo = false;
+  bool canRedo = false;
+};
+
+struct UiSnapshot {
+  Transport transport;
+  std::array<TrackMixer, kTracks> mixer;
+  std::array<TakeSnapshot, kMaxTakes> takes;
+  int takeCount = 0;
+  bool clipboardValid = false;
+  int64_t clipboardLengthSamples = 0;
+  bool canUndo = false;
+  bool canRedo = false;
+};
+
+struct StereoBuffer {
+  std::vector<float> left;
+  std::vector<float> right;
+};
+
+struct AudioBlock {
+  float* left = nullptr;
+  float* right = nullptr;
+  int64_t frames = 0;
+};
+
+struct ConstAudioBlock {
+  const float* left = nullptr;
+  const float* right = nullptr;
+  int64_t frames = 0;
+};
+
+class Engine {
+public:
+  explicit Engine(int sampleRate = 48000, int64_t tapeLengthSamples = 48000 * 60);
+
+  [[nodiscard]] int sampleRate() const { return sampleRate_; }
+  [[nodiscard]] int64_t tapeLengthSamples() const { return tapeLengthSamples_; }
+  [[nodiscard]] const Transport& transport() const { return transport_; }
+
+  Result createSource(const std::vector<float>& left, const std::vector<float>& right, int* sourceIdOut);
+  Result createTake(int track,
+                    int64_t startSample,
+                    int64_t lengthSamples,
+                    int sourceId,
+                    int64_t sourceStartSample,
+                    int64_t sourceLengthSamples,
+                    int* takeIdOut);
+
+  Result seek(int64_t sample);
+  Result play();
+  Result stop();
+  Result startRecord(int track, int64_t startSample);
+  Result recordInputBlock(const ConstAudioBlock& input);
+  Result stopRecord(int* takeIdOut);
+  Result setLoop(int64_t startSample, int64_t endSample, bool enabled);
+  Result setTrackMixer(int track, const TrackMixer& mixer);
+  Result advanceTransport(int64_t frames);
+  Result processPlaybackBlock(const AudioBlock& output);
+  Result selectTake(int takeId);
+  Result splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, int* rightTakeIdOut);
+  Result splitSelectedAtPlayhead(int* leftTakeIdOut, int* rightTakeIdOut);
+  Result liftSelectedTake();
+  Result dropClipboardAtPlayhead(int* takeIdOut);
+  Result joinSelectedTake(int* takeIdOut);
+  Result undo();
+  Result redo();
+
+  [[nodiscard]] std::array<float, kChannels> readAt(int track, int64_t timelineSample) const;
+  [[nodiscard]] std::array<float, kChannels> readMixAt(int64_t timelineSample) const;
+  [[nodiscard]] StereoBuffer renderTrack(int track, int64_t startSample, int64_t lengthSamples) const;
+  [[nodiscard]] StereoBuffer renderMix(int64_t startSample, int64_t lengthSamples) const;
+  [[nodiscard]] Snapshot snapshot() const;
+  [[nodiscard]] UiSnapshot uiSnapshot() const;
+
+private:
+  struct Source {
+    bool active = false;
+    int id = 0;
+    int64_t startFrame = 0;
+    int64_t lengthFrames = 0;
+  };
+
+  struct Take {
+    bool active = false;
+    int id = 0;
+    int tapeId = 0;
+    int track = 0;
+    int64_t start = 0;
+    int64_t length = 0;
+    int sourceId = 0;
+    int64_t sourceStart = 0;
+    int64_t sourceLength = 0;
+    float gain = 1.0f;
+    float pan = 0.0f;
+    int64_t fadeIn = 0;
+    int64_t fadeOut = 0;
+  };
+
+  struct Recording {
+    bool active = false;
+    int tapeId = 0;
+    int track = 0;
+    int64_t startSample = 0;
+    int64_t sourceStartFrame = 0;
+    int64_t frames = 0;
+  };
+
+  struct ClipboardTake {
+    bool valid = false;
+    int track = 0;
+    int64_t length = 0;
+    int sourceId = 0;
+    int64_t sourceStart = 0;
+    int64_t sourceLength = 0;
+    float gain = 1.0f;
+    float pan = 0.0f;
+    int64_t fadeIn = 0;
+    int64_t fadeOut = 0;
+  };
+
+  struct TakeState {
+    bool present = false;
+    Take take;
+  };
+
+  struct SourceState {
+    bool present = false;
+    Source source;
+  };
+
+  struct TakeChange {
+    int id = 0;
+    TakeState before;
+    TakeState after;
+  };
+
+  struct SourceChange {
+    int id = 0;
+    SourceState before;
+    SourceState after;
+  };
+
+  struct UndoDelta {
+    std::array<TakeChange, 8> takeChanges;
+    int takeChangeCount = 0;
+    std::array<SourceChange, 2> sourceChanges;
+    int sourceChangeCount = 0;
+    Transport beforeTransport;
+    Transport afterTransport;
+    ClipboardTake beforeClipboard;
+    ClipboardTake afterClipboard;
+  };
+
+  [[nodiscard]] const Source* findSource(int sourceId) const;
+  [[nodiscard]] Take* findTake(int takeId);
+  [[nodiscard]] const Take* findTake(int takeId) const;
+  [[nodiscard]] const Take* findTakeAt(int track, int64_t timelineSample) const;
+  [[nodiscard]] Take* findLeftAdjacent(const Take& take);
+  [[nodiscard]] Take* findRightAdjacent(const Take& take);
+  [[nodiscard]] bool overlapsExistingTake(int track, int64_t startSample, int64_t endSample) const;
+  [[nodiscard]] bool overlapsExistingTakeExcept(int excludedTakeId, int track, int64_t startSample, int64_t endSample) const;
+  [[nodiscard]] int freeSourceSlot() const;
+  [[nodiscard]] int freeTakeSlot() const;
+  [[nodiscard]] int64_t wrapOrClampPlayhead(int64_t sample) const;
+  [[nodiscard]] TakeState captureTakeState(int takeId) const;
+  [[nodiscard]] SourceState captureSourceState(int sourceId) const;
+  void applyTakeState(const TakeState& state, int takeId);
+  void applySourceState(const SourceState& state, int sourceId);
+  void pushUndo(const UndoDelta& delta, bool clearRedoStack = true);
+  void pushRedo(const UndoDelta& delta);
+  void applyDeltaBefore(const UndoDelta& delta);
+  void applyDeltaAfter(const UndoDelta& delta);
+  void clearRedo();
+
+  int sampleRate_ = 48000;
+  int64_t tapeLengthSamples_ = 0;
+  Transport transport_;
+  Recording recording_;
+  ClipboardTake clipboard_;
+  std::array<TrackMixer, kTracks> mixer_;
+  std::array<Source, kMaxSources> sources_;
+  std::array<Take, kMaxTakes> takes_;
+  std::vector<float> sourcePoolLeft_;
+  std::vector<float> sourcePoolRight_;
+  std::array<UndoDelta, kUndoLevels> undoStack_;
+  int undoDepth_ = 0;
+  std::array<UndoDelta, kUndoLevels> redoStack_;
+  int redoDepth_ = 0;
+  int nextSourceId_ = 1;
+  int nextTakeId_ = 1;
+};
+
+const char* errorCodeName(ErrorCode code);
+
+} // namespace useless_taper

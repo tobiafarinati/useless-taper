@@ -324,22 +324,24 @@ The tape behaves as a 4-track machine.
 - [x] Document why the JS engine must not be ported line by line.
 - [x] Define C++ fixed-array/data-oriented direction.
 - [x] Define Max responsibilities: UI, waveform, import/export, project wrapper, event polling.
-- [ ] Add JS golden fixture exporter.
-- [ ] Add JS fuzz/property tests for random edit sequences.
-- [ ] Create C++ core scaffold and build/test command.
-- [ ] Implement C++ fixed constants and empty engine.
-- [ ] Implement C++ take/source/tape/track arrays.
-- [ ] Implement C++ invariants and validation.
-- [ ] Implement C++ source/tape-time mapping helpers.
-- [ ] Implement C++ offline render parity against JS fixtures.
-- [ ] Implement minimal Max external scaffold.
-- [ ] Implement C++ realtime playback after offline parity.
-- [ ] Implement C++ record first take.
-- [ ] Implement C++ split/lift/drop/join metadata.
-- [ ] Implement C++ undo deltas.
-- [ ] Implement C++ loop/overdub commit-at-stop.
-- [ ] Implement rendered editor operations in non-realtime C++/Max path.
-- [ ] Implement Max UI only after snapshots/events are stable.
+- [x] Add JS golden fixture exporter.
+- [x] Add JS fuzz/property tests for random edit sequences.
+- [x] Create C++ core scaffold and build/test command.
+- [x] Implement C++ fixed constants and empty engine.
+- [x] Implement C++ take/source/tape/track arrays.
+- [x] Implement C++ initial invariants and validation.
+- [x] Implement C++ initial source/tape-time mapping helpers.
+- [x] Implement C++ offline render parity against JS fixtures.
+- [x] Implement minimal Max external scaffold.
+- [x] Implement C++ realtime playback after offline parity.
+- [x] Implement C++ record first take.
+- [x] Implement C++ split/lift/drop/join metadata.
+- [x] Implement C++ undo deltas.
+- [x] Implement C++ loop/overdub commit-at-stop.
+- [x] Implement rendered editor operations in non-realtime C++/Max path.
+- [x] Add bounded snapshot/event API for Max UI.
+- [x] Add Max UI v0 diagnostic patcher using snapshot output only.
+- [ ] Implement Max UI timeline/take renderer after manual v0 validation.
 
 Pass condition:
 

@@ -1,0 +1,532 @@
+#include "useless_taper_core/engine.hpp"
+
+#include <cassert>
+#include <cmath>
+#include <iostream>
+#include <vector>
+
+using useless_taper::Engine;
+using useless_taper::ErrorCode;
+using useless_taper::AudioBlock;
+using useless_taper::ConstAudioBlock;
+using useless_taper::TrackMixer;
+
+namespace {
+
+void expect(bool condition, const char* message) {
+  if (!condition) {
+    std::cerr << "failed: " << message << "\n";
+    std::exit(1);
+  }
+}
+
+void expectNear(float actual, float expected, const char* message) {
+  if (std::fabs(actual - expected) > 0.00001f) {
+    std::cerr << "failed: " << message << " expected " << expected << " got " << actual << "\n";
+    std::exit(1);
+  }
+}
+
+int addSource(Engine& engine, int length, float offset = 0.0f) {
+  std::vector<float> left(static_cast<size_t>(length));
+  std::vector<float> right(static_cast<size_t>(length));
+  for (int i = 0; i < length; ++i) {
+    left[static_cast<size_t>(i)] = offset + static_cast<float>(i);
+    right[static_cast<size_t>(i)] = -(offset + static_cast<float>(i));
+  }
+  int sourceId = 0;
+  expect(engine.createSource(left, right, &sourceId).ok(), "create source");
+  return sourceId;
+}
+
+void testEmptySnapshot() {
+  Engine engine(48000, 48000 * 60);
+  const auto snap = engine.snapshot();
+  expect(snap.takes.empty(), "empty engine has no takes");
+  expect(snap.transport.activeTrack == 0, "active track defaults to zero");
+  const auto ui = engine.uiSnapshot();
+  expect(ui.takeCount == 0, "empty ui snapshot has no takes");
+  expect(!ui.clipboardValid, "empty ui snapshot has no clipboard");
+}
+
+void testCreateSourceAndTake() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 100);
+  int takeId = 0;
+  expect(engine.createTake(0, 10, 50, sourceId, 0, 50, &takeId).ok(), "create take");
+  expect(takeId == 1, "first take id");
+  expect(engine.snapshot().takes.size() == 1, "snapshot has take");
+  expectNear(engine.readAt(0, 10)[0], 0.0f, "read take first sample left");
+  expectNear(engine.readAt(0, 59)[0], 49.0f, "read take last sample left");
+  expectNear(engine.readAt(0, 60)[0], 0.0f, "gap after take is silence");
+}
+
+void testRejectOverlap() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 100);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 50, sourceId, 0, 50, &takeId).ok(), "create base take");
+  expect(engine.createTake(0, 25, 10, sourceId, 0, 10, &takeId).code == ErrorCode::OverlapDetected,
+         "reject same-track overlap");
+  expect(engine.createTake(1, 25, 10, sourceId, 0, 10, &takeId).ok(), "allow different-track overlap");
+}
+
+void testRenderMixAndMixer() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceA = addSource(engine, 8);
+  const int sourceB = addSource(engine, 8, 100.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 8, sourceA, 0, 8, &takeId).ok(), "track 0 take");
+  expect(engine.createTake(1, 0, 8, sourceB, 0, 8, &takeId).ok(), "track 1 take");
+
+  TrackMixer muted;
+  muted.mute = true;
+  expect(engine.setTrackMixer(1, muted).ok(), "mute track 1");
+
+  const auto mix = engine.renderMix(0, 4);
+  expectNear(mix.left[0], 0.0f, "mix sample 0 excludes muted track");
+  expectNear(mix.left[3], 3.0f, "mix sample 3 excludes muted track");
+}
+
+void testSourceTapeTimeMapping() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 8);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 4, sourceId, 0, 8, &takeId).ok(), "create 2x source mapped take");
+  expectNear(engine.readAt(0, 0)[0], 0.0f, "mapped sample 0");
+  expectNear(engine.readAt(0, 1)[0], 2.0f, "mapped sample 1");
+  expectNear(engine.readAt(0, 3)[0], 6.0f, "mapped sample 3");
+}
+
+void testTransportLoopWrap() {
+  Engine engine(48000, 1000);
+  expect(engine.seek(95).ok(), "seek");
+  expect(engine.setLoop(90, 100, true).ok(), "set loop");
+  expect(engine.advanceTransport(8).ok(), "advance with loop");
+  expect(engine.transport().playheadSample == 93, "loop wraps playhead");
+}
+
+void testPlaybackBlockMatchesRenderAndAdvances() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 16, 10.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 4, 8, sourceId, 0, 8, &takeId).ok(), "playback block take");
+  expect(engine.seek(2).ok(), "seek playback block");
+  const auto expected = engine.renderMix(2, 8);
+
+  std::vector<float> left(8, -1.0f);
+  std::vector<float> right(8, -1.0f);
+  expect(engine.play().ok(), "play");
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 8}).ok(), "process playback block");
+
+  for (size_t i = 0; i < left.size(); ++i) {
+    expectNear(left[i], expected.left[i], "playback block left");
+    expectNear(right[i], expected.right[i], "playback block right");
+  }
+  expect(engine.transport().playheadSample == 10, "playback block advances playhead");
+}
+
+void testPlaybackBlockStopsAtTapeEnd() {
+  Engine engine(48000, 10);
+  expect(engine.seek(8).ok(), "seek near end");
+  expect(engine.play().ok(), "play near end");
+  std::vector<float> left(4, -1.0f);
+  std::vector<float> right(4, -1.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 4}).ok(), "process tape end");
+  expect(engine.transport().playheadSample == 10, "clamps at end");
+  expect(!engine.transport().isPlaying, "stops at end");
+  expectNear(left[3], 0.0f, "silence after stop left");
+  expectNear(right[3], 0.0f, "silence after stop right");
+}
+
+void testPlaybackBlockLoops() {
+  Engine engine(48000, 100);
+  expect(engine.seek(8).ok(), "seek loop block");
+  expect(engine.setLoop(8, 12, true).ok(), "set loop block");
+  expect(engine.play().ok(), "play loop block");
+  std::vector<float> left(6, -1.0f);
+  std::vector<float> right(6, -1.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 6}).ok(), "process loop block");
+  expect(engine.transport().playheadSample == 10, "loop block wraps playhead");
+  expect(engine.transport().isPlaying, "loop keeps playing");
+}
+
+void testRecordFirstTake() {
+  Engine engine(48000, 48000 * 60);
+  const float left[] = {0.1f, 0.2f, 0.3f};
+  const float right[] = {0.4f, 0.5f, 0.6f};
+  expect(engine.startRecord(0, 200).ok(), "start record");
+  expect(engine.transport().isRecording, "transport is recording");
+  expect(engine.recordInputBlock({left, right, 3}).ok(), "record input block");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop record");
+  expect(takeId == 1, "recorded first take id");
+  expect(!engine.transport().isRecording, "transport recording off");
+  const auto rendered = engine.renderTrack(0, 198, 7);
+  expectNear(rendered.left[2], 0.1f, "record left 0");
+  expectNear(rendered.left[4], 0.3f, "record left 2");
+  expectNear(rendered.right[2], 0.4f, "record right 0");
+  expectNear(rendered.right[4], 0.6f, "record right 2");
+}
+
+void testRecordMultipleBlocksAndMonoInput() {
+  Engine engine(48000, 48000 * 60);
+  const float a[] = {1.0f, 2.0f};
+  const float b[] = {3.0f, 4.0f};
+  expect(engine.startRecord(0, 10).ok(), "start multi block record");
+  expect(engine.recordInputBlock({a, nullptr, 2}).ok(), "record mono block a");
+  expect(engine.recordInputBlock({b, nullptr, 2}).ok(), "record mono block b");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop multi block record");
+  const auto rendered = engine.renderTrack(0, 10, 4);
+  for (int i = 0; i < 4; ++i) {
+    expectNear(rendered.left[static_cast<size_t>(i)], static_cast<float>(i + 1), "record multi left");
+    expectNear(rendered.right[static_cast<size_t>(i)], static_cast<float>(i + 1), "record multi right");
+  }
+}
+
+void testRecordRejectsZeroLength() {
+  Engine engine(48000, 48000 * 60);
+  expect(engine.startRecord(0, 10).ok(), "start zero length record");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).code == ErrorCode::ZeroLengthTake, "reject zero length record");
+}
+
+void testOverdubSplitsAndCommitsPrintedAudio() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 8);
+  int takeId = 0;
+  expect(engine.createTake(0, 20, 8, sourceId, 0, 8, &takeId).ok(), "base take for overdub");
+  const float input[] = {100.0f, 100.0f, 100.0f};
+  expect(engine.startRecord(0, 22).ok(), "start overlap record");
+  expect(engine.recordInputBlock({input, input, 3}).ok(), "record overlap input");
+  int overdubId = 0;
+  expect(engine.stopRecord(&overdubId).ok(), "overdub commits");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 3, "overdub splits original into left overdub right");
+  expect(snap.takes[0].startSample == 20 && snap.takes[0].lengthSamples == 2, "overdub left remainder");
+  expect(snap.takes[1].startSample == 22 && snap.takes[1].lengthSamples == 3, "overdub printed span");
+  expect(snap.takes[2].startSample == 25 && snap.takes[2].lengthSamples == 3, "overdub right remainder");
+  const auto rendered = engine.renderTrack(0, 20, 8);
+  expectNear(rendered.left[0], 0.0f, "overdub keeps left first");
+  expectNear(rendered.left[1], 1.0f, "overdub keeps left second");
+  expectNear(rendered.left[2], 102.0f, "overdub prints old plus input first");
+  expectNear(rendered.left[4], 104.0f, "overdub prints old plus input last");
+  expectNear(rendered.left[5], 5.0f, "overdub keeps right first");
+  expectNear(rendered.left[7], 7.0f, "overdub keeps right last");
+}
+
+void testUndoRedoOverdub() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 8);
+  int takeId = 0;
+  expect(engine.createTake(0, 20, 8, sourceId, 0, 8, &takeId).ok(), "undo overdub base");
+  const float input[] = {10.0f, 10.0f, 10.0f};
+  expect(engine.startRecord(0, 22).ok(), "undo overdub start");
+  expect(engine.recordInputBlock({input, input, 3}).ok(), "undo overdub input");
+  int overdubId = 0;
+  expect(engine.stopRecord(&overdubId).ok(), "undo overdub commit");
+  expect(engine.snapshot().takes.size() == 3, "overdub before undo has three takes");
+  expect(engine.undo().ok(), "undo overdub");
+  auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1 && snap.takes[0].startSample == 20 && snap.takes[0].lengthSamples == 8,
+         "undo overdub restores original take");
+  const auto undoRendered = engine.renderTrack(0, 20, 8);
+  expectNear(undoRendered.left[4], 4.0f, "undo overdub restores original audio");
+  expect(engine.redo().ok(), "redo overdub");
+  snap = engine.snapshot();
+  expect(snap.takes.size() == 3, "redo overdub restores printed layout");
+  const auto redoRendered = engine.renderTrack(0, 20, 8);
+  expectNear(redoRendered.left[2], 12.0f, "redo overdub restores printed audio");
+}
+
+void testLoopRecordWrapCommitsAccumulatedPasses() {
+  Engine engine(48000, 100);
+  expect(engine.setLoop(10, 14, true).ok(), "set loop for loop record");
+  const float input[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+  expect(engine.startRecord(0, 12).ok(), "start loop record");
+  expect(engine.recordInputBlock({input, input, 6}).ok(), "loop record input");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop loop record");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "loop record creates one committed region");
+  expect(snap.takes[0].startSample == 10 && snap.takes[0].lengthSamples == 4, "loop record prints loop range");
+  const auto rendered = engine.renderTrack(0, 10, 4);
+  expectNear(rendered.left[0], 3.0f, "loop record wrapped sample 10");
+  expectNear(rendered.left[1], 4.0f, "loop record wrapped sample 11");
+  expectNear(rendered.left[2], 6.0f, "loop record overdubbed sample 12");
+  expectNear(rendered.left[3], 8.0f, "loop record overdubbed sample 13");
+  expect(engine.transport().playheadSample == 10, "loop record playhead wraps");
+}
+
+void testLoopRecordOverExistingMaterial() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 4, 10.0f);
+  int baseId = 0;
+  expect(engine.createTake(0, 10, 4, sourceId, 0, 4, &baseId).ok(), "loop overdub base");
+  expect(engine.setLoop(10, 14, true).ok(), "set loop overdub loop");
+  const float input[] = {1.0f, 1.0f, 1.0f, 1.0f};
+  expect(engine.startRecord(0, 12).ok(), "start loop overdub");
+  expect(engine.recordInputBlock({input, input, 4}).ok(), "loop overdub input");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop loop overdub");
+  const auto rendered = engine.renderTrack(0, 10, 4);
+  expectNear(rendered.left[0], 11.0f, "loop overdub adds at wrapped 10");
+  expectNear(rendered.left[1], 12.0f, "loop overdub adds at wrapped 11");
+  expectNear(rendered.left[2], 13.0f, "loop overdub adds at 12");
+  expectNear(rendered.left[3], 14.0f, "loop overdub adds at 13");
+  expect(engine.undo().ok(), "undo loop overdub");
+  const auto undoRendered = engine.renderTrack(0, 10, 4);
+  expectNear(undoRendered.left[0], 10.0f, "undo loop overdub restores base");
+  expectNear(undoRendered.left[3], 13.0f, "undo loop overdub restores base end");
+}
+
+void testSplitSelectedTakeAtPlayhead() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 100, 10.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 20, 40, sourceId, 0, 40, &takeId).ok(), "create split base take");
+  expect(engine.selectTake(takeId).ok(), "select split take");
+  expect(engine.seek(35).ok(), "seek split point");
+  int leftId = 0;
+  int rightId = 0;
+  expect(engine.splitSelectedAtPlayhead(&leftId, &rightId).ok(), "split selected take");
+  expect(leftId == takeId, "split preserves left id");
+  expect(rightId != 0, "split creates right id");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 2, "split creates two takes");
+  expect(snap.takes[0].startSample == 20 && snap.takes[0].lengthSamples == 15, "split left range");
+  expect(snap.takes[1].startSample == 35 && snap.takes[1].lengthSamples == 25, "split right range");
+  const auto rendered = engine.renderTrack(0, 20, 40);
+  expectNear(rendered.left[0], 10.0f, "split render first");
+  expectNear(rendered.left[15], 25.0f, "split render boundary");
+  expectNear(rendered.left[39], 49.0f, "split render last");
+}
+
+void testLiftAndDropSelectedTake() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 16, 50.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 10, 8, sourceId, 0, 8, &takeId).ok(), "create lift base take");
+  expect(engine.selectTake(takeId).ok(), "select lift take");
+  expect(engine.liftSelectedTake().ok(), "lift selected take");
+  expect(engine.snapshot().takes.empty(), "lift removes take");
+  expect(engine.seek(30).ok(), "seek drop point");
+  int droppedId = 0;
+  expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "drop clipboard");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "drop creates one take");
+  expect(snap.takes[0].id == droppedId, "drop id in snapshot");
+  expect(snap.takes[0].startSample == 30, "drop start");
+  expect(engine.transport().playheadSample == 38, "drop advances playhead");
+  const auto rendered = engine.renderTrack(0, 28, 12);
+  expectNear(rendered.left[2], 50.0f, "drop render first");
+  expectNear(rendered.left[9], 57.0f, "drop render last");
+}
+
+void testDropRejectsOverlap() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 32, 10.0f);
+  int baseId = 0;
+  int clipId = 0;
+  expect(engine.createTake(0, 20, 8, sourceId, 0, 8, &baseId).ok(), "create drop overlap base");
+  expect(engine.createTake(0, 40, 8, sourceId, 8, 8, &clipId).ok(), "create drop overlap clip");
+  expect(engine.selectTake(clipId).ok(), "select clip");
+  expect(engine.liftSelectedTake().ok(), "lift clip");
+  expect(engine.seek(24).ok(), "seek overlapping drop");
+  int droppedId = 0;
+  expect(engine.dropClipboardAtPlayhead(&droppedId).code == ErrorCode::OverlapDetected, "drop overlap rejected");
+  expect(engine.snapshot().takes.size() == 1, "drop overlap does not create take");
+}
+
+void testJoinSourceContiguousAdjacentTakes() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 32, 100.0f);
+  int leftId = 0;
+  int rightId = 0;
+  expect(engine.createTake(0, 10, 8, sourceId, 0, 8, &leftId).ok(), "join left take");
+  expect(engine.createTake(0, 18, 8, sourceId, 8, 8, &rightId).ok(), "join right take");
+  expect(engine.selectTake(rightId).ok(), "select right join take");
+  int joinedId = 0;
+  expect(engine.joinSelectedTake(&joinedId).ok(), "join adjacent takes");
+  expect(joinedId == leftId, "join keeps left id");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "join leaves one take");
+  expect(snap.takes[0].startSample == 10 && snap.takes[0].lengthSamples == 16, "join range");
+  const auto rendered = engine.renderTrack(0, 10, 16);
+  expectNear(rendered.left[0], 100.0f, "join render first");
+  expectNear(rendered.left[15], 115.0f, "join render last");
+}
+
+void testJoinRendersNonContiguousSource() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 32, 100.0f);
+  int leftId = 0;
+  int rightId = 0;
+  expect(engine.createTake(0, 10, 8, sourceId, 0, 8, &leftId).ok(), "rendered join left take");
+  expect(engine.createTake(0, 18, 8, sourceId, 12, 8, &rightId).ok(), "rendered join right take");
+  expect(engine.selectTake(rightId).ok(), "select rendered join take");
+  int joinedId = 0;
+  expect(engine.joinSelectedTake(&joinedId).ok(), "rendered join succeeds");
+  auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "rendered join leaves one take");
+  expect(snap.takes[0].id == joinedId, "rendered join creates new take");
+  expect(snap.takes[0].startSample == 10 && snap.takes[0].lengthSamples == 16, "rendered join range");
+  const auto rendered = engine.renderTrack(0, 10, 16);
+  expectNear(rendered.left[0], 100.0f, "rendered join first left");
+  expectNear(rendered.left[7], 107.0f, "rendered join left end");
+  expectNear(rendered.left[8], 112.0f, "rendered join right start");
+  expectNear(rendered.left[15], 119.0f, "rendered join right end");
+  expect(engine.undo().ok(), "undo rendered join");
+  snap = engine.snapshot();
+  expect(snap.takes.size() == 2, "undo rendered join restores two takes");
+  expect(engine.redo().ok(), "redo rendered join");
+  expect(engine.snapshot().takes.size() == 1, "redo rendered join restores one take");
+}
+
+void testUndoRedoRecordFirstTake() {
+  Engine engine(48000, 48000 * 60);
+  const float input[] = {1.0f, 2.0f, 3.0f};
+  expect(engine.startRecord(0, 10).ok(), "undo record start");
+  expect(engine.recordInputBlock({input, input, 3}).ok(), "undo record input");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "undo record stop");
+  expect(engine.snapshot().takes.size() == 1, "record creates take before undo");
+  expect(engine.undo().ok(), "undo record");
+  expect(engine.snapshot().takes.empty(), "undo record removes take");
+  expect(engine.renderTrack(0, 10, 3).left[0] == 0.0f, "undo record removes audio from timeline");
+  expect(engine.redo().ok(), "redo record");
+  expect(engine.snapshot().takes.size() == 1, "redo record restores take");
+  const auto rendered = engine.renderTrack(0, 10, 3);
+  expectNear(rendered.left[2], 3.0f, "redo record restores audio");
+}
+
+void testUndoRedoSplit() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 20, 10.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 10, sourceId, 0, 10, &takeId).ok(), "undo split base");
+  expect(engine.selectTake(takeId).ok(), "undo split select");
+  expect(engine.seek(4).ok(), "undo split seek");
+  int leftId = 0;
+  int rightId = 0;
+  expect(engine.splitSelectedAtPlayhead(&leftId, &rightId).ok(), "split before undo");
+  expect(engine.snapshot().takes.size() == 2, "split before undo creates two");
+  expect(engine.undo().ok(), "undo split");
+  auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1 && snap.takes[0].lengthSamples == 10, "undo split restores one take");
+  expect(engine.redo().ok(), "redo split");
+  snap = engine.snapshot();
+  expect(snap.takes.size() == 2, "redo split restores two takes");
+}
+
+void testUndoRedoLiftDropAndJoin() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 32, 100.0f);
+  int leftId = 0;
+  int rightId = 0;
+  expect(engine.createTake(0, 0, 8, sourceId, 0, 8, &leftId).ok(), "undo join left");
+  expect(engine.createTake(0, 8, 8, sourceId, 8, 8, &rightId).ok(), "undo join right");
+
+  expect(engine.selectTake(rightId).ok(), "select for join undo");
+  int joinedId = 0;
+  expect(engine.joinSelectedTake(&joinedId).ok(), "join before undo");
+  expect(engine.snapshot().takes.size() == 1, "join before undo leaves one");
+  expect(engine.undo().ok(), "undo join");
+  expect(engine.snapshot().takes.size() == 2, "undo join restores two");
+  expect(engine.redo().ok(), "redo join");
+  expect(engine.snapshot().takes.size() == 1, "redo join leaves one");
+
+  expect(engine.selectTake(joinedId).ok(), "select joined for lift");
+  expect(engine.liftSelectedTake().ok(), "lift before undo");
+  expect(engine.snapshot().takes.empty(), "lift removes take before undo");
+  expect(engine.undo().ok(), "undo lift");
+  expect(engine.snapshot().takes.size() == 1, "undo lift restores take");
+
+  expect(engine.selectTake(joinedId).ok(), "select joined for drop");
+  expect(engine.liftSelectedTake().ok(), "lift before drop");
+  expect(engine.seek(20).ok(), "seek drop undo");
+  int droppedId = 0;
+  expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "drop before undo");
+  expect(engine.snapshot().takes.size() == 1, "drop creates one take before undo");
+  expect(engine.undo().ok(), "undo drop");
+  expect(engine.snapshot().takes.empty(), "undo drop removes dropped take and returns to lifted state");
+  expect(engine.redo().ok(), "redo drop");
+  expect(engine.snapshot().takes.size() == 1, "redo drop restores dropped take");
+}
+
+void testRedoInvalidatedByNewDelta() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 32, 0.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 12, sourceId, 0, 12, &takeId).ok(), "redo invalid base");
+  expect(engine.selectTake(takeId).ok(), "redo invalid select");
+  expect(engine.seek(4).ok(), "redo invalid split seek");
+  int leftId = 0;
+  int rightId = 0;
+  expect(engine.splitSelectedAtPlayhead(&leftId, &rightId).ok(), "redo invalid split");
+  expect(engine.undo().ok(), "undo before redo invalidation");
+  expect(engine.snapshot().canRedo, "can redo before new delta");
+  expect(engine.selectTake(takeId).ok(), "redo invalid select again");
+  expect(engine.liftSelectedTake().ok(), "new delta clears redo");
+  expect(!engine.snapshot().canRedo, "new delta invalidates redo");
+  expect(engine.redo().code == ErrorCode::RedoEmpty, "redo empty after invalidation");
+}
+
+void testUiSnapshotIsRenderReadyAndBounded() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 32, 10.0f);
+  int takeA = 0;
+  int takeB = 0;
+  expect(engine.createTake(1, 20, 4, sourceId, 0, 4, &takeA).ok(), "ui snapshot take a");
+  expect(engine.createTake(0, 10, 4, sourceId, 4, 4, &takeB).ok(), "ui snapshot take b");
+
+  auto ui = engine.uiSnapshot();
+  expect(ui.takeCount == 2, "ui snapshot take count");
+  expect(ui.takes[0].id == takeB, "ui snapshot sorted by track");
+  expect(ui.takes[1].id == takeA, "ui snapshot sorted second take");
+  expect(!ui.canUndo && !ui.canRedo, "manual createTake smoke setup is not undo command path");
+
+  expect(engine.selectTake(takeB).ok(), "ui snapshot select");
+  expect(engine.liftSelectedTake().ok(), "ui snapshot lift");
+  ui = engine.uiSnapshot();
+  expect(ui.clipboardValid, "ui snapshot clipboard valid");
+  expect(ui.clipboardLengthSamples == 4, "ui snapshot clipboard length");
+  expect(ui.canUndo, "ui snapshot can undo after lift");
+  expect(engine.undo().ok(), "ui snapshot undo");
+  ui = engine.uiSnapshot();
+  expect(!ui.canUndo && ui.canRedo, "ui snapshot undo/redo flags");
+}
+
+} // namespace
+
+int main() {
+  testEmptySnapshot();
+  testCreateSourceAndTake();
+  testRejectOverlap();
+  testRenderMixAndMixer();
+  testSourceTapeTimeMapping();
+  testTransportLoopWrap();
+  testPlaybackBlockMatchesRenderAndAdvances();
+  testPlaybackBlockStopsAtTapeEnd();
+  testPlaybackBlockLoops();
+  testRecordFirstTake();
+  testRecordMultipleBlocksAndMonoInput();
+  testRecordRejectsZeroLength();
+  testOverdubSplitsAndCommitsPrintedAudio();
+  testSplitSelectedTakeAtPlayhead();
+  testLiftAndDropSelectedTake();
+  testDropRejectsOverlap();
+  testJoinSourceContiguousAdjacentTakes();
+  testJoinRendersNonContiguousSource();
+  testUndoRedoRecordFirstTake();
+  testUndoRedoOverdub();
+  testLoopRecordWrapCommitsAccumulatedPasses();
+  testLoopRecordOverExistingMaterial();
+  testUndoRedoSplit();
+  testUndoRedoLiftDropAndJoin();
+  testRedoInvalidatedByNewDelta();
+  testUiSnapshotIsRenderReadyAndBounded();
+  std::cout << "26/26 C++ core smoke tests passed\n";
+  return 0;
+}
