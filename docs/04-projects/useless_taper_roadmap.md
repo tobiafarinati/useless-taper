@@ -141,7 +141,7 @@ record/play/stop validated with microphone input in useless_taper_ui_v0.maxpat.
 - [x] Pure JS select active track.
 - [x] Pure JS select take under playhead.
 - [ ] Show take states: inactive, active track, selected/editable.
-- [ ] Scrub playhead.
+- [x] Scrub playhead.
 - [x] Pure JS split take at playhead.
 - [x] Pure JS lift selected take to clipboard and remove it from tape.
 - [x] Pure JS drop clipboard at playhead.
@@ -236,8 +236,8 @@ Tape speed and direction behave like physical tape.
 
 ## Phase 8: Multitrack Workflow
 
-- [ ] Expose 4 track lanes.
-- [ ] Track select T1-T4.
+- [x] Expose 4 track lanes.
+- [x] Track select T1-T4.
 - [x] Pure JS track select T1-T4.
 - [x] Pure JS mixer level per track.
 - [x] Pure JS mixer pan per track.

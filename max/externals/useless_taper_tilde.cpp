@@ -26,6 +26,11 @@ struct State {
   std::vector<float> output_left;
   std::vector<float> output_right;
   float record_peak = 0.0f;
+  bool scrub_active = false;
+  int64_t scrub_sample = 0;
+  int scrub_offset = 0;
+  int scrub_frames_remaining = 0;
+  int scrub_window_frames = 1;
 };
 
 t_class* s_useless_taper_class = nullptr;
@@ -95,8 +100,39 @@ void useless_taper_seek(t_useless_taper* x, long sample) {
   post_result(x, x->state->engine.seek(sample), "seek");
 }
 
+void useless_taper_scrub(t_useless_taper* x, long sample) {
+  const auto result = x->state->engine.seek(sample);
+  post_result(x, result, "scrub");
+  if (!result.ok()) {
+    return;
+  }
+  x->state->scrub_sample = sample;
+  x->state->scrub_offset = 0;
+  x->state->scrub_window_frames = std::max(512, x->state->engine.sampleRate() / 12);
+  x->state->scrub_frames_remaining = x->state->scrub_window_frames;
+  x->state->scrub_active = true;
+}
+
+void useless_taper_scrub_end(t_useless_taper* x) {
+  x->state->scrub_active = false;
+  x->state->scrub_frames_remaining = 0;
+  x->state->scrub_offset = 0;
+}
+
 void useless_taper_loop(t_useless_taper* x, long enabled, long start, long end) {
   post_result(x, x->state->engine.setLoop(start, end, enabled != 0), "loop");
+}
+
+void useless_taper_record(t_useless_taper* x) {
+  if (try_commit_record(x, "record")) {
+    return;
+  }
+  const auto transport = x->state->engine.transport();
+  const auto result = x->state->engine.startRecord(transport.activeTrack, transport.playheadSample);
+  if (result.ok()) {
+    x->state->record_peak = 0.0f;
+  }
+  post_result(x, result, "record");
 }
 
 void useless_taper_record_start(t_useless_taper* x, long track, long sample) {
@@ -147,6 +183,11 @@ void useless_taper_redo(t_useless_taper* x) {
 
 void useless_taper_select(t_useless_taper* x, long take_id) {
   post_result(x, x->state->engine.selectTake(static_cast<int>(take_id)), "select");
+}
+
+void useless_taper_track(t_useless_taper* x, long track) {
+  post_result(x, x->state->engine.setActiveTrack(static_cast<int>(track)), "track");
+  useless_taper_snapshot(x);
 }
 
 void useless_taper_snapshot(t_useless_taper* x) {
@@ -222,13 +263,34 @@ void useless_taper_perform64(t_useless_taper* x,
                                                          static_cast<int64_t>(sampleframes)}));
   }
 
-  static_cast<void>(x->state->engine.processPlaybackBlock({x->state->output_left.data(),
-                                                           x->state->output_right.data(),
-                                                           static_cast<int64_t>(sampleframes)}));
+  const bool scrub_active = x->state->scrub_active;
+  if (scrub_active) {
+    std::fill(x->state->output_left.begin(), x->state->output_left.begin() + sampleframes, 0.0f);
+    std::fill(x->state->output_right.begin(), x->state->output_right.begin() + sampleframes, 0.0f);
+  } else {
+    static_cast<void>(x->state->engine.processPlaybackBlock({x->state->output_left.data(),
+                                                             x->state->output_right.data(),
+                                                             static_cast<int64_t>(sampleframes)}));
+  }
 
   for (long i = 0; i < sampleframes; ++i) {
-    outs[0][i] = x->state->output_left[static_cast<size_t>(i)];
-    outs[1][i] = x->state->output_right[static_cast<size_t>(i)];
+    float left = x->state->output_left[static_cast<size_t>(i)];
+    float right = x->state->output_right[static_cast<size_t>(i)];
+    if (x->state->scrub_active) {
+      if (x->state->scrub_frames_remaining <= 0) {
+        x->state->scrub_offset = 0;
+        x->state->scrub_frames_remaining = x->state->scrub_window_frames;
+      }
+      const auto sample = x->state->engine.readMixAt(x->state->scrub_sample + x->state->scrub_offset);
+      const float gain = static_cast<float>(x->state->scrub_frames_remaining) /
+                         static_cast<float>(std::max(1, x->state->scrub_window_frames));
+      left += sample[0] * gain;
+      right += sample[1] * gain;
+      ++x->state->scrub_offset;
+      --x->state->scrub_frames_remaining;
+    }
+    outs[0][i] = left;
+    outs[1][i] = right;
   }
 }
 
@@ -273,7 +335,10 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_play), "play", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_stop), "stop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_seek), "seek", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub), "scrub", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub_end), "scrub_end", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_loop), "loop", A_LONG, A_LONG, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_record), "record", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record_start), "record_start", A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record_stop), "record_stop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_split), "split", 0);
@@ -283,6 +348,7 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_undo), "undo", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_redo), "redo", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_select), "select", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_track), "track", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_snapshot), "snapshot", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_snapshot), "refresh", 0);
 

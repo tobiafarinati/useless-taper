@@ -379,6 +379,13 @@ Before delivery:
 - verify CPU use and latency;
 - document known limitations.
 
+Native external reload rule:
+
+- Max can keep a compiled external class loaded in memory after the `.mxo` file is rebuilt.
+- If a C++ external adds or removes messages/methods, quit Max completely with `Cmd+Q` before testing.
+- Reopening only the patch can still use the old in-memory class and produce errors like `doesn't understand "track"` even when the rebuilt bundle contains the method.
+- Before blaming the patch, verify the installed bundle with `strings path/to/useless.taper~ | rg "method_name"`.
+
 ## Common Patterns
 
 Audio effect:

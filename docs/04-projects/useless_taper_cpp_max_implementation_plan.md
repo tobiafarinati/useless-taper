@@ -37,6 +37,9 @@ The Max interface must not maintain a parallel take/region model. It renders sna
 
 ## Non-Negotiable Engineering Rules
 
+- Keep behavior portable: C++ owns audio/state/editing commands; portable JS owns reusable view/input math; Max patchers only wire controls, audio I/O, and rendering clients.
+- New musical behavior must not live only in `.maxpat` patch wiring.
+
 - No dynamic allocation in the audio callback.
 - No locks in the audio callback.
 - No exceptions across realtime paths.

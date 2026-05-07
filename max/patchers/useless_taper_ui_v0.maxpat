@@ -42,8 +42,7 @@
           "maxclass": "newobj",
           "text": "ezdac~",
           "patching_rect": [185.0, 215.0, 90.0, 22.0],
-          "presentation": 1,
-          "presentation_rect": [462.0, 70.0, 46.0, 26.0]
+          "presentation": 0
         }
       },
       {
@@ -52,8 +51,7 @@
           "maxclass": "comment",
           "text": "Mic input",
           "patching_rect": [30.0, 82.0, 80.0, 20.0],
-          "presentation": 1,
-          "presentation_rect": [462.0, 102.0, 80.0, 20.0]
+          "presentation": 0
         }
       },
       {
@@ -71,8 +69,7 @@
           "maxclass": "message",
           "text": "snapshot",
           "patching_rect": [115.0, 455.0, 68.0, 22.0],
-          "presentation": 1,
-          "presentation_rect": [230.0, 28.0, 72.0, 24.0]
+          "presentation": 0
         }
       },
       {
@@ -101,7 +98,7 @@
           "filename": "useless_taper_timeline.js",
           "patching_rect": [30.0, 360.0, 620.0, 170.0],
           "presentation": 1,
-          "presentation_rect": [30.0, 340.0, 578.0, 170.0]
+          "presentation_rect": [30.0, 196.0, 578.0, 190.0]
         }
       },
       {
@@ -111,7 +108,7 @@
           "text": "mic",
           "patching_rect": [30.0, 115.0, 40.0, 20.0],
           "presentation": 1,
-          "presentation_rect": [462.0, 136.0, 40.0, 20.0]
+          "presentation_rect": [462.0, 70.0, 32.0, 20.0]
         }
       },
       {
@@ -120,7 +117,7 @@
           "maxclass": "meter~",
           "patching_rect": [75.0, 110.0, 100.0, 16.0],
           "presentation": 1,
-          "presentation_rect": [500.0, 138.0, 108.0, 16.0]
+          "presentation_rect": [500.0, 72.0, 108.0, 16.0]
         }
       },
       {
@@ -130,7 +127,7 @@
           "text": "out",
           "patching_rect": [185.0, 250.0, 40.0, 20.0],
           "presentation": 1,
-          "presentation_rect": [462.0, 162.0, 40.0, 20.0]
+          "presentation_rect": [462.0, 96.0, 32.0, 20.0]
         }
       },
       {
@@ -139,7 +136,7 @@
           "maxclass": "meter~",
           "patching_rect": [230.0, 250.0, 100.0, 16.0],
           "presentation": 1,
-          "presentation_rect": [500.0, 164.0, 108.0, 16.0]
+          "presentation_rect": [500.0, 98.0, 108.0, 16.0]
         }
       },
       {
@@ -174,21 +171,12 @@
       },
       {
         "box": {
-          "id": "record-normalize",
-          "maxclass": "message",
-          "text": "record_start 0 0",
-          "patching_rect": [470.0, 70.0, 112.0, 22.0],
-          "presentation": 0
-        }
-      },
-      {
-        "box": {
           "id": "split",
           "maxclass": "message",
           "text": "split",
           "patching_rect": [360.0, 85.0, 48.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [30.0, 118.0, 58.0, 26.0]
+          "presentation_rect": [30.0, 148.0, 58.0, 26.0]
         }
       },
       {
@@ -198,7 +186,7 @@
           "text": "lift",
           "patching_rect": [415.0, 85.0, 42.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [96.0, 118.0, 58.0, 26.0]
+          "presentation_rect": [96.0, 148.0, 58.0, 26.0]
         }
       },
       {
@@ -208,7 +196,7 @@
           "text": "drop",
           "patching_rect": [470.0, 85.0, 45.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [162.0, 118.0, 58.0, 26.0]
+          "presentation_rect": [162.0, 148.0, 58.0, 26.0]
         }
       },
       {
@@ -218,7 +206,7 @@
           "text": "join",
           "patching_rect": [525.0, 85.0, 45.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [228.0, 118.0, 58.0, 26.0]
+          "presentation_rect": [228.0, 148.0, 58.0, 26.0]
         }
       },
       {
@@ -228,7 +216,7 @@
           "text": "undo",
           "patching_rect": [585.0, 85.0, 50.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [294.0, 118.0, 58.0, 26.0]
+          "presentation_rect": [294.0, 148.0, 58.0, 26.0]
         }
       },
       {
@@ -238,7 +226,7 @@
           "text": "redo",
           "patching_rect": [645.0, 85.0, 50.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [360.0, 118.0, 58.0, 26.0]
+          "presentation_rect": [360.0, 148.0, 58.0, 26.0]
         }
       },
       {
@@ -256,8 +244,7 @@
           "maxclass": "message",
           "text": "transport",
           "patching_rect": [345.0, 230.0, 300.0, 22.0],
-          "presentation": 1,
-          "presentation_rect": [30.0, 170.0, 360.0, 24.0]
+          "presentation": 0
         }
       },
       {
@@ -266,8 +253,7 @@
           "maxclass": "message",
           "text": "loop",
           "patching_rect": [345.0, 260.0, 220.0, 22.0],
-          "presentation": 1,
-          "presentation_rect": [30.0, 202.0, 250.0, 24.0]
+          "presentation": 0
         }
       },
       {
@@ -276,8 +262,7 @@
           "maxclass": "message",
           "text": "undo",
           "patching_rect": [345.0, 290.0, 160.0, 22.0],
-          "presentation": 1,
-          "presentation_rect": [30.0, 234.0, 180.0, 24.0]
+          "presentation": 0
         }
       },
       {
@@ -286,8 +271,7 @@
           "maxclass": "message",
           "text": "clipboard",
           "patching_rect": [345.0, 320.0, 160.0, 22.0],
-          "presentation": 1,
-          "presentation_rect": [30.0, 266.0, 210.0, 24.0]
+          "presentation": 0
         }
       },
       {
@@ -296,8 +280,7 @@
           "maxclass": "message",
           "text": "take",
           "patching_rect": [705.0, 230.0, 150.0, 22.0],
-          "presentation": 1,
-          "presentation_rect": [30.0, 298.0, 360.0, 24.0]
+          "presentation": 0
         }
       },
       {
@@ -306,8 +289,7 @@
           "maxclass": "comment",
           "text": "Useless Taper v0",
           "patching_rect": [30.0, 20.0, 160.0, 20.0],
-          "presentation": 1,
-          "presentation_rect": [64.0, 30.0, 160.0, 20.0]
+          "presentation": 0
         }
       }
     ],
@@ -324,8 +306,7 @@
       { "patchline": { "source": ["snapshot-msg", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["play", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["stop", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["rec-start", 0], "destination": ["record-normalize", 0] } },
-      { "patchline": { "source": ["record-normalize", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["rec-start", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["split", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["lift", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["drop", 0], "destination": ["engine", 0] } },
@@ -334,6 +315,7 @@
       { "patchline": { "source": ["redo", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["engine", 2], "destination": ["route", 0] } },
       { "patchline": { "source": ["engine", 2], "destination": ["timeline", 0] } },
+      { "patchline": { "source": ["timeline", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["route", 0], "destination": ["transport-view", 1] } },
       { "patchline": { "source": ["route", 1], "destination": ["loop-view", 1] } },
       { "patchline": { "source": ["route", 2], "destination": ["undo-view", 1] } },

@@ -73,12 +73,14 @@ Old technical test patchers live under `max/old/patchers`.
 Manual Max test:
 
 1. Run `tools/build_max_external.sh`.
-2. Open `max/patchers/useless_taper_ui_v0.maxpat` in Max.
-3. If `useless.taper~` is not found, add `/Users/tobiafarinati/Desktop/useless-taper/max` to Max's File Preferences search path, then reopen the patch.
-4. Allow microphone access if macOS asks.
-5. Speak into the microphone, click `record_start 0 0`, then click `record_start 0 0` again or `stop`.
-6. Click `snapshot` once if you want to inspect the current state.
+2. If the C++ external changed, quit Max completely with `Cmd+Q`.
+3. Open `max/patchers/useless_taper_ui_v0.maxpat` in Max.
+4. If `useless.taper~` is not found, add `/Users/tobiafarinati/Desktop/useless-taper/max` to Max's File Preferences search path, then reopen the patch.
+5. Allow microphone access if macOS asks.
+6. Speak into the microphone, click `record`, then click `record` again or `stop`.
 7. Click `stop` again to rewind to zero, then `play`.
+
+Important: Max can keep an old external class in memory. If a newly added message says `doesn't understand`, quit Max with `Cmd+Q` and reopen it.
 
 Expected v0 behavior:
 
@@ -103,7 +105,11 @@ stop
   while recording: stop, commit the take, and rewind to zero
   while playing: stop playback
   while already stopped: rewind to zero
+record
+  while stopped: record on the active track at the current playhead
+  while already recording: stop, commit the take, and rewind to zero
 seek <sample>
+track <index>
 loop <enabled> <start> <end>
 record_start <track> <sample>
   while already recording: stop, commit the take, and rewind to zero

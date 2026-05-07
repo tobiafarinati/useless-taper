@@ -169,6 +169,14 @@ void testRecordFirstTake() {
   expectNear(rendered.right[4], 0.6f, "record right 2");
 }
 
+void testSetActiveTrack() {
+  Engine engine(48000, 48000 * 60);
+  expect(engine.setActiveTrack(2).ok(), "set active track");
+  expect(engine.transport().activeTrack == 2, "active track updates");
+  expect(engine.setActiveTrack(4).code == ErrorCode::InvalidArgument, "reject invalid active track");
+  expect(engine.transport().activeTrack == 2, "invalid active track keeps previous");
+}
+
 void testRecordMultipleBlocksAndMonoInput() {
   Engine engine(48000, 48000 * 60);
   const float a[] = {1.0f, 2.0f};
@@ -511,6 +519,7 @@ int main() {
   testPlaybackBlockStopsAtTapeEnd();
   testPlaybackBlockLoops();
   testRecordFirstTake();
+  testSetActiveTrack();
   testRecordMultipleBlocksAndMonoInput();
   testRecordRejectsZeroLength();
   testOverdubSplitsAndCommitsPrintedAudio();

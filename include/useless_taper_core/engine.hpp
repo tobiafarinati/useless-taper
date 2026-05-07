@@ -135,6 +135,7 @@ public:
   Result seek(int64_t sample);
   Result play();
   Result stop();
+  Result setActiveTrack(int track);
   Result startRecord(int track, int64_t startSample);
   Result recordInputBlock(const ConstAudioBlock& input);
   Result stopRecord(int* takeIdOut);

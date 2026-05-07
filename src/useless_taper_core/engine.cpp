@@ -108,6 +108,15 @@ Result Engine::stop() {
   return {};
 }
 
+Result Engine::setActiveTrack(int track) {
+  if (track < 0 || track >= kTracks) {
+    return {ErrorCode::InvalidArgument};
+  }
+  transport_.activeTrack = track;
+  transport_.selectedTakeId = 0;
+  return {};
+}
+
 Result Engine::startRecord(int track, int64_t startSample) {
   if (track < 0 || track >= kTracks || startSample < 0 || startSample >= tapeLengthSamples_) {
     return {ErrorCode::InvalidArgument};
