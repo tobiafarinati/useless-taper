@@ -2,12 +2,14 @@
 #include "useless_taper_core/engine.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace {
 
 using namespace c74::max;
 using useless_taper::Engine;
+using useless_taper::ErrorCode;
 
 struct State;
 
@@ -23,6 +25,7 @@ struct State {
   std::vector<float> input_right;
   std::vector<float> output_left;
   std::vector<float> output_right;
+  float record_peak = 0.0f;
 };
 
 t_class* s_useless_taper_class = nullptr;
@@ -43,12 +46,49 @@ void ensure_block_buffers(t_useless_taper* x, long frames) {
   }
 }
 
+void useless_taper_snapshot(t_useless_taper* x);
+
+bool try_commit_record(t_useless_taper* x, const char* command) {
+  int take_id = 0;
+  const auto result = x->state->engine.stopRecord(&take_id);
+  if (result.code == ErrorCode::InvalidState) {
+    return false;
+  }
+  post_result(x, result, command);
+  if (take_id > 0) {
+    post_result(x, x->state->engine.seek(0), "record rewind");
+    object_post(reinterpret_cast<t_object*>(x), "recorded take %d peak %.4f", take_id, x->state->record_peak);
+    useless_taper_snapshot(x);
+  }
+  return true;
+}
+
 void useless_taper_play(t_useless_taper* x) {
-  post_result(x, x->state->engine.play(), "play");
+  const auto result = x->state->engine.play();
+  post_result(x, result, "play");
+  if (result.ok()) {
+    const auto snap = x->state->engine.uiSnapshot();
+    object_post(reinterpret_cast<t_object*>(x),
+                "play from %lld with %d takes",
+                static_cast<long long>(snap.transport.playheadSample),
+                snap.takeCount);
+  }
 }
 
 void useless_taper_stop(t_useless_taper* x) {
-  post_result(x, x->state->engine.stop(), "stop");
+  if (try_commit_record(x, "stop")) {
+    return;
+  }
+  const auto transport = x->state->engine.transport();
+  if (transport.isPlaying) {
+    post_result(x, x->state->engine.stop(), "stop");
+    return;
+  }
+  const auto result = x->state->engine.seek(0);
+  post_result(x, result, "stop/rewind");
+  if (result.ok()) {
+    object_post(reinterpret_cast<t_object*>(x), "rewound to start");
+  }
 }
 
 void useless_taper_seek(t_useless_taper* x, long sample) {
@@ -60,14 +100,20 @@ void useless_taper_loop(t_useless_taper* x, long enabled, long start, long end) 
 }
 
 void useless_taper_record_start(t_useless_taper* x, long track, long sample) {
-  post_result(x, x->state->engine.startRecord(static_cast<int>(track), sample), "record_start");
+  const auto result = x->state->engine.startRecord(static_cast<int>(track), sample);
+  if (result.code == ErrorCode::InvalidState) {
+    static_cast<void>(try_commit_record(x, "record_start"));
+    return;
+  }
+  if (result.ok()) {
+    x->state->record_peak = 0.0f;
+  }
+  post_result(x, result, "record_start");
 }
 
 void useless_taper_record_stop(t_useless_taper* x) {
-  int take_id = 0;
-  post_result(x, x->state->engine.stopRecord(&take_id), "record_stop");
-  if (take_id > 0) {
-    object_post(reinterpret_cast<t_object*>(x), "recorded take %d", take_id);
+  if (!try_commit_record(x, "record_stop")) {
+    object_error(reinterpret_cast<t_object*>(x), "record_stop failed: %s", useless_taper::errorCodeName(ErrorCode::InvalidState));
   }
 }
 
@@ -97,6 +143,10 @@ void useless_taper_undo(t_useless_taper* x) {
 
 void useless_taper_redo(t_useless_taper* x) {
   post_result(x, x->state->engine.redo(), "redo");
+}
+
+void useless_taper_select(t_useless_taper* x, long take_id) {
+  post_result(x, x->state->engine.selectTake(static_cast<int>(take_id)), "select");
 }
 
 void useless_taper_snapshot(t_useless_taper* x) {
@@ -162,6 +212,10 @@ void useless_taper_perform64(t_useless_taper* x,
       x->state->input_left[static_cast<size_t>(i)] = static_cast<float>(ins[0][i]);
       x->state->input_right[static_cast<size_t>(i)] =
           numins > 1 && ins[1] != nullptr ? static_cast<float>(ins[1][i]) : x->state->input_left[static_cast<size_t>(i)];
+      x->state->record_peak =
+          std::max(x->state->record_peak,
+                   std::max(std::abs(x->state->input_left[static_cast<size_t>(i)]),
+                            std::abs(x->state->input_right[static_cast<size_t>(i)])));
     }
     static_cast<void>(x->state->engine.recordInputBlock({x->state->input_left.data(),
                                                          x->state->input_right.data(),
@@ -228,7 +282,9 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_join), "join", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_undo), "undo", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_redo), "redo", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_select), "select", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_snapshot), "snapshot", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_snapshot), "refresh", 0);
 
   class_dspinit(c);
   class_register(CLASS_BOX, c);

@@ -103,8 +103,10 @@ fixtures/useless_taper_core_golden.json
 max/README.md
 max/CMakeLists.txt
 max/externals/useless_taper_tilde.cpp
-max/patchers/useless_taper_external_smoke.maxpat
+max/patchers/useless_taper_timeline.js
 max/patchers/useless_taper_ui_v0.maxpat
+max/package-info.json
+max/old
 vendor/max-sdk
 ```
 
@@ -157,7 +159,11 @@ The C++ core scaffold currently proves:
 - C++ exposes a bounded `UiSnapshot` with transport, loop, mixer, takes, clipboard, and undo/redo flags.
 - Max external exposes `snapshot` and emits `transport`, `loop`, `undo`, `clipboard`, `take`, and `snapshot_done` messages from a data outlet.
 - Max smoke patch routes snapshot output to `print useless_taper_snapshot`.
-- Max UI v0 patcher has basic transport/edit buttons, snapshot polling, and diagnostic snapshot/take output.
+- Max UI v0 patcher has microphone input, auto-starting `ezdac~` output, contextual stop/rewind, basic transport/edit buttons, manual snapshot refresh, and diagnostic state display without console spam.
+- Max UI v0 record/play/stop has been manually validated in Max with microphone input.
+- Max UI v0 patcher has a minimal JSUI timeline renderer fed only by engine snapshots: 4 lanes, take rectangles, playhead, active track, and selected-take highlight.
+- Max external exposes `select <takeId>` so the timeline can select a take without owning edit state.
+- The active Max package lives inside the repo at `max/`; `~/Documents/Max 9/Packages/UselessTaper` is only a symlink to that folder.
 - `tools/build_max_external.sh` builds the Max external and symlinks it into `max/externals` for local Max loading.
 - JS golden fixture export for empty engine, take/gap read, multitrack mute mix, source/tape-time mapping, loop wrap, and a more audio-like level/pan phrase.
 - C++ golden fixture parity reads the JS fixture JSON, rebuilds the C++ engine state, renders, and compares output buffers.
@@ -284,7 +290,7 @@ Current result:
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
-Next implementation layer: manual Max test of `useless_taper_ui_v0.maxpat`, then replace diagnostic text output with an actual timeline/take renderer.
+Next implementation layer: validate the Max timeline renderer manually, then add track select T1-T4 and richer take-state feedback.
 
 C++/Max execution plan:
 

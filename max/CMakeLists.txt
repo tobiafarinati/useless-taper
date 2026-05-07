@@ -5,6 +5,7 @@ project(useless_taper_max_external LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Build universal macOS external" FORCE)
 
 if(NOT DEFINED MAX_SDK_PATH)
   message(FATAL_ERROR "Set MAX_SDK_PATH to a local Cycling '74 max-sdk checkout.")

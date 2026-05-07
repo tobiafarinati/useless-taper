@@ -20,9 +20,9 @@
     "boxes": [
       {
         "box": {
-          "id": "plugin",
+          "id": "mic-in",
           "maxclass": "newobj",
-          "text": "plugin~ 1 2",
+          "text": "adc~ 1 2",
           "patching_rect": [30.0, 55.0, 80.0, 22.0],
           "presentation": 0
         }
@@ -38,29 +38,31 @@
       },
       {
         "box": {
-          "id": "plugout",
+          "id": "audio-out",
           "maxclass": "newobj",
-          "text": "plugout~ 1 2",
+          "text": "ezdac~",
           "patching_rect": [185.0, 215.0, 90.0, 22.0],
-          "presentation": 0
-        }
-      },
-      {
-        "box": {
-          "id": "poll",
-          "maxclass": "newobj",
-          "text": "metro 100",
-          "patching_rect": [30.0, 455.0, 70.0, 22.0],
-          "presentation": 0
-        }
-      },
-      {
-        "box": {
-          "id": "poll-toggle",
-          "maxclass": "toggle",
-          "patching_rect": [30.0, 420.0, 24.0, 24.0],
           "presentation": 1,
-          "presentation_rect": [30.0, 28.0, 24.0, 24.0]
+          "presentation_rect": [462.0, 70.0, 46.0, 26.0]
+        }
+      },
+      {
+        "box": {
+          "id": "mic-label",
+          "maxclass": "comment",
+          "text": "Mic input",
+          "patching_rect": [30.0, 82.0, 80.0, 20.0],
+          "presentation": 1,
+          "presentation_rect": [462.0, 102.0, 80.0, 20.0]
+        }
+      },
+      {
+        "box": {
+          "id": "audio-autostart",
+          "maxclass": "newobj",
+          "text": "loadmess 1",
+          "patching_rect": [185.0, 180.0, 80.0, 22.0],
+          "presentation": 0
         }
       },
       {
@@ -69,7 +71,75 @@
           "maxclass": "message",
           "text": "snapshot",
           "patching_rect": [115.0, 455.0, 68.0, 22.0],
+          "presentation": 1,
+          "presentation_rect": [230.0, 28.0, 72.0, 24.0]
+        }
+      },
+      {
+        "box": {
+          "id": "snapshot-auto-load",
+          "maxclass": "newobj",
+          "text": "loadmess 1",
+          "patching_rect": [30.0, 455.0, 80.0, 22.0],
           "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "snapshot-auto",
+          "maxclass": "newobj",
+          "text": "qmetro 100",
+          "patching_rect": [30.0, 485.0, 78.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "timeline",
+          "maxclass": "jsui",
+          "text": "jsui useless_taper_timeline.js",
+          "filename": "useless_taper_timeline.js",
+          "patching_rect": [30.0, 360.0, 620.0, 170.0],
+          "presentation": 1,
+          "presentation_rect": [30.0, 340.0, 578.0, 170.0]
+        }
+      },
+      {
+        "box": {
+          "id": "mic-meter-label",
+          "maxclass": "comment",
+          "text": "mic",
+          "patching_rect": [30.0, 115.0, 40.0, 20.0],
+          "presentation": 1,
+          "presentation_rect": [462.0, 136.0, 40.0, 20.0]
+        }
+      },
+      {
+        "box": {
+          "id": "mic-meter",
+          "maxclass": "meter~",
+          "patching_rect": [75.0, 110.0, 100.0, 16.0],
+          "presentation": 1,
+          "presentation_rect": [500.0, 138.0, 108.0, 16.0]
+        }
+      },
+      {
+        "box": {
+          "id": "out-meter-label",
+          "maxclass": "comment",
+          "text": "out",
+          "patching_rect": [185.0, 250.0, 40.0, 20.0],
+          "presentation": 1,
+          "presentation_rect": [462.0, 162.0, 40.0, 20.0]
+        }
+      },
+      {
+        "box": {
+          "id": "out-meter",
+          "maxclass": "meter~",
+          "patching_rect": [230.0, 250.0, 100.0, 16.0],
+          "presentation": 1,
+          "presentation_rect": [500.0, 164.0, 108.0, 16.0]
         }
       },
       {
@@ -79,7 +149,7 @@
           "text": "play",
           "patching_rect": [360.0, 40.0, 45.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [30.0, 70.0, 58.0, 26.0]
+          "presentation_rect": [162.0, 70.0, 58.0, 26.0]
         }
       },
       {
@@ -89,37 +159,26 @@
           "text": "stop",
           "patching_rect": [415.0, 40.0, 45.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [96.0, 70.0, 58.0, 26.0]
+          "presentation_rect": [228.0, 70.0, 58.0, 26.0]
         }
       },
       {
         "box": {
           "id": "rec-start",
           "maxclass": "message",
-          "text": "record_start 0 0",
+          "text": "record",
           "patching_rect": [470.0, 40.0, 112.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [162.0, 70.0, 124.0, 26.0]
+          "presentation_rect": [30.0, 70.0, 86.0, 26.0]
         }
       },
       {
         "box": {
-          "id": "rec-stop",
+          "id": "record-normalize",
           "maxclass": "message",
-          "text": "record_stop",
-          "patching_rect": [590.0, 40.0, 82.0, 22.0],
-          "presentation": 1,
-          "presentation_rect": [294.0, 70.0, 88.0, 26.0]
-        }
-      },
-      {
-        "box": {
-          "id": "seek-zero",
-          "maxclass": "message",
-          "text": "seek 0",
-          "patching_rect": [685.0, 40.0, 55.0, 22.0],
-          "presentation": 1,
-          "presentation_rect": [390.0, 70.0, 64.0, 26.0]
+          "text": "record_start 0 0",
+          "patching_rect": [470.0, 70.0, 112.0, 22.0],
+          "presentation": 0
         }
       },
       {
@@ -233,20 +292,12 @@
       },
       {
         "box": {
-          "id": "take-print",
-          "maxclass": "newobj",
-          "text": "print useless_taper_take",
+          "id": "take-view",
+          "maxclass": "message",
+          "text": "take",
           "patching_rect": [705.0, 230.0, 150.0, 22.0],
-          "presentation": 0
-        }
-      },
-      {
-        "box": {
-          "id": "snapshot-print",
-          "maxclass": "newobj",
-          "text": "print useless_taper_snapshot",
-          "patching_rect": [705.0, 265.0, 170.0, 22.0],
-          "presentation": 0
+          "presentation": 1,
+          "presentation_rect": [30.0, 298.0, 360.0, 24.0]
         }
       },
       {
@@ -261,18 +312,20 @@
       }
     ],
     "lines": [
-      { "patchline": { "source": ["plugin", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["plugin", 1], "destination": ["engine", 1] } },
-      { "patchline": { "source": ["engine", 0], "destination": ["plugout", 0] } },
-      { "patchline": { "source": ["engine", 1], "destination": ["plugout", 1] } },
-      { "patchline": { "source": ["poll-toggle", 0], "destination": ["poll", 0] } },
-      { "patchline": { "source": ["poll", 0], "destination": ["snapshot-msg", 0] } },
+      { "patchline": { "source": ["mic-in", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["mic-in", 1], "destination": ["engine", 1] } },
+      { "patchline": { "source": ["mic-in", 0], "destination": ["mic-meter", 0] } },
+      { "patchline": { "source": ["engine", 0], "destination": ["audio-out", 0] } },
+      { "patchline": { "source": ["engine", 1], "destination": ["audio-out", 1] } },
+      { "patchline": { "source": ["engine", 0], "destination": ["out-meter", 0] } },
+      { "patchline": { "source": ["audio-autostart", 0], "destination": ["audio-out", 0] } },
+      { "patchline": { "source": ["snapshot-auto-load", 0], "destination": ["snapshot-auto", 0] } },
+      { "patchline": { "source": ["snapshot-auto", 0], "destination": ["snapshot-msg", 0] } },
       { "patchline": { "source": ["snapshot-msg", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["play", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["stop", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["rec-start", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["rec-stop", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["seek-zero", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["rec-start", 0], "destination": ["record-normalize", 0] } },
+      { "patchline": { "source": ["record-normalize", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["split", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["lift", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["drop", 0], "destination": ["engine", 0] } },
@@ -280,12 +333,12 @@
       { "patchline": { "source": ["undo", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["redo", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["engine", 2], "destination": ["route", 0] } },
+      { "patchline": { "source": ["engine", 2], "destination": ["timeline", 0] } },
       { "patchline": { "source": ["route", 0], "destination": ["transport-view", 1] } },
       { "patchline": { "source": ["route", 1], "destination": ["loop-view", 1] } },
       { "patchline": { "source": ["route", 2], "destination": ["undo-view", 1] } },
       { "patchline": { "source": ["route", 3], "destination": ["clipboard-view", 1] } },
-      { "patchline": { "source": ["route", 4], "destination": ["take-print", 0] } },
-      { "patchline": { "source": ["route", 5], "destination": ["snapshot-print", 0] } }
+      { "patchline": { "source": ["route", 4], "destination": ["take-view", 1] } }
     ]
   }
 }

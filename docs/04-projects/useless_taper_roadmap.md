@@ -115,7 +115,7 @@ Manually seeded takes play back correctly across gaps and track boundaries in th
 - [x] Pure JS source metadata is separated from raw source audio storage.
 - [x] Pure JS public source creation is transactional.
 - [x] Pure JS non-destructive public commands validate through transactions.
-- [ ] Draw the take visually.
+- [x] Draw the take visually.
 - [x] Pure JS jump to tape start.
 - [x] Pure JS jump to recorded content end.
 - [x] Pure JS jump to next/previous take boundary.
@@ -128,6 +128,12 @@ Pass condition:
 
 ```text
 Record, stop, rewind, play behaves like basic tape recording.
+```
+
+Manual Max validation:
+
+```text
+record/play/stop validated with microphone input in useless_taper_ui_v0.maxpat.
 ```
 
 ## Phase 4: Take Editing
@@ -178,7 +184,7 @@ Loop is transport state, not the same thing as take selection.
 
 ## Phase 6: Overdub And Destructive Tape Behavior
 
-- [ ] C++/Max realtime recording on empty space creates a new take.
+- [x] C++/Max realtime recording on empty space creates a new take.
 - [x] Pure JS record on empty space creates a new take.
 - [x] Pure JS recording over existing material overdubs automatically.
 - [x] Pure JS overdub renders committed audio for the affected span.
@@ -341,7 +347,7 @@ The tape behaves as a 4-track machine.
 - [x] Implement rendered editor operations in non-realtime C++/Max path.
 - [x] Add bounded snapshot/event API for Max UI.
 - [x] Add Max UI v0 diagnostic patcher using snapshot output only.
-- [ ] Implement Max UI timeline/take renderer after manual v0 validation.
+- [x] Implement Max UI timeline/take renderer after manual v0 validation.
 
 Pass condition:
 

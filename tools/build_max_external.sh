@@ -13,8 +13,12 @@ fi
 cmake -S "$root_dir/max" -B "$root_dir/build/max" -DMAX_SDK_PATH="$sdk_path"
 cmake --build "$root_dir/build/max"
 
+if [[ "$(uname)" == "Darwin" ]]; then
+  codesign --force --deep -s - "$root_dir/build/max/externals/useless.taper~.mxo" >/dev/null 2>&1 || true
+fi
+
 rm -rf "$root_dir/max/externals/useless.taper~.mxo"
-ln -s "$root_dir/build/max/externals/useless.taper~.mxo" "$root_dir/max/externals/useless.taper~.mxo"
+cp -R "$root_dir/build/max/externals/useless.taper~.mxo" "$root_dir/max/externals/useless.taper~.mxo"
 
 echo "Built: $root_dir/build/max/externals/useless.taper~.mxo"
-echo "Linked: $root_dir/max/externals/useless.taper~.mxo"
+echo "Copied: $root_dir/max/externals/useless.taper~.mxo"

@@ -62,22 +62,23 @@ max/externals/useless.taper~.mxo -> build/max/externals/useless.taper~.mxo
 
 This scaffold is intentionally separated from the normal C++ core tests.
 
-## Current Test Patches
+## Current Patch
 
 ```text
-max/patchers/useless_taper_external_smoke.maxpat
 max/patchers/useless_taper_ui_v0.maxpat
 ```
+
+Old technical test patchers live under `max/old/patchers`.
 
 Manual Max test:
 
 1. Run `tools/build_max_external.sh`.
 2. Open `max/patchers/useless_taper_ui_v0.maxpat` in Max.
 3. If `useless.taper~` is not found, add `/Users/tobiafarinati/Desktop/useless-taper/max` to Max's File Preferences search path, then reopen the patch.
-4. Turn on the snapshot toggle.
-5. Send audio into the device, click `record_start 0 0`, then `record_stop`.
-6. Click `seek 0`, then `play`.
-7. Check Max Console for `useless_taper_take` and `useless_taper_snapshot` output.
+4. Allow microphone access if macOS asks.
+5. Speak into the microphone, click `record_start 0 0`, then click `record_start 0 0` again or `stop`.
+6. Click `snapshot` once if you want to inspect the current state.
+7. Click `stop` again to rewind to zero, then `play`.
 
 Expected v0 behavior:
 
@@ -99,9 +100,13 @@ Initial messages:
 ```text
 play
 stop
+  while recording: stop, commit the take, and rewind to zero
+  while playing: stop playback
+  while already stopped: rewind to zero
 seek <sample>
 loop <enabled> <start> <end>
 record_start <track> <sample>
+  while already recording: stop, commit the take, and rewind to zero
 record_stop
 split
 lift
@@ -114,7 +119,7 @@ redo
 Initial signal behavior:
 
 ```text
-plugin~ input -> optional record input -> C++ playback block -> plugout~
+adc~ microphone input -> optional record input -> C++ playback block -> ezdac~
 ```
 
 The external should eventually emit compact snapshot/event data for Max UI patchers.
