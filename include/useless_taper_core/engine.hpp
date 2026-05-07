@@ -77,6 +77,7 @@ struct TakeSnapshot {
   float pan = 0.0f;
   int64_t fadeInSamples = 0;
   int64_t fadeOutSamples = 0;
+  bool selected = false;
 };
 
 struct Snapshot {
@@ -144,11 +145,13 @@ public:
   Result advanceTransport(int64_t frames);
   Result processPlaybackBlock(const AudioBlock& output);
   Result selectTake(int takeId);
+  Result toggleTakeSelection(int takeId);
   Result splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, int* rightTakeIdOut);
   Result splitSelectedAtPlayhead(int* leftTakeIdOut, int* rightTakeIdOut);
   Result liftSelectedTake();
   Result dropClipboardAtPlayhead(int* takeIdOut);
   Result joinSelectedTake(int* takeIdOut);
+  Result slideSelection(int64_t deltaSamples);
   Result undo();
   Result redo();
 
@@ -181,6 +184,7 @@ private:
     float pan = 0.0f;
     int64_t fadeIn = 0;
     int64_t fadeOut = 0;
+    bool selected = false;
   };
 
   struct Recording {
@@ -193,9 +197,23 @@ private:
   };
 
   struct ClipboardTake {
+    struct Entry {
+      int64_t offset = 0;
+      int64_t length = 0;
+      int sourceId = 0;
+      int64_t sourceStart = 0;
+      int64_t sourceLength = 0;
+      float gain = 1.0f;
+      float pan = 0.0f;
+      int64_t fadeIn = 0;
+      int64_t fadeOut = 0;
+    };
+
     bool valid = false;
     int track = 0;
     int64_t length = 0;
+    int entryCount = 0;
+    std::array<Entry, 8> entries;
     int sourceId = 0;
     int64_t sourceStart = 0;
     int64_t sourceLength = 0;
@@ -258,6 +276,7 @@ private:
   void applyDeltaBefore(const UndoDelta& delta);
   void applyDeltaAfter(const UndoDelta& delta);
   void clearRedo();
+  void clearTakeSelection();
 
   int sampleRate_ = 48000;
   int64_t tapeLengthSamples_ = 0;

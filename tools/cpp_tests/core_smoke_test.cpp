@@ -332,7 +332,7 @@ void testLiftAndDropSelectedTake() {
   expectNear(rendered.left[9], 57.0f, "drop render last");
 }
 
-void testDropRejectsOverlap() {
+void testDropReplacesOverlap() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 32, 10.0f);
   int baseId = 0;
@@ -343,8 +343,123 @@ void testDropRejectsOverlap() {
   expect(engine.liftSelectedTake().ok(), "lift clip");
   expect(engine.seek(24).ok(), "seek overlapping drop");
   int droppedId = 0;
-  expect(engine.dropClipboardAtPlayhead(&droppedId).code == ErrorCode::OverlapDetected, "drop overlap rejected");
-  expect(engine.snapshot().takes.size() == 1, "drop overlap does not create take");
+  expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "drop overlap replaces covered tape");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 2, "drop overlap keeps left remainder and dropped take");
+  expect(snap.takes[0].startSample == 20 && snap.takes[0].lengthSamples == 4, "drop overlap left remainder");
+  expect(snap.takes[1].id == droppedId && snap.takes[1].startSample == 24 && snap.takes[1].lengthSamples == 8, "drop overlap inserted take");
+}
+
+void testDropMiddleSplitsCoveredTake() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 32, 0.0f);
+  int baseId = 0;
+  int clipId = 0;
+  expect(engine.createTake(0, 0, 10, sourceId, 0, 10, &baseId).ok(), "create drop split base");
+  expect(engine.createTake(0, 20, 3, sourceId, 20, 3, &clipId).ok(), "create drop split clip");
+  expect(engine.selectTake(clipId).ok(), "select split clip");
+  expect(engine.liftSelectedTake().ok(), "lift split clip");
+  expect(engine.seek(4).ok(), "seek split drop point");
+  int droppedId = 0;
+  expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "drop splits middle of covered take");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 3, "drop middle split creates left drop right");
+  expect(snap.takes[0].startSample == 0 && snap.takes[0].lengthSamples == 4, "drop middle split left");
+  expect(snap.takes[1].id == droppedId && snap.takes[1].startSample == 4 && snap.takes[1].lengthSamples == 3, "drop middle split dropped");
+  expect(snap.takes[2].startSample == 7 && snap.takes[2].lengthSamples == 3, "drop middle split right");
+}
+
+void testDropUsesActiveTrack() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 16, 20.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 8, sourceId, 0, 8, &takeId).ok(), "create cross-track drop source take");
+  expect(engine.selectTake(takeId).ok(), "select cross-track drop take");
+  expect(engine.liftSelectedTake().ok(), "lift cross-track drop take");
+  expect(engine.setActiveTrack(2).ok(), "set cross-track drop target");
+  expect(engine.seek(12).ok(), "seek cross-track drop point");
+  int droppedId = 0;
+  expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "drop on active target track");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "cross-track drop creates one take");
+  expect(snap.takes[0].track == 2, "drop uses active track");
+  expect(engine.renderTrack(0, 12, 8).left[0] == 0.0f, "original track remains empty after cross-track drop");
+  expectNear(engine.renderTrack(2, 12, 8).left[0], 20.0f, "target track renders dropped audio");
+}
+
+void testMultiSelectionLiftAndDrop() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 32, 30.0f);
+  int takeA = 0;
+  int takeB = 0;
+  expect(engine.createTake(0, 0, 4, sourceId, 0, 4, &takeA).ok(), "multi lift take a");
+  expect(engine.createTake(0, 8, 4, sourceId, 8, 4, &takeB).ok(), "multi lift take b");
+  expect(engine.toggleTakeSelection(takeA).ok(), "multi lift select a");
+  expect(engine.toggleTakeSelection(takeB).ok(), "multi lift select b");
+  expect(engine.liftSelectedTake().ok(), "multi lift selected takes");
+  expect(engine.snapshot().takes.empty(), "multi lift removes all selected takes");
+  auto ui = engine.uiSnapshot();
+  expect(ui.clipboardValid && ui.clipboardLengthSamples == 12, "multi lift clipboard preserves range length");
+
+  expect(engine.setActiveTrack(2).ok(), "multi drop target track");
+  expect(engine.seek(20).ok(), "multi drop point");
+  int droppedId = 0;
+  expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "multi drop selected range");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 2, "multi drop creates two takes");
+  expect(snap.takes[0].track == 2 && snap.takes[0].startSample == 20, "multi drop first position");
+  expect(snap.takes[1].track == 2 && snap.takes[1].startSample == 28, "multi drop preserves gap");
+  expect(engine.transport().playheadSample == 32, "multi drop advances to range end");
+}
+
+void testToggleTakeSelectionAccumulatesOnOneTrack() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 32, 0.0f);
+  int takeA = 0;
+  int takeB = 0;
+  int takeC = 0;
+  expect(engine.createTake(1, 0, 4, sourceId, 0, 4, &takeA).ok(), "multi select take a");
+  expect(engine.createTake(1, 8, 4, sourceId, 4, 4, &takeB).ok(), "multi select take b");
+  expect(engine.createTake(2, 0, 4, sourceId, 8, 4, &takeC).ok(), "multi select take c");
+
+  expect(engine.toggleTakeSelection(takeA).ok(), "toggle select a");
+  expect(engine.toggleTakeSelection(takeB).ok(), "toggle add b");
+  auto ui = engine.uiSnapshot();
+  int selectedOnTrackOne = 0;
+  for (int i = 0; i < ui.takeCount; ++i) {
+    if (ui.takes[static_cast<size_t>(i)].track == 1 && ui.takes[static_cast<size_t>(i)].selected) {
+      ++selectedOnTrackOne;
+    }
+  }
+  expect(selectedOnTrackOne == 2, "same-track selections accumulate");
+
+  expect(engine.toggleTakeSelection(takeC).ok(), "toggle different track clears previous");
+  ui = engine.uiSnapshot();
+  int selectedTotal = 0;
+  int selectedId = 0;
+  for (int i = 0; i < ui.takeCount; ++i) {
+    if (ui.takes[static_cast<size_t>(i)].selected) {
+      ++selectedTotal;
+      selectedId = ui.takes[static_cast<size_t>(i)].id;
+    }
+  }
+  expect(selectedTotal == 1 && selectedId == takeC, "different-track selection restarts selection set");
+}
+
+void testSlideSelectionClampsAtNeighboringRegions() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 64, 0.0f);
+  int moving = 0;
+  int blocker = 0;
+  expect(engine.createTake(0, 0, 4, sourceId, 0, 4, &moving).ok(), "slide moving take");
+  expect(engine.createTake(0, 10, 4, sourceId, 10, 4, &blocker).ok(), "slide blocker take");
+  expect(engine.toggleTakeSelection(moving).ok(), "select moving take");
+  expect(engine.slideSelection(20).ok(), "slide clamps right");
+  auto snap = engine.snapshot();
+  expect(snap.takes[0].id == moving && snap.takes[0].startSample == 6, "slide stops at right blocker");
+  expect(engine.slideSelection(-20).ok(), "slide clamps left");
+  snap = engine.snapshot();
+  expect(snap.takes[0].id == moving && snap.takes[0].startSample == 0, "slide stops at tape start");
 }
 
 void testJoinSourceContiguousAdjacentTakes() {
@@ -354,9 +469,14 @@ void testJoinSourceContiguousAdjacentTakes() {
   int rightId = 0;
   expect(engine.createTake(0, 10, 8, sourceId, 0, 8, &leftId).ok(), "join left take");
   expect(engine.createTake(0, 18, 8, sourceId, 8, 8, &rightId).ok(), "join right take");
-  expect(engine.selectTake(rightId).ok(), "select right join take");
+  expect(engine.toggleTakeSelection(leftId).ok(), "single join selection");
+  int rejectedId = 0;
+  expect(engine.joinSelectedTake(&rejectedId).code == ErrorCode::JoinNotPossible, "join needs at least two selected takes");
+  expect(engine.toggleTakeSelection(leftId).ok(), "clear single join selection");
+  expect(engine.toggleTakeSelection(leftId).ok(), "select left join take");
+  expect(engine.toggleTakeSelection(rightId).ok(), "select right join take");
   int joinedId = 0;
-  expect(engine.joinSelectedTake(&joinedId).ok(), "join adjacent takes");
+  expect(engine.joinSelectedTake(&joinedId).ok(), "join selected adjacent takes");
   expect(joinedId == leftId, "join keeps left id");
   const auto snap = engine.snapshot();
   expect(snap.takes.size() == 1, "join leaves one take");
@@ -373,7 +493,8 @@ void testJoinRendersNonContiguousSource() {
   int rightId = 0;
   expect(engine.createTake(0, 10, 8, sourceId, 0, 8, &leftId).ok(), "rendered join left take");
   expect(engine.createTake(0, 18, 8, sourceId, 12, 8, &rightId).ok(), "rendered join right take");
-  expect(engine.selectTake(rightId).ok(), "select rendered join take");
+  expect(engine.toggleTakeSelection(leftId).ok(), "select rendered join left take");
+  expect(engine.toggleTakeSelection(rightId).ok(), "select rendered join right take");
   int joinedId = 0;
   expect(engine.joinSelectedTake(&joinedId).ok(), "rendered join succeeds");
   auto snap = engine.snapshot();
@@ -436,7 +557,8 @@ void testUndoRedoLiftDropAndJoin() {
   expect(engine.createTake(0, 0, 8, sourceId, 0, 8, &leftId).ok(), "undo join left");
   expect(engine.createTake(0, 8, 8, sourceId, 8, 8, &rightId).ok(), "undo join right");
 
-  expect(engine.selectTake(rightId).ok(), "select for join undo");
+  expect(engine.toggleTakeSelection(leftId).ok(), "select left for join undo");
+  expect(engine.toggleTakeSelection(rightId).ok(), "select right for join undo");
   int joinedId = 0;
   expect(engine.joinSelectedTake(&joinedId).ok(), "join before undo");
   expect(engine.snapshot().takes.size() == 1, "join before undo leaves one");
@@ -525,7 +647,12 @@ int main() {
   testOverdubSplitsAndCommitsPrintedAudio();
   testSplitSelectedTakeAtPlayhead();
   testLiftAndDropSelectedTake();
-  testDropRejectsOverlap();
+  testDropReplacesOverlap();
+  testDropMiddleSplitsCoveredTake();
+  testDropUsesActiveTrack();
+  testMultiSelectionLiftAndDrop();
+  testToggleTakeSelectionAccumulatesOnOneTrack();
+  testSlideSelectionClampsAtNeighboringRegions();
   testJoinSourceContiguousAdjacentTakes();
   testJoinRendersNonContiguousSource();
   testUndoRedoRecordFirstTake();
@@ -536,6 +663,6 @@ int main() {
   testUndoRedoLiftDropAndJoin();
   testRedoInvalidatedByNewDelta();
   testUiSnapshotIsRenderReadyAndBounded();
-  std::cout << "26/26 C++ core smoke tests passed\n";
+  std::cout << "31/31 C++ core smoke tests passed\n";
   return 0;
 }

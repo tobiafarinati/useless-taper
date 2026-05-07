@@ -120,7 +120,11 @@ void useless_taper_scrub_end(t_useless_taper* x) {
 }
 
 void useless_taper_loop(t_useless_taper* x, long enabled, long start, long end) {
-  post_result(x, x->state->engine.setLoop(start, end, enabled != 0), "loop");
+  const auto result = x->state->engine.setLoop(start, end, enabled != 0);
+  post_result(x, result, "loop");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
 }
 
 void useless_taper_record(t_useless_taper* x) {
@@ -156,33 +160,77 @@ void useless_taper_record_stop(t_useless_taper* x) {
 void useless_taper_split(t_useless_taper* x) {
   int left_id = 0;
   int right_id = 0;
-  post_result(x, x->state->engine.splitSelectedAtPlayhead(&left_id, &right_id), "split");
+  const auto result = x->state->engine.splitSelectedAtPlayhead(&left_id, &right_id);
+  post_result(x, result, "split");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
 }
 
 void useless_taper_lift(t_useless_taper* x) {
-  post_result(x, x->state->engine.liftSelectedTake(), "lift");
+  const auto result = x->state->engine.liftSelectedTake();
+  post_result(x, result, "lift");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
 }
 
 void useless_taper_drop(t_useless_taper* x) {
   int take_id = 0;
-  post_result(x, x->state->engine.dropClipboardAtPlayhead(&take_id), "drop");
+  const auto result = x->state->engine.dropClipboardAtPlayhead(&take_id);
+  post_result(x, result, "drop");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
 }
 
 void useless_taper_join(t_useless_taper* x) {
   int take_id = 0;
-  post_result(x, x->state->engine.joinSelectedTake(&take_id), "join");
+  const auto result = x->state->engine.joinSelectedTake(&take_id);
+  post_result(x, result, "join");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_slide(t_useless_taper* x, long delta) {
+  const auto result = x->state->engine.slideSelection(delta);
+  post_result(x, result, "slide");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
 }
 
 void useless_taper_undo(t_useless_taper* x) {
-  post_result(x, x->state->engine.undo(), "undo");
+  const auto result = x->state->engine.undo();
+  post_result(x, result, "undo");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
 }
 
 void useless_taper_redo(t_useless_taper* x) {
-  post_result(x, x->state->engine.redo(), "redo");
+  const auto result = x->state->engine.redo();
+  post_result(x, result, "redo");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
 }
 
 void useless_taper_select(t_useless_taper* x, long take_id) {
-  post_result(x, x->state->engine.selectTake(static_cast<int>(take_id)), "select");
+  const auto result = x->state->engine.selectTake(static_cast<int>(take_id));
+  post_result(x, result, "select");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_select_toggle(t_useless_taper* x, long take_id) {
+  const auto result = x->state->engine.toggleTakeSelection(static_cast<int>(take_id));
+  post_result(x, result, "select_toggle");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
 }
 
 void useless_taper_track(t_useless_taper* x, long track) {
@@ -193,7 +241,7 @@ void useless_taper_track(t_useless_taper* x, long track) {
 void useless_taper_snapshot(t_useless_taper* x) {
   const auto snap = x->state->engine.uiSnapshot();
 
-  t_atom atoms[8];
+  t_atom atoms[9];
   atom_setlong(&atoms[0], static_cast<long>(snap.transport.playheadSample));
   atom_setlong(&atoms[1], snap.transport.activeTrack);
   atom_setlong(&atoms[2], snap.transport.selectedTakeId);
@@ -227,7 +275,8 @@ void useless_taper_snapshot(t_useless_taper* x) {
     atom_setlong(&atoms[5], take.sourceId);
     atom_setlong(&atoms[6], static_cast<long>(take.sourceStartSample));
     atom_setlong(&atoms[7], static_cast<long>(take.sourceLengthSamples));
-    outlet_anything(x->snapshot_outlet, gensym("take"), 8, atoms);
+    atom_setlong(&atoms[8], take.selected ? 1 : 0);
+    outlet_anything(x->snapshot_outlet, gensym("take"), 9, atoms);
   }
 
   outlet_anything(x->snapshot_outlet, gensym("snapshot_done"), 0, nullptr);
@@ -345,9 +394,11 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_lift), "lift", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_drop), "drop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_join), "join", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_slide), "slide", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_undo), "undo", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_redo), "redo", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_select), "select", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_select_toggle), "select_toggle", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_track), "track", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_snapshot), "snapshot", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_snapshot), "refresh", 0);

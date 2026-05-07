@@ -175,6 +175,17 @@ The C++ core scaffold currently proves:
 - Max UI v0 exposes active track selection for T1-T4; C++ record uses the current active track.
 - Max UI v0 timeline supports click/drag scrub to seek the C++ playhead; C++ holds playback at the scrubbed sample and emits preview audio while dragging.
 - Max external exposes `select <takeId>` so the timeline can select a take without owning edit state.
+- Max UI v0 timeline supports clicking a take rectangle to select it through the C++ `select` command.
+- C++/Max supports cumulative region selection on one track via `select_toggle <takeId>`; selecting a region on another track clears the previous selected set.
+- C++ `join` now requires two or more selected regions on the same track. Selected regions must be adjacent on the timeline; source-contiguous selections merge by metadata, otherwise the selected span is rendered into one region.
+- C++ `lift` uses the current same-track selection set. Multiple selected regions are lifted together into a clipboard that preserves relative gaps; `drop` recreates the selected regions on the active track and advances to the clipboard range end.
+- C++ drop places the clipboard on the current active track, so lifted audio can be moved across tracks by selecting T1-T4 before Drop. If dropped over existing regions, drop performs destructive tape replace: covered material is removed, edge pieces are preserved, and inserted regions replace the covered span.
+- C++/Max exposes `slide <deltaSamples>` for selected regions. Sliding keeps selected regions on their track and clamps against tape start/end and neighboring unselected regions, matching OP-1-style slide interference limits.
+- Max timeline viewport no longer auto-zooms to content. It uses a stable sample viewport; vertical wheel/trackpad scroll zooms around the pointer and horizontal scroll pans left/right.
+- Max timeline uses the OP-1-inspired dark palette: black background, muted tape lanes, cream labels/playhead, blue normal regions, red/orange selected regions, and copper loop markers.
+- Max timeline clips offscreen regions/loop bars to the visible viewport, centers T1-T4 labels in their boxes, and uses a left/right loop switch where on is right.
+- Max UI v0 shows selected takes, active track, and clipboard-valid feedback from engine snapshots.
+- Max UI v0 draws the C++ loop range in a thin top timeline bar; the left toggle enables/disables loop, dragging empty bar creates a range, dragging loop body moves it, and dragging range edges resizes it.
 - The active Max package lives inside the repo at `max/`; `~/Documents/Max 9/Packages/UselessTaper` is only a symlink to that folder.
 - After changing C++ external methods/messages, Max must be quit with `Cmd+Q` before testing or it may keep the old in-memory class.
 - `tools/build_max_external.sh` builds the Max external and symlinks it into `max/externals` for local Max loading.
