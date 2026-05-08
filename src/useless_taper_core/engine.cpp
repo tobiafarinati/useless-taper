@@ -892,7 +892,7 @@ Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
   }
 
   int affectedCount = 0;
-  int splitCount = 0;
+  int preservedPieceCount = 0;
   for (const Take& take : takes_) {
     if (!take.active || take.tapeId != transport_.activeTapeId || take.track != targetTrack) {
       continue;
@@ -902,11 +902,16 @@ Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
       continue;
     }
     ++affectedCount;
-    if (replaceStart > take.start && replaceEnd < takeEnd) {
-      ++splitCount;
+    const int64_t leftLength = std::max<int64_t>(0, std::min(takeEnd, replaceStart) - take.start);
+    const int64_t rightLength = std::max<int64_t>(0, takeEnd - std::max(take.start, replaceEnd));
+    if (leftLength > 0) {
+      ++preservedPieceCount;
+    }
+    if (rightLength > 0) {
+      ++preservedPieceCount;
     }
   }
-  if (affectedCount + splitCount + 1 > 8) {
+  if (affectedCount + preservedPieceCount + 1 > 8) {
     return {ErrorCode::InvalidArgument};
   }
 
@@ -920,8 +925,21 @@ Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
       ++freeSlots;
     }
   }
-  if (freeSlots < splitCount + 1) {
+  if (freeSlots + affectedCount < preservedPieceCount + 1) {
     return {ErrorCode::NoFreeTakeSlot};
+  }
+
+  std::array<Take, 8> affectedTakes{};
+  int affectedIndex = 0;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != targetTrack) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start >= replaceEnd || takeEnd <= replaceStart) {
+      continue;
+    }
+    affectedTakes[static_cast<size_t>(affectedIndex++)] = take;
   }
 
   StereoBuffer existingAudio = renderTrack(targetTrack, replaceStart, replaceLength);
@@ -979,74 +997,60 @@ Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
                                                                                  static_cast<double>(t.length)))));
   };
 
-  for (Take& take : takes_) {
-    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != targetTrack) {
-      continue;
+  for (int i = 0; i < affectedIndex; ++i) {
+    const Take& original = affectedTakes[static_cast<size_t>(i)];
+    Take* existing = findTake(original.id);
+    if (existing == nullptr) {
+      return {ErrorCode::TakeNotFound};
     }
-    const int64_t takeEnd = take.start + take.length;
-    if (take.start >= replaceEnd || takeEnd <= replaceStart) {
-      continue;
-    }
-    const int originalId = take.id;
-    delta.takeChanges[static_cast<size_t>(changeIndex)] = {originalId, captureTakeState(originalId), {}};
+    delta.takeChanges[static_cast<size_t>(changeIndex)] = {original.id, captureTakeState(original.id), {}};
+    existing->active = false;
+    existing->selected = false;
+    delta.takeChanges[static_cast<size_t>(changeIndex)].after = captureTakeState(original.id);
     ++changeIndex;
 
-    const int64_t cutStart = std::max(take.start, replaceStart);
+    const int64_t takeEnd = original.start + original.length;
+    const int64_t cutStart = std::max(original.start, replaceStart);
     const int64_t cutEnd = std::min(takeEnd, replaceEnd);
-    const int64_t leftLength = cutStart - take.start;
+    const int64_t leftLength = cutStart - original.start;
     const int64_t rightLength = takeEnd - cutEnd;
 
-    if (leftLength <= 0 && rightLength <= 0) {
-      take.active = false;
-      take.selected = false;
-      delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
-      continue;
-    }
-    if (leftLength <= 0) {
-      const int64_t sourceOffset = sourceOffsetFor(take, cutEnd - take.start);
-      take.start = cutEnd;
-      take.length = rightLength;
-      take.sourceStart += sourceOffset;
-      take.sourceLength -= sourceOffset;
-      take.fadeIn = std::max(take.fadeIn, autoFadeForLength(take.length));
-      take.selected = false;
-      delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
-      continue;
-    }
-    if (rightLength <= 0) {
-      take.length = leftLength;
-      take.sourceLength = sourceOffsetFor(take, leftLength);
-      take.fadeOut = std::max(take.fadeOut, autoFadeForLength(take.length));
-      take.selected = false;
-      delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
-      continue;
+    if (leftLength > 0) {
+      const int leftSlot = freeTakeSlot();
+      if (leftSlot < 0) {
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int leftId = nextTakeId_++;
+      Take& left = takes_[static_cast<size_t>(leftSlot)];
+      left = original;
+      left.id = leftId;
+      left.length = leftLength;
+      left.sourceLength = sourceOffsetFor(original, leftLength);
+      left.fadeOut = std::max(left.fadeOut, autoFadeForLength(left.length));
+      left.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {leftId, {}, captureTakeState(leftId)};
+      ++changeIndex;
     }
 
-    const int64_t rightSourceOffset = sourceOffsetFor(take, cutEnd - take.start);
-    const int64_t rightSourceLength = take.sourceLength - rightSourceOffset;
-    const int64_t leftSourceLength = sourceOffsetFor(take, leftLength);
-    const int rightSlot = freeTakeSlot();
-    if (rightSlot < 0) {
-      return {ErrorCode::NoFreeTakeSlot};
+    if (rightLength > 0) {
+      const int64_t rightSourceOffset = sourceOffsetFor(original, cutEnd - original.start);
+      const int rightSlot = freeTakeSlot();
+      if (rightSlot < 0) {
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int rightId = nextTakeId_++;
+      Take& right = takes_[static_cast<size_t>(rightSlot)];
+      right = original;
+      right.id = rightId;
+      right.start = cutEnd;
+      right.length = rightLength;
+      right.sourceStart = original.sourceStart + rightSourceOffset;
+      right.sourceLength = original.sourceLength - rightSourceOffset;
+      right.fadeIn = std::max(right.fadeIn, autoFadeForLength(right.length));
+      right.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {rightId, {}, captureTakeState(rightId)};
+      ++changeIndex;
     }
-    const int rightId = nextTakeId_++;
-    Take& right = takes_[static_cast<size_t>(rightSlot)];
-    right = take;
-    right.id = rightId;
-    right.start = cutEnd;
-    right.length = rightLength;
-    right.sourceStart = take.sourceStart + rightSourceOffset;
-    right.sourceLength = rightSourceLength;
-    right.fadeIn = std::max(right.fadeIn, autoFadeForLength(right.length));
-    right.selected = false;
-
-    take.length = leftLength;
-    take.sourceLength = leftSourceLength;
-    take.fadeOut = std::max(take.fadeOut, autoFadeForLength(take.length));
-    take.selected = false;
-    delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
-    delta.takeChanges[static_cast<size_t>(changeIndex)] = {rightId, {}, captureTakeState(rightId)};
-    ++changeIndex;
   }
 
   const int64_t sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());

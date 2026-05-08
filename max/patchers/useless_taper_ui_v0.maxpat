@@ -47,6 +47,15 @@
       },
       {
         "box": {
+          "id": "audio-status-switch",
+          "maxclass": "newobj",
+          "text": "adstatus switch",
+          "patching_rect": [235.0, 305.0, 105.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
           "id": "mic-label",
           "maxclass": "comment",
           "text": "Mic input",
@@ -341,6 +350,7 @@
       { "patchline": { "source": ["audio-autostart-defer", 0], "destination": ["audio-autostart-delay", 0] } },
       { "patchline": { "source": ["audio-autostart-delay", 0], "destination": ["audio-autostart-on", 0] } },
       { "patchline": { "source": ["audio-autostart-on", 0], "destination": ["audio-out", 0] } },
+      { "patchline": { "source": ["audio-autostart-on", 0], "destination": ["audio-status-switch", 0] } },
       { "patchline": { "source": ["snapshot-auto-load", 0], "destination": ["snapshot-auto", 0] } },
       { "patchline": { "source": ["snapshot-auto", 0], "destination": ["snapshot-msg", 0] } },
       { "patchline": { "source": ["snapshot-msg", 0], "destination": ["engine", 0] } },

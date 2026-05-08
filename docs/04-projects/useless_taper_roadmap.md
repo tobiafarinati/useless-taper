@@ -140,7 +140,7 @@ record/play/stop validated with microphone input in useless_taper_ui_v0.maxpat.
 
 - [x] Pure JS select active track.
 - [x] Pure JS select take under playhead.
-- [ ] Show take states: inactive, active track, selected/editable.
+- [x] Show take states: inactive, active track, selected/editable.
 - [x] Scrub playhead.
 - [x] Pure JS split take at playhead.
 - [x] Pure JS lift selected take to clipboard and remove it from tape.
@@ -150,7 +150,11 @@ record/play/stop validated with microphone input in useless_taper_ui_v0.maxpat.
 - [x] Pure JS metadata join selected take with nearest adjacent source-contiguous take.
 - [x] Pure JS rendered join for adjacent non-contiguous takes and selected regions.
 - [x] Pure JS insert blank tape/splice-in silence globally across tracks.
-- [ ] Add short crossfades after split/lift/drop/join where needed.
+- [x] Add short crossfades after split/lift/drop/join/record/merge edges where needed.
+- [x] C++/Max cumulative multi-region selection across tracks.
+- [x] C++/Max lift selected regions into one clipboard preserving relative gaps.
+- [x] C++/Max join selected regions on the same track.
+- [x] C++/Max slide selected regions with neighbor collision clamp and single undo gesture.
 
 Decision: DAW-style edge resize/trim for regions is not part of the roadmap. Region length changes should come from tape-style operations: split, lift, drop, join, and destructive record.
 
@@ -248,7 +252,10 @@ Tape speed and direction behave like physical tape.
 - [x] Pure JS Drop all tracks/range.
 - [x] Pure JS Merge drop to one track.
 - [x] Pure JS Bounce/resample via out-to-in simulation.
-- [ ] C++/Max realtime/offline merge drop/bounce implementation.
+- [x] C++/Max merge drop prints clipboard audio additively onto the active target track.
+- [x] C++/Max merge drop preserves target material outside the printed span without duplicated/compressed audio.
+- [x] C++/Max drop can move lifted audio across tracks by selecting a target track before Drop.
+- [ ] C++/Max bounce/resample implementation.
 
 Pass condition:
 
@@ -350,6 +357,10 @@ The tape behaves as a 4-track machine.
 - [x] Add bounded snapshot/event API for Max UI.
 - [x] Add Max UI v0 diagnostic patcher using snapshot output only.
 - [x] Implement Max UI timeline/take renderer after manual v0 validation.
+- [x] Implement Max UI v0 record/play/stop with microphone input.
+- [x] Implement Max UI v0 stable timeline viewport with wheel zoom and horizontal pan.
+- [x] Implement Max UI v0 loop bar/toggle/drag/resize visuals.
+- [x] Implement hidden Max audio autostart using `ezdac~` plus `adstatus switch`.
 
 Pass condition:
 

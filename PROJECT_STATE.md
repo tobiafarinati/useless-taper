@@ -152,9 +152,11 @@ The C++ core scaffold currently proves:
 - C++ loop record can overdub existing loop material and undo restores the prior tape state.
 - C++ select take;
 - C++ split selected take at playhead using metadata/source-time mapping;
-- C++ lift selected take to single-take clipboard;
+- C++ lift selected take/selection to clipboard;
 - C++ drop clipboard at playhead and advance playhead;
-- C++ drop rejects overlap for now; replace/drop-all are later steps;
+- C++ drop can destructively replace covered material while preserving edge pieces;
+- C++ merge drop prints clipboard audio additively onto the active target track;
+- C++ merge drop preserves target material outside the printed span and avoids duplicated/compressed target audio;
 - C++ join source-contiguous adjacent takes by metadata;
 - C++ join of adjacent non-contiguous takes renders the range into a committed source/take;
 - C++ rendered join is undoable/redoable.
@@ -169,18 +171,21 @@ The C++ core scaffold currently proves:
 - C++ exposes a bounded `UiSnapshot` with transport, loop, mixer, takes, clipboard, and undo/redo flags.
 - Max external exposes `snapshot` and emits `transport`, `loop`, `undo`, `clipboard`, `take`, and `snapshot_done` messages from a data outlet.
 - Max smoke patch routes snapshot output to `print useless_taper_snapshot`.
-- Max UI v0 patcher has microphone input, hidden auto-starting `ezdac~` output, contextual stop/rewind, basic transport/edit buttons, hidden snapshot polling for the timeline, and no visible diagnostic state fields.
+- Max UI v0 patcher has microphone input, hidden auto-starting `ezdac~` plus `adstatus switch` output, contextual stop/rewind, basic transport/edit buttons, hidden snapshot polling for the timeline, and no visible diagnostic state fields.
 - Max UI v0 record/play/stop has been manually validated in Max with microphone input.
 - Max UI v0 patcher has a minimal JSUI timeline renderer fed only by engine snapshots: 4 lanes, take rectangles, playhead, active track, and selected-take highlight.
 - Max UI v0 exposes active track selection for T1-T4; C++ record uses the current active track.
 - Max UI v0 timeline supports click/drag scrub to seek the C++ playhead; C++ holds playback at the scrubbed sample and emits preview audio while dragging.
 - Max external exposes `select <takeId>` so the timeline can select a take without owning edit state.
 - Max UI v0 timeline supports clicking a take rectangle to select it through the C++ `select` command.
-- C++/Max supports cumulative region selection on one track via `select_toggle <takeId>`; selecting a region on another track clears the previous selected set.
+- C++/Max supports cumulative region selection across tracks via `select_toggle <takeId>`.
 - C++ `join` now requires two or more selected regions on the same track. Selected regions must be adjacent on the timeline; source-contiguous selections merge by metadata, otherwise the selected span is rendered into one region.
-- C++ `lift` uses the current same-track selection set. Multiple selected regions are lifted together into a clipboard that preserves relative gaps; `drop` recreates the selected regions on the active track and advances to the clipboard range end.
+- C++ `lift` uses the current selection set, including multitrack selections. Multiple selected regions are lifted together into a clipboard that preserves relative gaps; `drop` recreates the selected regions on the active track and advances to the clipboard range end.
 - C++ drop places the clipboard on the current active track, so lifted audio can be moved across tracks by selecting T1-T4 before Drop. If dropped over existing regions, drop performs destructive tape replace: covered material is removed, edge pieces are preserved, and inserted regions replace the covered span.
+- C++/Max `merge_drop` prints clipboard audio additively onto the active target track, preserves gaps in the clipboard range, preserves target material outside the printed span, and avoids duplicated/compressed audio before the playhead.
+- C++/Max edited edges use short automatic fades on split/lift/drop/join/record/merge boundaries to reduce clicks.
 - C++/Max exposes `slide <deltaSamples>` for selected regions. Sliding keeps selected regions on their track and clamps against tape start/end and neighboring unselected regions, matching OP-1-style slide interference limits.
+- C++/Max slide gestures use `slide_begin`/`slide_end`, so one drag becomes one undo step and does not move the playhead.
 - DAW-style edge resize/trim for regions is intentionally out of scope. Region length changes should use tape-style split, lift, drop, join, and destructive record.
 - Max timeline viewport no longer auto-zooms to content. It uses a stable sample viewport; vertical wheel/trackpad scroll zooms around the pointer and horizontal scroll pans left/right.
 - Max timeline uses the OP-1-inspired dark palette: black background, muted tape lanes, cream labels/playhead, blue normal regions, red/orange selected regions, and copper loop markers.
@@ -309,13 +314,13 @@ Current result:
 ```text
 113/113 tests passed
 10/10 JS fuzz sequences passed
-26/26 C++ core smoke tests passed
+35/35 C++ core smoke tests passed
 6 golden fixture cases exported
 6/6 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
-Next implementation layer: validate the Max timeline renderer manually, then add track select T1-T4 and richer take-state feedback.
+Next implementation layer: validate the corrected Max `merge_drop` manually, then continue with the next C++/Max roadmap item: bounce/resample or waveform/visual feedback.
 
 C++/Max execution plan:
 
