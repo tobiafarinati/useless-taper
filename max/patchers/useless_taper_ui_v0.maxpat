@@ -58,8 +58,35 @@
         "box": {
           "id": "audio-autostart",
           "maxclass": "newobj",
-          "text": "loadmess 1",
+          "text": "loadbang",
           "patching_rect": [185.0, 180.0, 80.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "audio-autostart-defer",
+          "maxclass": "newobj",
+          "text": "deferlow",
+          "patching_rect": [185.0, 245.0, 80.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "audio-autostart-delay",
+          "maxclass": "newobj",
+          "text": "delay 500",
+          "patching_rect": [185.0, 275.0, 80.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "audio-autostart-on",
+          "maxclass": "message",
+          "text": "1",
+          "patching_rect": [185.0, 305.0, 35.0, 22.0],
           "presentation": 0
         }
       },
@@ -204,9 +231,19 @@
           "id": "join",
           "maxclass": "message",
           "text": "join",
-          "patching_rect": [525.0, 85.0, 45.0, 22.0],
+          "patching_rect": [590.0, 85.0, 45.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [228.0, 148.0, 58.0, 26.0]
+          "presentation_rect": [316.0, 148.0, 58.0, 26.0]
+        }
+      },
+      {
+        "box": {
+          "id": "merge-drop",
+          "maxclass": "message",
+          "text": "merge_drop",
+          "patching_rect": [525.0, 85.0, 60.0, 22.0],
+          "presentation": 1,
+          "presentation_rect": [228.0, 148.0, 82.0, 26.0]
         }
       },
       {
@@ -214,9 +251,9 @@
           "id": "undo",
           "maxclass": "message",
           "text": "undo",
-          "patching_rect": [585.0, 85.0, 50.0, 22.0],
+          "patching_rect": [645.0, 85.0, 50.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [294.0, 148.0, 58.0, 26.0]
+          "presentation_rect": [382.0, 148.0, 58.0, 26.0]
         }
       },
       {
@@ -224,9 +261,9 @@
           "id": "redo",
           "maxclass": "message",
           "text": "redo",
-          "patching_rect": [645.0, 85.0, 50.0, 22.0],
+          "patching_rect": [705.0, 85.0, 50.0, 22.0],
           "presentation": 1,
-          "presentation_rect": [360.0, 148.0, 58.0, 26.0]
+          "presentation_rect": [448.0, 148.0, 58.0, 26.0]
         }
       },
       {
@@ -300,7 +337,10 @@
       { "patchline": { "source": ["engine", 0], "destination": ["audio-out", 0] } },
       { "patchline": { "source": ["engine", 1], "destination": ["audio-out", 1] } },
       { "patchline": { "source": ["engine", 0], "destination": ["out-meter", 0] } },
-      { "patchline": { "source": ["audio-autostart", 0], "destination": ["audio-out", 0] } },
+      { "patchline": { "source": ["audio-autostart", 0], "destination": ["audio-autostart-defer", 0] } },
+      { "patchline": { "source": ["audio-autostart-defer", 0], "destination": ["audio-autostart-delay", 0] } },
+      { "patchline": { "source": ["audio-autostart-delay", 0], "destination": ["audio-autostart-on", 0] } },
+      { "patchline": { "source": ["audio-autostart-on", 0], "destination": ["audio-out", 0] } },
       { "patchline": { "source": ["snapshot-auto-load", 0], "destination": ["snapshot-auto", 0] } },
       { "patchline": { "source": ["snapshot-auto", 0], "destination": ["snapshot-msg", 0] } },
       { "patchline": { "source": ["snapshot-msg", 0], "destination": ["engine", 0] } },
@@ -310,6 +350,7 @@
       { "patchline": { "source": ["split", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["lift", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["drop", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["merge-drop", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["join", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["undo", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["redo", 0], "destination": ["engine", 0] } },

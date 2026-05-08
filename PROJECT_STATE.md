@@ -181,6 +181,7 @@ The C++ core scaffold currently proves:
 - C++ `lift` uses the current same-track selection set. Multiple selected regions are lifted together into a clipboard that preserves relative gaps; `drop` recreates the selected regions on the active track and advances to the clipboard range end.
 - C++ drop places the clipboard on the current active track, so lifted audio can be moved across tracks by selecting T1-T4 before Drop. If dropped over existing regions, drop performs destructive tape replace: covered material is removed, edge pieces are preserved, and inserted regions replace the covered span.
 - C++/Max exposes `slide <deltaSamples>` for selected regions. Sliding keeps selected regions on their track and clamps against tape start/end and neighboring unselected regions, matching OP-1-style slide interference limits.
+- DAW-style edge resize/trim for regions is intentionally out of scope. Region length changes should use tape-style split, lift, drop, join, and destructive record.
 - Max timeline viewport no longer auto-zooms to content. It uses a stable sample viewport; vertical wheel/trackpad scroll zooms around the pointer and horizontal scroll pans left/right.
 - Max timeline uses the OP-1-inspired dark palette: black background, muted tape lanes, cream labels/playhead, blue normal regions, red/orange selected regions, and copper loop markers.
 - Max timeline clips offscreen regions/loop bars to the visible viewport, centers T1-T4 labels in their boxes, and uses a left/right loop switch where on is right.

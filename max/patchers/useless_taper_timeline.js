@@ -167,7 +167,7 @@ function onwheel(x, y, scrollx, scrolly) {
   var absY = Math.abs(sy);
 
   if (absX >= absY && absX > 0) {
-    panView(-sx * viewLengthSamples * 0.03);
+    panView(-sx * viewLengthSamples * 0.07);
   } else if (absY > 0) {
     zoomView(x, metrics, Math.exp(-sy * 0.05));
   }
@@ -176,9 +176,13 @@ function onwheel(x, y, scrollx, scrolly) {
 }
 
 function endRegionDrag() {
+  var wasActive = regionDragActive;
   regionDragActive = false;
   regionDragPending = false;
   regionDragLastDelta = 0;
+  if (wasActive) {
+    outlet(0, "slide_end");
+  }
 }
 
 function endLoopDrag() {
@@ -219,8 +223,8 @@ function isLoopTogglePoint(x, y, metrics) {
 
 function toggleLoop() {
   if (loopEndSample <= loopStartSample) {
-    loopStartSample = 0;
-    loopEndSample = Math.max(1, Math.min(viewEndSample, 48000));
+    loopStartSample = Math.max(0, Math.min(playheadSample, tapeLengthSamples - 1));
+    loopEndSample = Math.max(loopStartSample + 1, Math.min(tapeLengthSamples, loopStartSample + 48000));
   }
   loopEnabled = !loopEnabled;
   outlet(0, "loop", loopEnabled ? 1 : 0, loopStartSample, loopEndSample);
@@ -325,6 +329,9 @@ function clampViewStart(start) {
 function updateRegionDrag(x, metrics) {
   if (Math.abs(x - regionDragStartX) < 3 && !regionDragActive) {
     return;
+  }
+  if (!regionDragActive) {
+    outlet(0, "slide_begin");
   }
   regionDragActive = true;
   var delta = sampleFromX(x, metrics) - regionDragStartSample;
@@ -463,6 +470,10 @@ function strokeRoundedRect(x, y, w, h, r) {
 }
 
 function drawDashedVertical(x, y1, y2, color) {
+  var metrics = layoutMetrics();
+  if (x < metrics.timelineX || x > metrics.timelineX + metrics.timelineW) {
+    return;
+  }
   mgraphics.set_source_rgba(color[0], color[1], color[2], 0.75);
   mgraphics.set_line_width(1);
   for (var y = y1; y < y2; y += 8) {

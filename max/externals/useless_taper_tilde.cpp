@@ -27,10 +27,14 @@ struct State {
   std::vector<float> output_right;
   float record_peak = 0.0f;
   bool scrub_active = false;
-  int64_t scrub_sample = 0;
-  int scrub_offset = 0;
-  int scrub_frames_remaining = 0;
-  int scrub_window_frames = 1;
+  bool scrub_initialized = false;
+  double scrub_position = 0.0;
+  double scrub_target = 0.0;
+  double scrub_velocity = 0.0;
+  double scrub_gain = 0.0;
+  double scrub_target_gain = 0.0;
+  int64_t audio_clock_frames = 0;
+  int64_t last_scrub_clock_frames = 0;
 };
 
 t_class* s_useless_taper_class = nullptr;
@@ -53,11 +57,27 @@ void ensure_block_buffers(t_useless_taper* x, long frames) {
 
 void useless_taper_snapshot(t_useless_taper* x);
 
+std::array<float, 2> read_mix_linear(const Engine& engine, double position) {
+  const int64_t sample0 = static_cast<int64_t>(std::floor(position));
+  const int64_t sample1 = sample0 + 1;
+  const double frac = position - static_cast<double>(sample0);
+  const auto a = engine.readMixAt(sample0);
+  const auto b = engine.readMixAt(sample1);
+  return {a[0] + static_cast<float>((b[0] - a[0]) * frac), a[1] + static_cast<float>((b[1] - a[1]) * frac)};
+}
+
 bool try_commit_record(t_useless_taper* x, const char* command) {
   int take_id = 0;
   const auto result = x->state->engine.stopRecord(&take_id);
   if (result.code == ErrorCode::InvalidState) {
     return false;
+  }
+  if (result.code == ErrorCode::ZeroLengthTake) {
+    static_cast<void>(x->state->engine.seek(0));
+    x->state->record_peak = 0.0f;
+    object_post(reinterpret_cast<t_object*>(x), "record canceled: no audio captured");
+    useless_taper_snapshot(x);
+    return true;
   }
   post_result(x, result, command);
   if (take_id > 0) {
@@ -106,17 +126,33 @@ void useless_taper_scrub(t_useless_taper* x, long sample) {
   if (!result.ok()) {
     return;
   }
-  x->state->scrub_sample = sample;
-  x->state->scrub_offset = 0;
-  x->state->scrub_window_frames = std::max(512, x->state->engine.sampleRate() / 12);
-  x->state->scrub_frames_remaining = x->state->scrub_window_frames;
+  const double target = static_cast<double>(sample);
+  if (!x->state->scrub_initialized) {
+    x->state->scrub_position = target;
+    x->state->scrub_target = target;
+    x->state->scrub_velocity = 0.0;
+    x->state->scrub_gain = 0.0;
+    x->state->scrub_target_gain = 0.0;
+    x->state->scrub_initialized = true;
+  } else {
+    const double delta = target - x->state->scrub_target;
+    const int64_t elapsedFrames = std::max<int64_t>(1, x->state->audio_clock_frames - x->state->last_scrub_clock_frames);
+    if (std::abs(delta) >= 1.0) {
+      const double velocity = delta / static_cast<double>(elapsedFrames);
+      x->state->scrub_velocity = std::max(-16.0, std::min(16.0, velocity));
+      x->state->scrub_target_gain = std::max(0.15, std::min(1.0, std::sqrt(std::abs(x->state->scrub_velocity)) * 0.55));
+    }
+    x->state->scrub_target = target;
+  }
+  x->state->last_scrub_clock_frames = x->state->audio_clock_frames;
   x->state->scrub_active = true;
 }
 
 void useless_taper_scrub_end(t_useless_taper* x) {
   x->state->scrub_active = false;
-  x->state->scrub_frames_remaining = 0;
-  x->state->scrub_offset = 0;
+  x->state->scrub_initialized = false;
+  x->state->scrub_velocity = 0.0;
+  x->state->scrub_target_gain = 0.0;
 }
 
 void useless_taper_loop(t_useless_taper* x, long enabled, long start, long end) {
@@ -184,6 +220,15 @@ void useless_taper_drop(t_useless_taper* x) {
   }
 }
 
+void useless_taper_merge_drop(t_useless_taper* x) {
+  int take_id = 0;
+  const auto result = x->state->engine.mergeDropClipboardAtPlayhead(&take_id);
+  post_result(x, result, "merge_drop");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
 void useless_taper_join(t_useless_taper* x) {
   int take_id = 0;
   const auto result = x->state->engine.joinSelectedTake(&take_id);
@@ -193,12 +238,25 @@ void useless_taper_join(t_useless_taper* x) {
   }
 }
 
+void useless_taper_slide_begin(t_useless_taper* x) {
+  post_result(x, x->state->engine.beginSlideGesture(), "slide_begin");
+}
+
 void useless_taper_slide(t_useless_taper* x, long delta) {
   const auto result = x->state->engine.slideSelection(delta);
+  if (result.code == ErrorCode::TakeNotFound) {
+    static_cast<void>(x->state->engine.endSlideGesture());
+    useless_taper_snapshot(x);
+    return;
+  }
   post_result(x, result, "slide");
   if (result.ok()) {
     useless_taper_snapshot(x);
   }
+}
+
+void useless_taper_slide_end(t_useless_taper* x) {
+  post_result(x, x->state->engine.endSlideGesture(), "slide_end");
 }
 
 void useless_taper_undo(t_useless_taper* x) {
@@ -326,21 +384,26 @@ void useless_taper_perform64(t_useless_taper* x,
     float left = x->state->output_left[static_cast<size_t>(i)];
     float right = x->state->output_right[static_cast<size_t>(i)];
     if (x->state->scrub_active) {
-      if (x->state->scrub_frames_remaining <= 0) {
-        x->state->scrub_offset = 0;
-        x->state->scrub_frames_remaining = x->state->scrub_window_frames;
+      const double remaining = x->state->scrub_target - x->state->scrub_position;
+      if (std::abs(remaining) < std::abs(x->state->scrub_velocity)) {
+        x->state->scrub_position = x->state->scrub_target;
+        x->state->scrub_velocity = 0.0;
+        x->state->scrub_target_gain = 0.0;
+      } else {
+        x->state->scrub_position += x->state->scrub_velocity;
       }
-      const auto sample = x->state->engine.readMixAt(x->state->scrub_sample + x->state->scrub_offset);
-      const float gain = static_cast<float>(x->state->scrub_frames_remaining) /
-                         static_cast<float>(std::max(1, x->state->scrub_window_frames));
+
+      const double gainSmoothing = x->state->scrub_target_gain > x->state->scrub_gain ? 0.01 : 0.003;
+      x->state->scrub_gain += (x->state->scrub_target_gain - x->state->scrub_gain) * gainSmoothing;
+      const auto sample = read_mix_linear(x->state->engine, x->state->scrub_position);
+      const float gain = static_cast<float>(x->state->scrub_gain);
       left += sample[0] * gain;
       right += sample[1] * gain;
-      ++x->state->scrub_offset;
-      --x->state->scrub_frames_remaining;
     }
     outs[0][i] = left;
     outs[1][i] = right;
   }
+  x->state->audio_clock_frames += static_cast<int64_t>(sampleframes);
 }
 
 void useless_taper_dsp64(t_useless_taper* x, t_object* dsp64, short*, double, long, long) {
@@ -393,8 +456,11 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_split), "split", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_lift), "lift", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_drop), "drop", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_merge_drop), "merge_drop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_join), "join", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_slide_begin), "slide_begin", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_slide), "slide", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_slide_end), "slide_end", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_undo), "undo", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_redo), "redo", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_select), "select", A_LONG, 0);

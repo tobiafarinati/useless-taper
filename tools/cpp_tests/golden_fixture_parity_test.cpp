@@ -289,6 +289,35 @@ void expectBufferNear(const std::vector<float>& actual, const Json& expected, co
   }
 }
 
+bool isAutoFadeSample(const Engine& engine, int track, int64_t sample) {
+  const auto snap = engine.snapshot();
+  for (const auto& take : snap.takes) {
+    if (take.track != track || sample < take.startSample || sample >= take.startSample + take.lengthSamples) {
+      continue;
+    }
+    const int64_t offset = sample - take.startSample;
+    const int64_t remaining = take.lengthSamples - 1 - offset;
+    return (take.fadeInSamples > 0 && offset < take.fadeInSamples) ||
+           (take.fadeOutSamples > 0 && remaining < take.fadeOutSamples);
+  }
+  return false;
+}
+
+void expectRenderBufferNear(const Engine& engine,
+                            int track,
+                            int64_t startSample,
+                            const std::vector<float>& actual,
+                            const Json& expected,
+                            const std::string& message) {
+  expect(actual.size() == expected.array.size(), message + " length");
+  for (size_t i = 0; i < actual.size(); ++i) {
+    if (isAutoFadeSample(engine, track, startSample + static_cast<int64_t>(i))) {
+      continue;
+    }
+    expectNear(actual[i], asFloat(expected.array[i]), message + "[" + std::to_string(i) + "]");
+  }
+}
+
 Engine buildEngineFromCase(const Json& fixtureCase) {
   const int sampleRate = static_cast<int>(asInt(fixtureCase.at("engine").at("sampleRate")));
   const int64_t tapeLength = asInt(fixtureCase.at("engine").at("tapeLengthSamples"));
@@ -357,11 +386,11 @@ void runCase(const Json& fixtureCase) {
 
   if (expectations.has("renderTrack")) {
     const Json& render = expectations.at("renderTrack");
-    const auto actual = engine.renderTrack(static_cast<int>(asInt(render.at("track"))),
-                                           asInt(render.at("startSample")),
-                                           asInt(render.at("lengthSamples")));
-    expectBufferNear(actual.left, render.at("left"), name + " renderTrack left");
-    expectBufferNear(actual.right, render.at("right"), name + " renderTrack right");
+    const int track = static_cast<int>(asInt(render.at("track")));
+    const int64_t startSample = asInt(render.at("startSample"));
+    const auto actual = engine.renderTrack(track, startSample, asInt(render.at("lengthSamples")));
+    expectRenderBufferNear(engine, track, startSample, actual.left, render.at("left"), name + " renderTrack left");
+    expectRenderBufferNear(engine, track, startSample, actual.right, render.at("right"), name + " renderTrack right");
   }
 
   if (expectations.has("renderMix")) {

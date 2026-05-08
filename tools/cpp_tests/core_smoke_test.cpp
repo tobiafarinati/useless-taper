@@ -307,7 +307,7 @@ void testSplitSelectedTakeAtPlayhead() {
   expect(snap.takes[1].startSample == 35 && snap.takes[1].lengthSamples == 25, "split right range");
   const auto rendered = engine.renderTrack(0, 20, 40);
   expectNear(rendered.left[0], 10.0f, "split render first");
-  expectNear(rendered.left[15], 25.0f, "split render boundary");
+  expectNear(rendered.left[21], 31.0f, "split render after fade");
   expectNear(rendered.left[39], 49.0f, "split render last");
 }
 
@@ -328,8 +328,8 @@ void testLiftAndDropSelectedTake() {
   expect(snap.takes[0].startSample == 30, "drop start");
   expect(engine.transport().playheadSample == 38, "drop advances playhead");
   const auto rendered = engine.renderTrack(0, 28, 12);
-  expectNear(rendered.left[2], 50.0f, "drop render first");
-  expectNear(rendered.left[9], 57.0f, "drop render last");
+  expectNear(rendered.left[4], 52.0f, "drop render after fade in");
+  expectNear(rendered.left[7], 55.0f, "drop render before fade out");
 }
 
 void testDropReplacesOverlap() {
@@ -369,6 +369,27 @@ void testDropMiddleSplitsCoveredTake() {
   expect(snap.takes[2].startSample == 7 && snap.takes[2].lengthSamples == 3, "drop middle split right");
 }
 
+void testAutoFadesOnEditedEdges() {
+  Engine engine(48000, 48000 * 60);
+  std::vector<float> left(256, 1.0f);
+  std::vector<float> right(256, 1.0f);
+  int sourceId = 0;
+  int takeId = 0;
+  expect(engine.createSource(left, right, &sourceId).ok(), "fade source");
+  expect(engine.createTake(0, 0, 128, sourceId, 0, 128, &takeId).ok(), "fade base take");
+  expect(engine.selectTake(takeId).ok(), "fade select");
+  expect(engine.seek(64).ok(), "fade split point");
+  int leftId = 0;
+  int rightId = 0;
+  expect(engine.splitSelectedAtPlayhead(&leftId, &rightId).ok(), "fade split");
+  const auto snap = engine.snapshot();
+  expect(snap.takes[0].fadeOutSamples > 0, "split left fade out");
+  expect(snap.takes[1].fadeInSamples > 0, "split right fade in");
+  expect(engine.renderTrack(0, 0, 1).left[0] == 1.0f, "outer edge unchanged");
+  expect(engine.renderTrack(0, 63, 1).left[0] == 0.0f, "split left ends faded");
+  expect(engine.renderTrack(0, 64, 1).left[0] == 0.0f, "split right starts faded");
+}
+
 void testDropUsesActiveTrack() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 16, 20.0f);
@@ -384,7 +405,7 @@ void testDropUsesActiveTrack() {
   expect(snap.takes.size() == 1, "cross-track drop creates one take");
   expect(snap.takes[0].track == 2, "drop uses active track");
   expect(engine.renderTrack(0, 12, 8).left[0] == 0.0f, "original track remains empty after cross-track drop");
-  expectNear(engine.renderTrack(2, 12, 8).left[0], 20.0f, "target track renders dropped audio");
+  expectNear(engine.renderTrack(2, 14, 1).left[0], 22.0f, "target track renders dropped audio after fade");
 }
 
 void testMultiSelectionLiftAndDrop() {
@@ -412,7 +433,69 @@ void testMultiSelectionLiftAndDrop() {
   expect(engine.transport().playheadSample == 32, "multi drop advances to range end");
 }
 
-void testToggleTakeSelectionAccumulatesOnOneTrack() {
+void testMergeDropRendersClipboardToActiveTrack() {
+  Engine engine(48000, 48000 * 60);
+  std::vector<float> left(32, 0.0f);
+  std::vector<float> right(32, 0.0f);
+  for (int i = 0; i < 32; ++i) {
+    left[static_cast<size_t>(i)] = static_cast<float>(i);
+    right[static_cast<size_t>(i)] = static_cast<float>(i);
+  }
+  int sourceId = 0;
+  int targetSourceId = 0;
+  int takeA = 0;
+  int takeB = 0;
+  int targetTake = 0;
+  expect(engine.createSource(left, right, &sourceId).ok(), "merge drop source");
+  std::vector<float> targetLeft(24, 0.0f);
+  std::vector<float> targetRight(24, 0.0f);
+  for (int i = 0; i < 24; ++i) {
+    targetLeft[static_cast<size_t>(i)] = 100.0f + static_cast<float>(i);
+    targetRight[static_cast<size_t>(i)] = 100.0f + static_cast<float>(i);
+  }
+  expect(engine.createSource(targetLeft, targetRight, &targetSourceId).ok(), "merge drop target source");
+  expect(engine.createTake(0, 0, 4, sourceId, 0, 4, &takeA).ok(), "merge drop take a");
+  expect(engine.createTake(1, 8, 4, sourceId, 8, 4, &takeB).ok(), "merge drop take b");
+  expect(engine.createTake(3, 20, 12, targetSourceId, 4, 12, &targetTake).ok(), "merge drop target bed");
+  expect(engine.toggleTakeSelection(takeA).ok(), "merge drop select a");
+  expect(engine.toggleTakeSelection(takeB).ok(), "merge drop select b");
+  expect(engine.liftSelectedTake().ok(), "merge drop lift");
+  expect(engine.setActiveTrack(3).ok(), "merge drop active track");
+  expect(engine.seek(20).ok(), "merge drop playhead");
+  int mergedId = 0;
+  expect(engine.mergeDropClipboardAtPlayhead(&mergedId).ok(), "merge drop command");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "merge drop creates one mixed take");
+  expect(snap.takes[0].id == mergedId && snap.takes[0].track == 3, "merge drop target");
+  expect(snap.takes[0].startSample == 20 && snap.takes[0].lengthSamples == 12, "merge drop preserves clipboard span");
+  expect(engine.transport().playheadSample == 32, "merge drop advances playhead");
+  const auto rendered = engine.renderTrack(3, 20, 12);
+  expectNear(rendered.left[2], 108.0f, "merge drop overdubs first segment");
+  expectNear(rendered.left[6], 110.0f, "merge drop keeps target speed in clipboard gap");
+  expectNear(rendered.left[10], 124.0f, "merge drop overdubs second segment");
+}
+
+void testMergeDropPreservesTargetSpeedAroundPrintedSpan() {
+  Engine engine(48000, 48000 * 60);
+  const int clipSource = addSource(engine, 8, 1.0f);
+  const int targetSource = addSource(engine, 64, 100.0f);
+  int clipTake = 0;
+  int targetTake = 0;
+  expect(engine.createTake(0, 0, 8, clipSource, 0, 8, &clipTake).ok(), "merge speed clip take");
+  expect(engine.createTake(3, 20, 40, targetSource, 10, 40, &targetTake).ok(), "merge speed target take");
+  expect(engine.toggleTakeSelection(clipTake).ok(), "merge speed select clip");
+  expect(engine.liftSelectedTake().ok(), "merge speed lift");
+  expect(engine.setActiveTrack(3).ok(), "merge speed active track");
+  expect(engine.seek(30).ok(), "merge speed playhead");
+  int mergedId = 0;
+  expect(engine.mergeDropClipboardAtPlayhead(&mergedId).ok(), "merge speed command");
+
+  expectNear(engine.renderTrack(3, 28, 1).left[0], 118.0f, "merge speed left piece before printed span");
+  expectNear(engine.renderTrack(3, 34, 1).left[0], 129.0f, "merge speed printed target plus clipboard");
+  expectNear(engine.renderTrack(3, 44, 1).left[0], 134.0f, "merge speed right piece after printed span");
+}
+
+void testToggleTakeSelectionAccumulatesAcrossTracks() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 32, 0.0f);
   int takeA = 0;
@@ -433,17 +516,15 @@ void testToggleTakeSelectionAccumulatesOnOneTrack() {
   }
   expect(selectedOnTrackOne == 2, "same-track selections accumulate");
 
-  expect(engine.toggleTakeSelection(takeC).ok(), "toggle different track clears previous");
+  expect(engine.toggleTakeSelection(takeC).ok(), "toggle different track accumulates");
   ui = engine.uiSnapshot();
   int selectedTotal = 0;
-  int selectedId = 0;
   for (int i = 0; i < ui.takeCount; ++i) {
     if (ui.takes[static_cast<size_t>(i)].selected) {
       ++selectedTotal;
-      selectedId = ui.takes[static_cast<size_t>(i)].id;
     }
   }
-  expect(selectedTotal == 1 && selectedId == takeC, "different-track selection restarts selection set");
+  expect(selectedTotal == 3, "different-track selection stays cumulative");
 }
 
 void testSlideSelectionClampsAtNeighboringRegions() {
@@ -454,12 +535,35 @@ void testSlideSelectionClampsAtNeighboringRegions() {
   expect(engine.createTake(0, 0, 4, sourceId, 0, 4, &moving).ok(), "slide moving take");
   expect(engine.createTake(0, 10, 4, sourceId, 10, 4, &blocker).ok(), "slide blocker take");
   expect(engine.toggleTakeSelection(moving).ok(), "select moving take");
+  expect(engine.seek(2).ok(), "set playhead before slide");
   expect(engine.slideSelection(20).ok(), "slide clamps right");
   auto snap = engine.snapshot();
   expect(snap.takes[0].id == moving && snap.takes[0].startSample == 6, "slide stops at right blocker");
+  expect(engine.transport().playheadSample == 2, "slide does not move playhead");
   expect(engine.slideSelection(-20).ok(), "slide clamps left");
   snap = engine.snapshot();
   expect(snap.takes[0].id == moving && snap.takes[0].startSample == 0, "slide stops at tape start");
+}
+
+void testSlideGestureUndoRestoresOriginalPosition() {
+  Engine engine(48000, 48000 * 60);
+  const int sourceId = addSource(engine, 64, 0.0f);
+  int moving = 0;
+  expect(engine.createTake(0, 20, 10, sourceId, 0, 10, &moving).ok(), "slide gesture moving take");
+  expect(engine.toggleTakeSelection(moving).ok(), "select slide gesture take");
+  expect(engine.seek(5).ok(), "slide gesture playhead");
+  expect(engine.beginSlideGesture().ok(), "begin slide gesture");
+  expect(engine.slideSelection(3).ok(), "slide gesture first step");
+  expect(engine.slideSelection(4).ok(), "slide gesture second step");
+  expect(engine.slideSelection(-2).ok(), "slide gesture third step");
+  expect(engine.endSlideGesture().ok(), "end slide gesture");
+  auto snap = engine.snapshot();
+  expect(snap.takes[0].startSample == 25, "slide gesture applies all movement");
+  expect(engine.transport().playheadSample == 5, "slide gesture leaves playhead stable");
+  expect(engine.undo().ok(), "undo slide gesture");
+  snap = engine.snapshot();
+  expect(snap.takes[0].startSample == 20, "undo slide gesture restores original start");
+  expect(engine.transport().playheadSample == 5, "undo slide gesture keeps playhead stable");
 }
 
 void testJoinSourceContiguousAdjacentTakes() {
@@ -649,10 +753,14 @@ int main() {
   testLiftAndDropSelectedTake();
   testDropReplacesOverlap();
   testDropMiddleSplitsCoveredTake();
+  testAutoFadesOnEditedEdges();
   testDropUsesActiveTrack();
   testMultiSelectionLiftAndDrop();
-  testToggleTakeSelectionAccumulatesOnOneTrack();
+  testMergeDropRendersClipboardToActiveTrack();
+  testMergeDropPreservesTargetSpeedAroundPrintedSpan();
+  testToggleTakeSelectionAccumulatesAcrossTracks();
   testSlideSelectionClampsAtNeighboringRegions();
+  testSlideGestureUndoRestoresOriginalPosition();
   testJoinSourceContiguousAdjacentTakes();
   testJoinRendersNonContiguousSource();
   testUndoRedoRecordFirstTake();
@@ -663,6 +771,6 @@ int main() {
   testUndoRedoLiftDropAndJoin();
   testRedoInvalidatedByNewDelta();
   testUiSnapshotIsRenderReadyAndBounded();
-  std::cout << "31/31 C++ core smoke tests passed\n";
+  std::cout << "35/35 C++ core smoke tests passed\n";
   return 0;
 }

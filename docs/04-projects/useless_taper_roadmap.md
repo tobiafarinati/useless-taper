@@ -152,6 +152,8 @@ record/play/stop validated with microphone input in useless_taper_ui_v0.maxpat.
 - [x] Pure JS insert blank tape/splice-in silence globally across tracks.
 - [ ] Add short crossfades after split/lift/drop/join where needed.
 
+Decision: DAW-style edge resize/trim for regions is not part of the roadmap. Region length changes should come from tape-style operations: split, lift, drop, join, and destructive record.
+
 Pass condition:
 
 ```text

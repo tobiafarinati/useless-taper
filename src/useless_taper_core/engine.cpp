@@ -7,6 +7,8 @@ namespace useless_taper {
 
 namespace {
 
+constexpr int64_t kAutoFadeSamples = 64;
+
 float clampPan(float value) {
   return std::max(-1.0f, std::min(1.0f, value));
 }
@@ -18,12 +20,29 @@ std::array<float, kChannels> applyPan(float left, float right, float pan) {
   return {left * leftGain, right * rightGain};
 }
 
+int64_t autoFadeForLength(int64_t length) {
+  if (length < 16) {
+    return 0;
+  }
+  return std::max<int64_t>(1, std::min<int64_t>(kAutoFadeSamples, length / 4));
+}
+
+float fadeGainForOffset(int64_t offset, int64_t length, int64_t fadeIn, int64_t fadeOut) {
+  float gain = 1.0f;
+  if (fadeIn > 0 && offset < fadeIn) {
+    gain = std::min(gain, static_cast<float>(offset) / static_cast<float>(fadeIn));
+  }
+  const int64_t remaining = length - 1 - offset;
+  if (fadeOut > 0 && remaining < fadeOut) {
+    gain = std::min(gain, static_cast<float>(remaining) / static_cast<float>(fadeOut));
+  }
+  return std::max(0.0f, gain);
+}
+
 } // namespace
 
 Engine::Engine(int sampleRate, int64_t tapeLengthSamples)
-    : sampleRate_(sampleRate), tapeLengthSamples_(tapeLengthSamples) {
-  transport_.loopEndSample = tapeLengthSamples_;
-}
+    : sampleRate_(sampleRate), tapeLengthSamples_(tapeLengthSamples) {}
 
 Result Engine::createSource(const std::vector<float>& left, const std::vector<float>& right, int* sourceIdOut) {
   if (left.empty() || left.size() != right.size() || sourceIdOut == nullptr) {
@@ -366,6 +385,12 @@ Result Engine::stopRecord(int* takeIdOut) {
       pieceTake->pan = piece.pan;
       pieceTake->fadeIn = piece.fadeIn;
       pieceTake->fadeOut = piece.fadeOut;
+      if (pieceTake->start + pieceTake->length == recordStart) {
+        pieceTake->fadeOut = std::max(pieceTake->fadeOut, autoFadeForLength(pieceTake->length));
+      }
+      if (pieceTake->start == recordEnd) {
+        pieceTake->fadeIn = std::max(pieceTake->fadeIn, autoFadeForLength(pieceTake->length));
+      }
     }
     const int changeIndex = addCreatedTake(pieceId);
     if (changeIndex < 0) {
@@ -384,6 +409,13 @@ Result Engine::stopRecord(int* takeIdOut) {
     sourcePoolLeft_.resize(static_cast<size_t>(rec.sourceStartFrame));
     sourcePoolRight_.resize(static_cast<size_t>(rec.sourceStartFrame));
     return created;
+  }
+  if (originalChangeCount > 0) {
+    if (Take* take = findTake(*takeIdOut)) {
+      const int64_t fade = autoFadeForLength(take->length);
+      take->fadeIn = std::max(take->fadeIn, fade);
+      take->fadeOut = std::max(take->fadeOut, fade);
+    }
   }
 
   transport_.selectedTakeId = *takeIdOut;
@@ -410,7 +442,6 @@ Result Engine::setLoop(int64_t startSample, int64_t endSample, bool enabled) {
   transport_.loopStartSample = startSample;
   transport_.loopEndSample = endSample;
   transport_.loopEnabled = enabled;
-  transport_.playheadSample = wrapOrClampPlayhead(transport_.playheadSample);
   return {};
 }
 
@@ -480,23 +511,6 @@ Result Engine::toggleTakeSelection(int takeId) {
     return {ErrorCode::TakeNotFound};
   }
 
-  bool hasSameTrackSelection = false;
-  bool hasOtherTrackSelection = false;
-  for (const Take& existing : takes_) {
-    if (!existing.active || existing.tapeId != transport_.activeTapeId || !existing.selected) {
-      continue;
-    }
-    if (existing.track == take->track) {
-      hasSameTrackSelection = true;
-    } else {
-      hasOtherTrackSelection = true;
-    }
-  }
-
-  if (hasOtherTrackSelection || (!hasSameTrackSelection && transport_.activeTrack != take->track)) {
-    clearTakeSelection();
-  }
-
   take->selected = !take->selected;
   if (take->selected) {
     transport_.selectedTakeId = take->id;
@@ -506,7 +520,7 @@ Result Engine::toggleTakeSelection(int takeId) {
 
   transport_.selectedTakeId = 0;
   for (const Take& existing : takes_) {
-    if (existing.active && existing.tapeId == transport_.activeTapeId && existing.selected && existing.track == take->track) {
+    if (existing.active && existing.tapeId == transport_.activeTapeId && existing.selected) {
       transport_.selectedTakeId = existing.id;
     }
   }
@@ -545,6 +559,7 @@ Result Engine::splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, 
 
   const int leftId = take->id;
   const int rightId = nextTakeId_++;
+  const int64_t originalFadeOut = take->fadeOut;
   UndoDelta delta;
   delta.beforeTransport = transport_;
   delta.beforeClipboard = clipboard_;
@@ -554,6 +569,7 @@ Result Engine::splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, 
 
   take->length = leftLength;
   take->sourceLength = leftSourceLength;
+  take->fadeOut = std::max(take->fadeOut, autoFadeForLength(take->length));
   take->selected = false;
 
   Take& right = takes_[slot];
@@ -563,6 +579,8 @@ Result Engine::splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, 
   right.length = rightLength;
   right.sourceStart = take->sourceStart + leftSourceLength;
   right.sourceLength = rightSourceLength;
+  right.fadeIn = autoFadeForLength(right.length);
+  right.fadeOut = originalFadeOut;
   right.selected = true;
 
   *leftTakeIdOut = leftId;
@@ -609,13 +627,9 @@ Result Engine::liftSelectedTake() {
     return a->id < b->id;
   });
 
-  const int track = selected[0]->track;
   const int64_t baseStart = selected[0]->start;
   int64_t end = selected[0]->start + selected[0]->length;
   for (const Take* take : selected) {
-    if (take->track != track) {
-      return {ErrorCode::InvalidArgument};
-    }
     end = std::max(end, take->start + take->length);
   }
 
@@ -628,7 +642,7 @@ Result Engine::liftSelectedTake() {
   delta.takeChangeCount = static_cast<int>(selected.size());
 
   clipboard_.valid = true;
-  clipboard_.track = track;
+  clipboard_.track = selected[0]->track;
   clipboard_.length = end - baseStart;
   clipboard_.entryCount = static_cast<int>(selected.size());
   for (size_t i = 0; i < selected.size(); ++i) {
@@ -768,6 +782,7 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
         take.length = rightLength;
         take.sourceStart += sourceOffset;
         take.sourceLength -= sourceOffset;
+        take.fadeIn = std::max(take.fadeIn, autoFadeForLength(take.length));
         take.selected = false;
         delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
         continue;
@@ -776,6 +791,7 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
       if (rightLength <= 0) {
         take.length = leftLength;
         take.sourceLength = sourceOffsetFor(take, leftLength);
+        take.fadeOut = std::max(take.fadeOut, autoFadeForLength(take.length));
         take.selected = false;
         delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
         continue;
@@ -796,10 +812,12 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
       right.length = rightLength;
       right.sourceStart = take.sourceStart + rightSourceOffset;
       right.sourceLength = rightSourceLength;
+      right.fadeIn = std::max(right.fadeIn, autoFadeForLength(right.length));
       right.selected = false;
 
       take.length = leftLength;
       take.sourceLength = leftSourceLength;
+      take.fadeOut = std::max(take.fadeOut, autoFadeForLength(take.length));
       take.selected = false;
       delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
       delta.takeChanges[static_cast<size_t>(changeIndex)] = {rightId, {}, captureTakeState(rightId)};
@@ -830,6 +848,9 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
     take.pan = clipboard_.entryCount > 0 ? entry.pan : clipboard_.pan;
     take.fadeIn = clipboard_.entryCount > 0 ? entry.fadeIn : clipboard_.fadeIn;
     take.fadeOut = clipboard_.entryCount > 0 ? entry.fadeOut : clipboard_.fadeOut;
+    const int64_t fade = autoFadeForLength(take.length);
+    take.fadeIn = std::max(take.fadeIn, fade);
+    take.fadeOut = std::max(take.fadeOut, fade);
     take.selected = true;
 
     if (firstTakeId == 0) {
@@ -844,6 +865,228 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
   transport_.selectedTakeId = firstTakeId;
   transport_.activeTrack = targetTrack;
   transport_.playheadSample += clipboard_.length;
+  delta.afterTransport = transport_;
+  pushUndo(delta);
+  return {};
+}
+
+Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
+  if (takeIdOut == nullptr) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (!clipboard_.valid || clipboard_.length <= 0) {
+    return {ErrorCode::ClipboardEmpty};
+  }
+
+  const int entryCount = clipboard_.entryCount > 0 ? clipboard_.entryCount : 1;
+  if (entryCount > 8) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  const int targetTrack = transport_.activeTrack;
+  const int64_t replaceStart = transport_.playheadSample;
+  const int64_t replaceLength = clipboard_.length;
+  const int64_t replaceEnd = replaceStart + replaceLength;
+  if (replaceEnd > tapeLengthSamples_) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  int affectedCount = 0;
+  int splitCount = 0;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != targetTrack) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start >= replaceEnd || takeEnd <= replaceStart) {
+      continue;
+    }
+    ++affectedCount;
+    if (replaceStart > take.start && replaceEnd < takeEnd) {
+      ++splitCount;
+    }
+  }
+  if (affectedCount + splitCount + 1 > 8) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  const int sourceSlot = freeSourceSlot();
+  if (sourceSlot < 0) {
+    return {ErrorCode::NoFreeSourceSlot};
+  }
+  int freeSlots = 0;
+  for (const Take& take : takes_) {
+    if (!take.active) {
+      ++freeSlots;
+    }
+  }
+  if (freeSlots < splitCount + 1) {
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+
+  StereoBuffer existingAudio = renderTrack(targetTrack, replaceStart, replaceLength);
+  std::vector<float> renderedLeft = existingAudio.left;
+  std::vector<float> renderedRight = existingAudio.right;
+  for (int i = 0; i < entryCount; ++i) {
+    const auto& entry = clipboard_.entryCount > 0 ? clipboard_.entries[static_cast<size_t>(i)] : clipboard_.entries[0];
+    const int64_t entryOffset = clipboard_.entryCount > 0 ? entry.offset : 0;
+    const int64_t entryLength = clipboard_.entryCount > 0 ? entry.length : clipboard_.length;
+    const Source* source = findSource(clipboard_.entryCount > 0 ? entry.sourceId : clipboard_.sourceId);
+    if (source == nullptr || entryLength <= 0) {
+      return {ErrorCode::SourceNotFound};
+    }
+    for (int64_t frame = 0; frame < entryLength; ++frame) {
+      const int64_t outFrame = entryOffset + frame;
+      if (outFrame < 0 || outFrame >= replaceLength) {
+        continue;
+      }
+      const double sourceRatio = static_cast<double>(entry.sourceLength) / static_cast<double>(entryLength);
+      const double sourcePosition = static_cast<double>(entry.sourceStart) + static_cast<double>(frame) * sourceRatio;
+      const int64_t sourceFrame0 = source->startFrame + static_cast<int64_t>(std::floor(sourcePosition));
+      const int64_t sourceFrame1 = sourceFrame0 + 1;
+      if (sourceFrame0 < source->startFrame || sourceFrame0 >= source->startFrame + source->lengthFrames) {
+        continue;
+      }
+      const double frac = sourcePosition - std::floor(sourcePosition);
+      const bool canInterpolate = sourceFrame1 < source->startFrame + source->lengthFrames;
+      const float left0 = sourcePoolLeft_[sourceFrame0];
+      const float right0 = sourcePoolRight_[sourceFrame0];
+      const float left1 = canInterpolate ? sourcePoolLeft_[sourceFrame1] : left0;
+      const float right1 = canInterpolate ? sourcePoolRight_[sourceFrame1] : right0;
+      const float fadeGain = fadeGainForOffset(frame, entryLength, entry.fadeIn, entry.fadeOut);
+      const float left = (left0 + static_cast<float>((left1 - left0) * frac)) * fadeGain * entry.gain;
+      const float right = (right0 + static_cast<float>((right1 - right0) * frac)) * fadeGain * entry.gain;
+      const auto panned = applyPan(left, right, entry.pan);
+      renderedLeft[static_cast<size_t>(outFrame)] += panned[0];
+      renderedRight[static_cast<size_t>(outFrame)] += panned[1];
+    }
+  }
+
+  UndoDelta delta;
+  delta.beforeTransport = transport_;
+  delta.beforeClipboard = clipboard_;
+  delta.afterClipboard = clipboard_;
+  clearTakeSelection();
+  int changeIndex = 0;
+  const auto sourceOffsetFor = [](const Take& t, int64_t tapeOffset) {
+    if (t.length <= 0 || tapeOffset <= 0) {
+      return int64_t{0};
+    }
+    return std::max<int64_t>(0,
+                             std::min<int64_t>(t.sourceLength,
+                                               static_cast<int64_t>(std::llround(static_cast<double>(t.sourceLength) *
+                                                                                 static_cast<double>(tapeOffset) /
+                                                                                 static_cast<double>(t.length)))));
+  };
+
+  for (Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != targetTrack) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start >= replaceEnd || takeEnd <= replaceStart) {
+      continue;
+    }
+    const int originalId = take.id;
+    delta.takeChanges[static_cast<size_t>(changeIndex)] = {originalId, captureTakeState(originalId), {}};
+    ++changeIndex;
+
+    const int64_t cutStart = std::max(take.start, replaceStart);
+    const int64_t cutEnd = std::min(takeEnd, replaceEnd);
+    const int64_t leftLength = cutStart - take.start;
+    const int64_t rightLength = takeEnd - cutEnd;
+
+    if (leftLength <= 0 && rightLength <= 0) {
+      take.active = false;
+      take.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
+      continue;
+    }
+    if (leftLength <= 0) {
+      const int64_t sourceOffset = sourceOffsetFor(take, cutEnd - take.start);
+      take.start = cutEnd;
+      take.length = rightLength;
+      take.sourceStart += sourceOffset;
+      take.sourceLength -= sourceOffset;
+      take.fadeIn = std::max(take.fadeIn, autoFadeForLength(take.length));
+      take.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
+      continue;
+    }
+    if (rightLength <= 0) {
+      take.length = leftLength;
+      take.sourceLength = sourceOffsetFor(take, leftLength);
+      take.fadeOut = std::max(take.fadeOut, autoFadeForLength(take.length));
+      take.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
+      continue;
+    }
+
+    const int64_t rightSourceOffset = sourceOffsetFor(take, cutEnd - take.start);
+    const int64_t rightSourceLength = take.sourceLength - rightSourceOffset;
+    const int64_t leftSourceLength = sourceOffsetFor(take, leftLength);
+    const int rightSlot = freeTakeSlot();
+    if (rightSlot < 0) {
+      return {ErrorCode::NoFreeTakeSlot};
+    }
+    const int rightId = nextTakeId_++;
+    Take& right = takes_[static_cast<size_t>(rightSlot)];
+    right = take;
+    right.id = rightId;
+    right.start = cutEnd;
+    right.length = rightLength;
+    right.sourceStart = take.sourceStart + rightSourceOffset;
+    right.sourceLength = rightSourceLength;
+    right.fadeIn = std::max(right.fadeIn, autoFadeForLength(right.length));
+    right.selected = false;
+
+    take.length = leftLength;
+    take.sourceLength = leftSourceLength;
+    take.fadeOut = std::max(take.fadeOut, autoFadeForLength(take.length));
+    take.selected = false;
+    delta.takeChanges[static_cast<size_t>(changeIndex - 1)].after = captureTakeState(originalId);
+    delta.takeChanges[static_cast<size_t>(changeIndex)] = {rightId, {}, captureTakeState(rightId)};
+    ++changeIndex;
+  }
+
+  const int64_t sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());
+  sourcePoolLeft_.insert(sourcePoolLeft_.end(), renderedLeft.begin(), renderedLeft.end());
+  sourcePoolRight_.insert(sourcePoolRight_.end(), renderedRight.begin(), renderedRight.end());
+  Source& source = sources_[sourceSlot];
+  source.active = true;
+  source.id = nextSourceId_++;
+  source.startFrame = sourceStartFrame;
+  source.lengthFrames = replaceLength;
+  delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
+  delta.sourceChangeCount = 1;
+
+  const int takeSlot = freeTakeSlot();
+  if (takeSlot < 0) {
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+  const int mergedTakeId = nextTakeId_++;
+  Take& merged = takes_[static_cast<size_t>(takeSlot)];
+  merged.active = true;
+  merged.id = mergedTakeId;
+  merged.tapeId = transport_.activeTapeId;
+  merged.track = targetTrack;
+  merged.start = replaceStart;
+  merged.length = replaceLength;
+  merged.sourceId = source.id;
+  merged.sourceStart = 0;
+  merged.sourceLength = replaceLength;
+  merged.fadeIn = autoFadeForLength(replaceLength);
+  merged.fadeOut = autoFadeForLength(replaceLength);
+  merged.selected = true;
+
+  delta.takeChanges[static_cast<size_t>(changeIndex)] = {mergedTakeId, {}, captureTakeState(mergedTakeId)};
+  ++changeIndex;
+  delta.takeChangeCount = changeIndex;
+
+  *takeIdOut = mergedTakeId;
+  transport_.selectedTakeId = mergedTakeId;
+  transport_.activeTrack = targetTrack;
+  transport_.playheadSample += replaceLength;
   delta.afterTransport = transport_;
   pushUndo(delta);
   return {};
@@ -909,6 +1152,7 @@ Result Engine::joinSelectedTake(int* takeIdOut) {
       selected[i]->active = false;
       selected[i]->selected = false;
     }
+    left->fadeOut = selected.back()->fadeOut;
     clearTakeSelection();
     left->selected = true;
     *takeIdOut = left->id;
@@ -961,6 +1205,8 @@ Result Engine::joinSelectedTake(int* takeIdOut) {
   renderedTake.sourceId = source.id;
   renderedTake.sourceStart = 0;
   renderedTake.sourceLength = length;
+  renderedTake.fadeIn = left->fadeIn;
+  renderedTake.fadeOut = selected.back()->fadeOut;
   renderedTake.selected = true;
 
   *takeIdOut = renderedTakeId;
@@ -973,6 +1219,12 @@ Result Engine::joinSelectedTake(int* takeIdOut) {
   delta.takeChangeCount = static_cast<int>(selected.size() + 1);
   delta.afterTransport = transport_;
   pushUndo(delta);
+  return {};
+}
+
+Result Engine::beginSlideGesture() {
+  slideGestureActive_ = true;
+  slideGestureUndoIndex_ = -1;
   return {};
 }
 
@@ -1032,12 +1284,33 @@ Result Engine::slideSelection(int64_t deltaSamples) {
   for (Take* take : selected) {
     take->start += clampedDelta;
   }
-  transport_.playheadSample = wrapOrClampPlayhead(transport_.playheadSample + clampedDelta);
   for (size_t i = 0; i < selected.size(); ++i) {
     delta.takeChanges[i].after = captureTakeState(delta.takeChanges[i].id);
   }
   delta.afterTransport = transport_;
+
+  if (slideGestureActive_ && slideGestureUndoIndex_ >= 0 && slideGestureUndoIndex_ < undoDepth_ &&
+      canMergeSlideDelta(undoStack_[static_cast<size_t>(slideGestureUndoIndex_)], delta)) {
+    UndoDelta& previous = undoStack_[static_cast<size_t>(slideGestureUndoIndex_)];
+    for (int i = 0; i < delta.takeChangeCount; ++i) {
+      previous.takeChanges[static_cast<size_t>(i)].after = delta.takeChanges[static_cast<size_t>(i)].after;
+    }
+    previous.afterTransport = delta.afterTransport;
+    previous.afterClipboard = delta.afterClipboard;
+    clearRedo();
+    return {};
+  }
+
   pushUndo(delta);
+  if (slideGestureActive_) {
+    slideGestureUndoIndex_ = undoDepth_ - 1;
+  }
+  return {};
+}
+
+Result Engine::endSlideGesture() {
+  slideGestureActive_ = false;
+  slideGestureUndoIndex_ = -1;
   return {};
 }
 
@@ -1093,8 +1366,9 @@ std::array<float, kChannels> Engine::readAt(int track, int64_t timelineSample) c
   const float right0 = sourcePoolRight_[sourceFrame0];
   const float left1 = canInterpolate ? sourcePoolLeft_[sourceFrame1] : left0;
   const float right1 = canInterpolate ? sourcePoolRight_[sourceFrame1] : right0;
-  const float left = left0 + static_cast<float>((left1 - left0) * frac);
-  const float right = right0 + static_cast<float>((right1 - right0) * frac);
+  const float fadeGain = fadeGainForOffset(offsetOnTape, take->length, take->fadeIn, take->fadeOut);
+  const float left = (left0 + static_cast<float>((left1 - left0) * frac)) * fadeGain;
+  const float right = (right0 + static_cast<float>((right1 - right0) * frac)) * fadeGain;
   return applyPan(left * take->gain, right * take->gain, take->pan);
 }
 
@@ -1463,6 +1737,28 @@ void Engine::applyDeltaAfter(const UndoDelta& delta) {
 
 void Engine::clearRedo() {
   redoDepth_ = 0;
+}
+
+bool Engine::canMergeSlideDelta(const UndoDelta& previous, const UndoDelta& next) const {
+  if (previous.takeChangeCount != next.takeChangeCount || previous.sourceChangeCount != 0 || next.sourceChangeCount != 0) {
+    return false;
+  }
+  for (int i = 0; i < next.takeChangeCount; ++i) {
+    const TakeChange& a = previous.takeChanges[static_cast<size_t>(i)];
+    const TakeChange& b = next.takeChanges[static_cast<size_t>(i)];
+    if (a.id != b.id || !a.after.present || !b.before.present) {
+      return false;
+    }
+    const Take& after = a.after.take;
+    const Take& before = b.before.take;
+    if (after.id != before.id || after.tapeId != before.tapeId || after.track != before.track ||
+        after.start != before.start || after.length != before.length || after.sourceId != before.sourceId ||
+        after.sourceStart != before.sourceStart || after.sourceLength != before.sourceLength ||
+        after.selected != before.selected) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void Engine::clearTakeSelection() {

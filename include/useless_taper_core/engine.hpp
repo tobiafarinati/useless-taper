@@ -150,8 +150,11 @@ public:
   Result splitSelectedAtPlayhead(int* leftTakeIdOut, int* rightTakeIdOut);
   Result liftSelectedTake();
   Result dropClipboardAtPlayhead(int* takeIdOut);
+  Result mergeDropClipboardAtPlayhead(int* takeIdOut);
   Result joinSelectedTake(int* takeIdOut);
+  Result beginSlideGesture();
   Result slideSelection(int64_t deltaSamples);
+  Result endSlideGesture();
   Result undo();
   Result redo();
 
@@ -277,6 +280,7 @@ private:
   void applyDeltaAfter(const UndoDelta& delta);
   void clearRedo();
   void clearTakeSelection();
+  [[nodiscard]] bool canMergeSlideDelta(const UndoDelta& previous, const UndoDelta& next) const;
 
   int sampleRate_ = 48000;
   int64_t tapeLengthSamples_ = 0;
@@ -292,6 +296,8 @@ private:
   int undoDepth_ = 0;
   std::array<UndoDelta, kUndoLevels> redoStack_;
   int redoDepth_ = 0;
+  bool slideGestureActive_ = false;
+  int slideGestureUndoIndex_ = -1;
   int nextSourceId_ = 1;
   int nextTakeId_ = 1;
 };
