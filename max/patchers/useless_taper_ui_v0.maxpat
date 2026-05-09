@@ -207,6 +207,101 @@
       },
       {
         "box": {
+          "id": "reverse-toggle",
+          "maxclass": "toggle",
+          "patching_rect": [590.0, 40.0, 24.0, 24.0],
+          "presentation": 1,
+          "presentation_rect": [304.0, 70.0, 24.0, 24.0]
+        }
+      },
+      {
+        "box": {
+          "id": "reverse-msg",
+          "maxclass": "newobj",
+          "text": "prepend reverse",
+          "patching_rect": [620.0, 40.0, 100.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "reverse-label",
+          "maxclass": "comment",
+          "text": "rev",
+          "patching_rect": [590.0, 15.0, 40.0, 20.0],
+          "presentation": 1,
+          "presentation_rect": [304.0, 48.0, 34.0, 20.0]
+        }
+      },
+      {
+        "box": {
+          "id": "speed-dial",
+          "maxclass": "live.dial",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": ["", "float"],
+          "patching_rect": [735.0, 35.0, 44.0, 44.0],
+          "presentation": 1,
+          "presentation_rect": [350.0, 54.0, 44.0, 44.0],
+          "parameter_enable": 1,
+          "triangle": 1,
+          "varname": "speed_offset",
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_exponent": 1.0,
+              "parameter_initial": [0.0],
+              "parameter_initial_enable": 1,
+              "parameter_longname": "speed offset",
+              "parameter_mmax": 100.0,
+              "parameter_mmin": -100.0,
+              "parameter_shortname": "speed",
+              "parameter_speedlim": 0.0,
+              "parameter_steps": 0,
+              "parameter_type": 0,
+              "parameter_unitstyle": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "speed-scale",
+          "maxclass": "newobj",
+          "text": "expr (($f1 < 0.) * (1. + ($f1 / 100.) * 0.75)) + (($f1 >= 0.) * (1. + ($f1 / 100.) * 3.))",
+          "patching_rect": [790.0, 40.0, 330.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "speed-msg",
+          "maxclass": "newobj",
+          "text": "prepend speed",
+          "patching_rect": [925.0, 70.0, 95.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "speed-default",
+          "maxclass": "newobj",
+          "text": "loadmess 0.",
+          "patching_rect": [735.0, 90.0, 90.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "speed-label",
+          "maxclass": "comment",
+          "text": "speed",
+          "patching_rect": [735.0, 15.0, 50.0, 20.0],
+          "presentation": 1,
+          "presentation_rect": [350.0, 34.0, 50.0, 20.0]
+        }
+      },
+      {
+        "box": {
           "id": "split",
           "maxclass": "message",
           "text": "split",
@@ -357,6 +452,12 @@
       { "patchline": { "source": ["play", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["stop", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["rec-start", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["reverse-toggle", 0], "destination": ["reverse-msg", 0] } },
+      { "patchline": { "source": ["reverse-msg", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["speed-dial", 0], "destination": ["speed-scale", 0] } },
+      { "patchline": { "source": ["speed-scale", 0], "destination": ["speed-msg", 0] } },
+      { "patchline": { "source": ["speed-msg", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["speed-default", 0], "destination": ["speed-dial", 0] } },
       { "patchline": { "source": ["split", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["lift", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["drop", 0], "destination": ["engine", 0] } },

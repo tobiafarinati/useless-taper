@@ -186,6 +186,11 @@ The C++ core scaffold currently proves:
 - C++/Max edited edges use short automatic fades on split/lift/drop/join/record/merge boundaries to reduce clicks.
 - C++/Max exposes `slide <deltaSamples>` for selected regions. Sliding keeps selected regions on their track and clamps against tape start/end and neighboring unselected regions, matching OP-1-style slide interference limits.
 - C++/Max slide gestures use `slide_begin`/`slide_end`, so one drag becomes one undo step and does not move the playhead.
+- C++/Max exposes reverse transport direction through `reverse <0|1>` and `direction <-1|1>`.
+- C++/Max exposes continuous transport speed through `speed <value>`.
+- C++ realtime playback uses a fractional internal playhead and interpolated mix reads for continuous varispeed.
+- Max UI v0 has reverse toggle and an official `live.dial` speed encoder. The dial uses a wide continuous float range from `-100` to `100`, centers at `0`, maps left to slower playback and right to faster playback, then sends `speed <float>` to the C++ external.
+- Max UI v0 reverse playback and continuous varispeed playback have been manually validated in Max.
 - DAW-style edge resize/trim for regions is intentionally out of scope. Region length changes should use tape-style split, lift, drop, join, and destructive record.
 - Max timeline viewport no longer auto-zooms to content. It uses a stable sample viewport; vertical wheel/trackpad scroll zooms around the pointer and horizontal scroll pans left/right.
 - Max timeline uses the OP-1-inspired dark palette: black background, muted tape lanes, cream labels/playhead, blue normal regions, red/orange selected regions, and copper loop markers.
@@ -314,13 +319,23 @@ Current result:
 ```text
 113/113 tests passed
 10/10 JS fuzz sequences passed
-35/35 C++ core smoke tests passed
+38/38 C++ core smoke tests passed
 6 golden fixture cases exported
 6/6 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
-Next implementation layer: validate the corrected Max `merge_drop` manually, then continue with the next C++/Max roadmap item: bounce/resample or waveform/visual feedback.
+Next implementation layer: implement C++/Max recording behavior under reverse/varispeed before bounce/resample.
+
+Immediate priority:
+
+```text
+1. C++ reverse recording behavior.
+2. C++ varispeed recording source/tape-time mapping, using source metadata instead of destructive stretching.
+3. Manual Max validation of recording while reverse and speed are active.
+4. Optional fixed-step/modifier behavior for speed.
+5. Bounce/resample after reverse + varispeed recording are usable from Max.
+```
 
 C++/Max execution plan:
 

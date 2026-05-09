@@ -536,8 +536,11 @@ Max can instantiate the C++ core and receive a valid snapshot.
 - implement audio callback playback;
 - add per-track playback cursors;
 - add loop wrap;
-- add reverse playback;
-- add varispeed playback interpolation;
+- expose transport direction to Max and add reverse playback;
+- expose a continuous transport speed value to Max;
+- add varispeed playback interpolation for realtime output;
+- add Max official `live.dial` encoder-style control for continuous speed;
+- keep fixed speed steps/modifier behavior as a later UI convenience;
 - add mixer controls;
 - test CPU and glitch behavior.
 
@@ -553,7 +556,8 @@ Seeded takes play correctly in Max in realtime.
 - commit source metadata at stop;
 - create take at correct timeline range;
 - support record level/pan;
-- support reverse and varispeed recording metadata;
+- support reverse recording;
+- support varispeed recording metadata/source-tape mapping;
 - add undo.
 
 Pass condition:
@@ -601,7 +605,7 @@ Recording over existing material creates a new committed region and keeps bounda
 - insert blank;
 - reverse print;
 - merge drop;
-- bounce/resample;
+- bounce/resample after realtime reverse + continuous varispeed;
 - speed automation print;
 - optional normalize as hidden/dev utility.
 

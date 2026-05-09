@@ -224,8 +224,15 @@ Recording over a take sounds like overdub and leaves editable take boundaries.
 - [x] Pure JS reverse selected take/range with undo.
 - [x] Pure JS normalize selected take/range with undo.
 - [x] Pure JS varispeed recording maps source time to tape time without destructively stretching source audio.
+- [x] C++/Max reverse transport toggle.
+- [x] C++/Max realtime reverse playback.
+- [x] C++/Max continuous varispeed transport value.
+- [x] Max UI official `live.dial` encoder-style varispeed control.
+- [x] C++/Max realtime varispeed playback interpolation.
+- [x] Manual Max validation of reverse playback and continuous varispeed playback.
+- [ ] C++/Max reverse recording behavior.
+- [ ] C++/Max varispeed recording source/tape-time mapping.
 - [ ] Tape-style quality/color changes with speed.
-- [ ] Full realtime varispeed recording behavior in C++.
 - [ ] Fixed speed steps with modifier.
 - [x] Pure JS reverse is transport direction, not an effect.
 - [ ] Rec-arm mode: record armed while tape moves manually by scrub/crank-like control.
@@ -237,7 +244,7 @@ Recording over a take sounds like overdub and leaves editable take boundaries.
 Pass condition:
 
 ```text
-Tape speed and direction behave like physical tape.
+Tape speed and direction behave like physical tape in the C++/Max instrument, with continuous encoder control and reverse as transport behavior.
 ```
 
 ## Phase 8: Multitrack Workflow
@@ -255,7 +262,7 @@ Tape speed and direction behave like physical tape.
 - [x] C++/Max merge drop prints clipboard audio additively onto the active target track.
 - [x] C++/Max merge drop preserves target material outside the printed span without duplicated/compressed audio.
 - [x] C++/Max drop can move lifted audio across tracks by selecting a target track before Drop.
-- [ ] C++/Max bounce/resample implementation.
+- [ ] C++/Max bounce/resample implementation after reverse + continuous varispeed are usable.
 
 Pass condition:
 

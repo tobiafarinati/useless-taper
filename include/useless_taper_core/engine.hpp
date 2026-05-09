@@ -136,6 +136,8 @@ public:
   Result seek(int64_t sample);
   Result play();
   Result stop();
+  Result setTransportDirection(int direction);
+  Result setTransportSpeed(double speed);
   Result setActiveTrack(int track);
   Result startRecord(int track, int64_t startSample);
   Result recordInputBlock(const ConstAudioBlock& input);
@@ -267,9 +269,13 @@ private:
   [[nodiscard]] Take* findRightAdjacent(const Take& take);
   [[nodiscard]] bool overlapsExistingTake(int track, int64_t startSample, int64_t endSample) const;
   [[nodiscard]] bool overlapsExistingTakeExcept(int excludedTakeId, int track, int64_t startSample, int64_t endSample) const;
+  [[nodiscard]] std::array<float, kChannels> readMixAt(double timelineSample) const;
+  [[nodiscard]] int64_t activeTapeContentEnd() const;
   [[nodiscard]] int freeSourceSlot() const;
   [[nodiscard]] int freeTakeSlot() const;
   [[nodiscard]] int64_t wrapOrClampPlayhead(int64_t sample) const;
+  [[nodiscard]] double wrapOrClampPlayhead(double sample) const;
+  void syncPlaybackPositionToTransport();
   [[nodiscard]] TakeState captureTakeState(int takeId) const;
   [[nodiscard]] SourceState captureSourceState(int sourceId) const;
   void applyTakeState(const TakeState& state, int takeId);
@@ -285,6 +291,7 @@ private:
   int sampleRate_ = 48000;
   int64_t tapeLengthSamples_ = 0;
   Transport transport_;
+  double playbackPosition_ = 0.0;
   Recording recording_;
   ClipboardTake clipboard_;
   std::array<TrackMixer, kTracks> mixer_;

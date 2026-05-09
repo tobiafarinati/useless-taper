@@ -151,6 +151,67 @@ void testPlaybackBlockLoops() {
   expect(engine.transport().isPlaying, "loop keeps playing");
 }
 
+void testPlaybackBlockSupportsContinuousVarispeed() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 10);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 10, sourceId, 0, 10, &takeId).ok(), "varispeed take");
+  expect(engine.seek(0).ok(), "varispeed seek");
+  expect(engine.setTransportSpeed(0.5).ok(), "set half speed");
+  expect(engine.play().ok(), "play half speed");
+
+  std::vector<float> left(4, -1.0f);
+  std::vector<float> right(4, -1.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 4}).ok(), "process half speed");
+
+  expectNear(left[0], 0.0f, "half speed sample 0");
+  expectNear(left[1], 0.5f, "half speed interpolated sample 1");
+  expectNear(left[2], 1.0f, "half speed sample 2");
+  expectNear(left[3], 1.5f, "half speed interpolated sample 3");
+  expect(engine.transport().playheadSample == 2, "half speed advances fractional position");
+}
+
+void testPlaybackBlockSupportsReverseTransport() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 10);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 10, sourceId, 0, 10, &takeId).ok(), "reverse take");
+  expect(engine.seek(3).ok(), "reverse seek");
+  expect(engine.setTransportDirection(-1).ok(), "set reverse");
+  expect(engine.play().ok(), "play reverse");
+
+  std::vector<float> left(4, -1.0f);
+  std::vector<float> right(4, -1.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 4}).ok(), "process reverse");
+
+  expectNear(left[0], 3.0f, "reverse sample 0");
+  expectNear(left[1], 2.0f, "reverse sample 1");
+  expectNear(left[2], 1.0f, "reverse sample 2");
+  expectNear(left[3], 0.0f, "reverse sample 3");
+  expect(engine.transport().playheadSample == 0, "reverse clamps at start");
+  expect(!engine.transport().isPlaying, "reverse stops at tape start");
+}
+
+void testReversePlayFromTapeStartUsesContentEnd() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 10);
+  int takeId = 0;
+  expect(engine.createTake(0, 10, 4, sourceId, 0, 4, &takeId).ok(), "reverse content take");
+  expect(engine.seek(0).ok(), "reverse content seek start");
+  expect(engine.setTransportDirection(-1).ok(), "reverse content direction");
+  expect(engine.play().ok(), "reverse content play");
+
+  std::vector<float> left(4, -1.0f);
+  std::vector<float> right(4, -1.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 4}).ok(), "process reverse from content end");
+
+  expectNear(left[0], 3.0f, "reverse from content end sample 0");
+  expectNear(left[1], 2.0f, "reverse from content end sample 1");
+  expectNear(left[2], 1.0f, "reverse from content end sample 2");
+  expectNear(left[3], 0.0f, "reverse from content end sample 3");
+  expect(engine.transport().playheadSample == 9, "reverse from content end playhead");
+}
+
 void testRecordFirstTake() {
   Engine engine(48000, 48000 * 60);
   const float left[] = {0.1f, 0.2f, 0.3f};
@@ -744,6 +805,9 @@ int main() {
   testPlaybackBlockMatchesRenderAndAdvances();
   testPlaybackBlockStopsAtTapeEnd();
   testPlaybackBlockLoops();
+  testPlaybackBlockSupportsContinuousVarispeed();
+  testPlaybackBlockSupportsReverseTransport();
+  testReversePlayFromTapeStartUsesContentEnd();
   testRecordFirstTake();
   testSetActiveTrack();
   testRecordMultipleBlocksAndMonoInput();
@@ -771,6 +835,6 @@ int main() {
   testUndoRedoLiftDropAndJoin();
   testRedoInvalidatedByNewDelta();
   testUiSnapshotIsRenderReadyAndBounded();
-  std::cout << "35/35 C++ core smoke tests passed\n";
+  std::cout << "38/38 C++ core smoke tests passed\n";
   return 0;
 }

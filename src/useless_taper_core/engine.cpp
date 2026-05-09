@@ -114,16 +114,43 @@ Result Engine::seek(int64_t sample) {
     return {ErrorCode::InvalidArgument};
   }
   transport_.playheadSample = std::min(sample, tapeLengthSamples_);
+  syncPlaybackPositionToTransport();
   return {};
 }
 
 Result Engine::play() {
+  if (transport_.direction < 0 && transport_.playheadSample <= 0) {
+    const int64_t contentEnd = activeTapeContentEnd();
+    if (contentEnd > 0) {
+      transport_.playheadSample = std::min(contentEnd - 1, tapeLengthSamples_);
+    }
+  }
   transport_.isPlaying = true;
+  syncPlaybackPositionToTransport();
   return {};
 }
 
 Result Engine::stop() {
   transport_.isPlaying = false;
+  syncPlaybackPositionToTransport();
+  return {};
+}
+
+Result Engine::setTransportDirection(int direction) {
+  if (direction != -1 && direction != 1) {
+    return {ErrorCode::InvalidArgument};
+  }
+  transport_.direction = direction;
+  return {};
+}
+
+Result Engine::setTransportSpeed(double speed) {
+  if (!std::isfinite(speed) || speed <= 0.0 || speed > 8.0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  transport_.desiredSpeed = speed;
+  transport_.targetSpeed = speed;
+  transport_.actualSpeed = speed;
   return {};
 }
 
@@ -153,6 +180,7 @@ Result Engine::startRecord(int track, int64_t startSample) {
   recording_.frames = 0;
   transport_.isRecording = true;
   transport_.playheadSample = startSample;
+  syncPlaybackPositionToTransport();
   return {};
 }
 
@@ -172,6 +200,7 @@ Result Engine::recordInputBlock(const ConstAudioBlock& input) {
   }
   recording_.frames += input.frames;
   transport_.playheadSample = wrapOrClampPlayhead(recording_.startSample + recording_.frames);
+  syncPlaybackPositionToTransport();
   return {};
 }
 
@@ -459,7 +488,8 @@ Result Engine::advanceTransport(int64_t frames) {
     return {ErrorCode::InvalidArgument};
   }
   const double delta = static_cast<double>(frames) * transport_.actualSpeed * static_cast<double>(transport_.direction);
-  transport_.playheadSample = wrapOrClampPlayhead(transport_.playheadSample + static_cast<int64_t>(std::llround(delta)));
+  playbackPosition_ = wrapOrClampPlayhead(playbackPosition_ + delta);
+  transport_.playheadSample = static_cast<int64_t>(std::llround(playbackPosition_));
   return {};
 }
 
@@ -475,15 +505,17 @@ Result Engine::processPlaybackBlock(const AudioBlock& output) {
       continue;
     }
 
-    const auto sample = readMixAt(transport_.playheadSample);
+    const auto sample = readMixAt(playbackPosition_);
     output.left[i] = sample[0];
     output.right[i] = sample[1];
 
     const double delta = transport_.actualSpeed * static_cast<double>(transport_.direction);
-    const int64_t next = transport_.playheadSample + static_cast<int64_t>(std::llround(delta));
-    transport_.playheadSample = wrapOrClampPlayhead(next);
-    if (!transport_.loopEnabled && (next <= 0 || next >= tapeLengthSamples_)) {
+    const double next = playbackPosition_ + delta;
+    playbackPosition_ = wrapOrClampPlayhead(next);
+    transport_.playheadSample = static_cast<int64_t>(std::llround(playbackPosition_));
+    if (!transport_.loopEnabled && (next <= 0.0 || next >= static_cast<double>(tapeLengthSamples_))) {
       transport_.isPlaying = false;
+      syncPlaybackPositionToTransport();
     }
   }
 
@@ -1393,6 +1425,20 @@ std::array<float, kChannels> Engine::readMixAt(int64_t timelineSample) const {
   return output;
 }
 
+std::array<float, kChannels> Engine::readMixAt(double timelineSample) const {
+  if (!std::isfinite(timelineSample) || timelineSample < 0.0) {
+    return {0.0f, 0.0f};
+  }
+
+  const double base = std::floor(timelineSample);
+  const int64_t sample0 = static_cast<int64_t>(base);
+  const int64_t sample1 = sample0 + 1;
+  const double frac = timelineSample - base;
+  const auto a = readMixAt(sample0);
+  const auto b = readMixAt(sample1);
+  return {a[0] + static_cast<float>((b[0] - a[0]) * frac), a[1] + static_cast<float>((b[1] - a[1]) * frac)};
+}
+
 StereoBuffer Engine::renderTrack(int track, int64_t startSample, int64_t lengthSamples) const {
   StereoBuffer output;
   if (lengthSamples <= 0) {
@@ -1595,6 +1641,17 @@ int Engine::freeSourceSlot() const {
   return -1;
 }
 
+int64_t Engine::activeTapeContentEnd() const {
+  int64_t end = 0;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId) {
+      continue;
+    }
+    end = std::max(end, take.start + take.length);
+  }
+  return end;
+}
+
 int Engine::freeTakeSlot() const {
   for (int i = 0; i < kMaxTakes; ++i) {
     if (!takes_[i].active) {
@@ -1621,6 +1678,29 @@ int64_t Engine::wrapOrClampPlayhead(int64_t sample) const {
   }
 
   return std::max<int64_t>(0, std::min(sample, tapeLengthSamples_));
+}
+
+double Engine::wrapOrClampPlayhead(double sample) const {
+  if (transport_.loopEnabled) {
+    const double loopStart = static_cast<double>(transport_.loopStartSample);
+    const double loopEnd = static_cast<double>(transport_.loopEndSample);
+    const double loopLength = loopEnd - loopStart;
+    if (loopLength > 0.0) {
+      while (sample >= loopEnd) {
+        sample -= loopLength;
+      }
+      while (sample < loopStart) {
+        sample += loopLength;
+      }
+      return sample;
+    }
+  }
+
+  return std::max(0.0, std::min(sample, static_cast<double>(tapeLengthSamples_)));
+}
+
+void Engine::syncPlaybackPositionToTransport() {
+  playbackPosition_ = static_cast<double>(transport_.playheadSample);
 }
 
 Engine::TakeState Engine::captureTakeState(int takeId) const {
@@ -1725,6 +1805,7 @@ void Engine::applyDeltaBefore(const UndoDelta& delta) {
     applyTakeState(delta.takeChanges[static_cast<size_t>(i)].before, delta.takeChanges[static_cast<size_t>(i)].id);
   }
   transport_ = delta.beforeTransport;
+  syncPlaybackPositionToTransport();
   clipboard_ = delta.beforeClipboard;
 }
 
@@ -1736,6 +1817,7 @@ void Engine::applyDeltaAfter(const UndoDelta& delta) {
     applyTakeState(delta.takeChanges[static_cast<size_t>(i)].after, delta.takeChanges[static_cast<size_t>(i)].id);
   }
   transport_ = delta.afterTransport;
+  syncPlaybackPositionToTransport();
   clipboard_ = delta.afterClipboard;
 }
 

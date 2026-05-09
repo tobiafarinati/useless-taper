@@ -116,6 +116,30 @@ void useless_taper_stop(t_useless_taper* x) {
   }
 }
 
+void useless_taper_reverse(t_useless_taper* x, long enabled) {
+  const auto result = x->state->engine.setTransportDirection(enabled != 0 ? -1 : 1);
+  post_result(x, result, "reverse");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_direction(t_useless_taper* x, long direction) {
+  const auto result = x->state->engine.setTransportDirection(static_cast<int>(direction));
+  post_result(x, result, "direction");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_speed(t_useless_taper* x, double speed) {
+  const auto result = x->state->engine.setTransportSpeed(speed);
+  post_result(x, result, "speed");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
 void useless_taper_seek(t_useless_taper* x, long sample) {
   post_result(x, x->state->engine.seek(sample), "seek");
 }
@@ -446,6 +470,9 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_dsp64), "dsp64", A_CANT, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_play), "play", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_stop), "stop", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_reverse), "reverse", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_direction), "direction", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_speed), "speed", A_FLOAT, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_seek), "seek", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub), "scrub", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub_end), "scrub_end", 0);
