@@ -133,7 +133,8 @@ void useless_taper_direction(t_useless_taper* x, long direction) {
 }
 
 void useless_taper_speed(t_useless_taper* x, double speed) {
-  const auto result = x->state->engine.setTransportSpeed(speed);
+  const double transport_speed = speed == 0.0 ? 1.0 : speed;
+  const auto result = x->state->engine.setTransportSpeed(transport_speed);
   post_result(x, result, "speed");
   if (result.ok()) {
     useless_taper_snapshot(x);

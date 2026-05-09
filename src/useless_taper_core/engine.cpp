@@ -141,6 +141,9 @@ Result Engine::setTransportDirection(int direction) {
     return {ErrorCode::InvalidArgument};
   }
   transport_.direction = direction;
+  if (recording_.active) {
+    return startRecordingSegment();
+  }
   return {};
 }
 
@@ -151,6 +154,9 @@ Result Engine::setTransportSpeed(double speed) {
   transport_.desiredSpeed = speed;
   transport_.targetSpeed = speed;
   transport_.actualSpeed = speed;
+  if (recording_.active) {
+    return startRecordingSegment();
+  }
   return {};
 }
 
@@ -178,6 +184,10 @@ Result Engine::startRecord(int track, int64_t startSample) {
   recording_.startSample = startSample;
   recording_.sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());
   recording_.frames = 0;
+  recording_.direction = transport_.direction;
+  recording_.speed = transport_.actualSpeed;
+  recording_.segmentCount = 1;
+  recording_.segments[0] = {0, startSample, 0, transport_.direction, transport_.actualSpeed};
   transport_.isRecording = true;
   transport_.playheadSample = startSample;
   syncPlaybackPositionToTransport();
@@ -191,6 +201,18 @@ Result Engine::recordInputBlock(const ConstAudioBlock& input) {
   if (input.frames < 0 || (input.frames > 0 && input.left == nullptr)) {
     return {ErrorCode::InvalidArgument};
   }
+  if (input.frames == 0) {
+    return {};
+  }
+
+  if (recording_.segmentCount <= 0 ||
+      recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)].direction != transport_.direction ||
+      recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)].speed != transport_.actualSpeed) {
+    const Result segmentStarted = startRecordingSegment();
+    if (!segmentStarted.ok()) {
+      return segmentStarted;
+    }
+  }
 
   for (int64_t i = 0; i < input.frames; ++i) {
     const float left = input.left[i];
@@ -198,8 +220,12 @@ Result Engine::recordInputBlock(const ConstAudioBlock& input) {
     sourcePoolLeft_.push_back(left);
     sourcePoolRight_.push_back(right);
   }
+  Recording::Segment& segment = recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)];
+  segment.frames += input.frames;
   recording_.frames += input.frames;
-  transport_.playheadSample = wrapOrClampPlayhead(recording_.startSample + recording_.frames);
+  const int64_t tapeAdvance =
+      static_cast<int64_t>(std::llround(static_cast<double>(segment.frames) * segment.speed)) * segment.direction;
+  transport_.playheadSample = wrapOrClampPlayhead(segment.startSample + tapeAdvance);
   syncPlaybackPositionToTransport();
   return {};
 }
@@ -232,12 +258,154 @@ Result Engine::stopRecord(int* takeIdOut) {
     return {ErrorCode::NoFreeSourceSlot};
   }
 
+  int activeRecordSegmentCount = 0;
+  for (int i = 0; i < rec.segmentCount; ++i) {
+    if (rec.segments[static_cast<size_t>(i)].frames > 0) {
+      ++activeRecordSegmentCount;
+    }
+  }
+
+  if (activeRecordSegmentCount > 1) {
+    UndoDelta delta;
+    delta.beforeTransport = beforeTransport;
+    delta.beforeClipboard = clipboard_;
+    delta.afterClipboard = clipboard_;
+
+    Source& source = sources_[sourceSlot];
+    source.active = true;
+    source.id = nextSourceId_++;
+    source.startFrame = rec.sourceStartFrame;
+    source.lengthFrames = rec.frames;
+
+    int64_t flattenedStart = tapeLengthSamples_;
+    int64_t flattenedEnd = 0;
+    for (int segmentIndex = 0; segmentIndex < rec.segmentCount; ++segmentIndex) {
+      const Recording::Segment& segment = rec.segments[static_cast<size_t>(segmentIndex)];
+      if (segment.frames <= 0) {
+        continue;
+      }
+      const int64_t timelineFrames =
+          std::max<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(segment.frames) * segment.speed)));
+      int64_t start = segment.direction < 0 ? segment.startSample - timelineFrames + 1 : segment.startSample;
+      int64_t end = segment.direction < 0 ? segment.startSample + 1 : segment.startSample + timelineFrames;
+      start = std::max<int64_t>(0, start);
+      end = std::min<int64_t>(tapeLengthSamples_, end);
+      if (end <= start) {
+        continue;
+      }
+      flattenedStart = std::min(flattenedStart, start);
+      flattenedEnd = std::max(flattenedEnd, end);
+    }
+
+    const int64_t flattenedFrames = flattenedEnd - flattenedStart;
+    if (flattenedFrames <= 0) {
+      source.active = false;
+      sourcePoolLeft_.resize(static_cast<size_t>(rec.sourceStartFrame));
+      sourcePoolRight_.resize(static_cast<size_t>(rec.sourceStartFrame));
+      return {ErrorCode::ZeroLengthTake};
+    }
+    std::vector<float> recordedLeft(static_cast<size_t>(rec.frames), 0.0f);
+    std::vector<float> recordedRight(static_cast<size_t>(rec.frames), 0.0f);
+    for (int64_t i = 0; i < rec.frames; ++i) {
+      recordedLeft[static_cast<size_t>(i)] = sourcePoolLeft_[static_cast<size_t>(rec.sourceStartFrame + i)];
+      recordedRight[static_cast<size_t>(i)] = sourcePoolRight_[static_cast<size_t>(rec.sourceStartFrame + i)];
+    }
+
+    auto sampleRecorded = [](const std::vector<float>& samples, double sourcePosition) -> float {
+      if (samples.empty()) {
+        return 0.0f;
+      }
+      if (sourcePosition <= 0.0) {
+        return samples.front();
+      }
+      const double last = static_cast<double>(samples.size() - 1);
+      if (sourcePosition >= last) {
+        return samples.back();
+      }
+      const int64_t index0 = static_cast<int64_t>(std::floor(sourcePosition));
+      const int64_t index1 = index0 + 1;
+      const double frac = sourcePosition - static_cast<double>(index0);
+      const float a = samples[static_cast<size_t>(index0)];
+      const float b = samples[static_cast<size_t>(index1)];
+      return a + static_cast<float>((b - a) * frac);
+    };
+
+    std::vector<float> printedLeft(static_cast<size_t>(flattenedFrames), 0.0f);
+    std::vector<float> printedRight(static_cast<size_t>(flattenedFrames), 0.0f);
+    for (int64_t frame = 0; frame < flattenedFrames; ++frame) {
+      const int64_t timeline = flattenedStart + frame;
+      for (int segmentIndex = 0; segmentIndex < rec.segmentCount; ++segmentIndex) {
+        const Recording::Segment& segment = rec.segments[static_cast<size_t>(segmentIndex)];
+        if (segment.frames <= 0) {
+          continue;
+        }
+        const int64_t timelineFrames =
+            std::max<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(segment.frames) * segment.speed)));
+        const int64_t segmentStart = segment.direction < 0 ? segment.startSample - timelineFrames + 1 : segment.startSample;
+        const int64_t segmentEnd = segment.direction < 0 ? segment.startSample + 1 : segment.startSample + timelineFrames;
+        if (timeline < segmentStart || timeline >= segmentEnd) {
+          continue;
+        }
+        const double sourcePosition = segment.direction < 0
+                                          ? static_cast<double>(segment.sourceOffset) +
+                                                (static_cast<double>(segment.startSample - timeline) / segment.speed)
+                                          : static_cast<double>(segment.sourceOffset) +
+                                                (static_cast<double>(timeline - segment.startSample) / segment.speed);
+        printedLeft[static_cast<size_t>(frame)] = sampleRecorded(recordedLeft, sourcePosition);
+        printedRight[static_cast<size_t>(frame)] = sampleRecorded(recordedRight, sourcePosition);
+      }
+    }
+    sourcePoolLeft_.resize(static_cast<size_t>(rec.sourceStartFrame + flattenedFrames));
+    sourcePoolRight_.resize(static_cast<size_t>(rec.sourceStartFrame + flattenedFrames));
+    for (int64_t i = 0; i < flattenedFrames; ++i) {
+      sourcePoolLeft_[static_cast<size_t>(rec.sourceStartFrame + i)] = printedLeft[static_cast<size_t>(i)];
+      sourcePoolRight_[static_cast<size_t>(rec.sourceStartFrame + i)] = printedRight[static_cast<size_t>(i)];
+    }
+    source.lengthFrames = flattenedFrames;
+
+    int takeId = 0;
+    const Result created = createTake(rec.track, flattenedStart, flattenedFrames, source.id, 0, flattenedFrames, &takeId);
+    if (!created.ok()) {
+      source.active = false;
+      sourcePoolLeft_.resize(static_cast<size_t>(rec.sourceStartFrame));
+      sourcePoolRight_.resize(static_cast<size_t>(rec.sourceStartFrame));
+      return created;
+    }
+    delta.takeChanges[static_cast<size_t>(delta.takeChangeCount++)] = {takeId, {}, captureTakeState(takeId)};
+    delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
+    delta.sourceChangeCount = 1;
+
+    transport_.selectedTakeId = takeId;
+    transport_.activeTrack = rec.track;
+    delta.afterTransport = transport_;
+    *takeIdOut = takeId;
+    pushUndo(delta);
+    return {};
+  }
+
   const bool loopRecording = transport_.loopEnabled && transport_.loopEndSample > transport_.loopStartSample;
   const int64_t loopStart = transport_.loopStartSample;
   const int64_t loopEnd = transport_.loopEndSample;
-  const bool wrapsLoop = loopRecording && rec.startSample + rec.frames > loopEnd;
-  const int64_t recordStart = wrapsLoop ? loopStart : rec.startSample;
-  const int64_t recordEnd = wrapsLoop ? loopEnd : rec.startSample + rec.frames;
+  const int64_t timelineFrames =
+      std::max<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(rec.frames) * rec.speed)));
+  const bool reverseRecording = rec.direction < 0;
+  const bool wrapsLoop = loopRecording &&
+                         (reverseRecording ? rec.startSample - timelineFrames + 1 < loopStart
+                                           : rec.startSample + timelineFrames > loopEnd);
+  int64_t recordStart = 0;
+  int64_t recordEnd = 0;
+  if (loopRecording && wrapsLoop) {
+    recordStart = loopStart;
+    recordEnd = loopEnd;
+  } else if (reverseRecording) {
+    recordStart = rec.startSample - timelineFrames + 1;
+    recordEnd = rec.startSample + 1;
+  } else {
+    recordStart = rec.startSample;
+    recordEnd = rec.startSample + timelineFrames;
+  }
+  recordStart = std::max<int64_t>(0, recordStart);
+  recordEnd = std::min<int64_t>(tapeLengthSamples_, recordEnd);
   const int64_t committedFrames = recordEnd - recordStart;
   if (committedFrames <= 0) {
     sourcePoolLeft_.resize(static_cast<size_t>(rec.sourceStartFrame));
@@ -245,27 +413,64 @@ Result Engine::stopRecord(int* takeIdOut) {
     return {ErrorCode::ZeroLengthTake};
   }
 
-  const StereoBuffer existingAudio = renderTrack(rec.track, recordStart, committedFrames);
-  std::vector<float> printedLeft = existingAudio.left;
-  std::vector<float> printedRight = existingAudio.right;
-  for (int64_t i = 0; i < rec.frames; ++i) {
-    const int64_t rawTimeline = rec.startSample + i;
-    const int64_t timeline = loopRecording ? wrapOrClampPlayhead(rawTimeline) : rawTimeline;
-    if (timeline < recordStart || timeline >= recordEnd) {
+  bool overlapsRecordedRange = false;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != rec.tapeId || take.track != rec.track) {
       continue;
     }
-    const size_t inputFrame = static_cast<size_t>(rec.sourceStartFrame + i);
-    const size_t outputFrame = static_cast<size_t>(timeline - recordStart);
-    printedLeft[outputFrame] += sourcePoolLeft_[inputFrame];
-    printedRight[outputFrame] += sourcePoolRight_[inputFrame];
+    const int64_t takeEnd = take.start + take.length;
+    if (recordStart < takeEnd && recordEnd > take.start) {
+      overlapsRecordedRange = true;
+      break;
+    }
   }
-  for (int64_t i = 0; i < committedFrames; ++i) {
-    const size_t frame = static_cast<size_t>(rec.sourceStartFrame + i);
-    sourcePoolLeft_[frame] = printedLeft[static_cast<size_t>(i)];
-    sourcePoolRight_[frame] = printedRight[static_cast<size_t>(i)];
+  const bool printTimelineAudio = loopRecording || overlapsRecordedRange;
+  int64_t committedSourceFrames = committedFrames;
+
+  if (printTimelineAudio) {
+    const StereoBuffer existingAudio = renderTrack(rec.track, recordStart, committedFrames);
+    std::vector<float> printedLeft = existingAudio.left;
+    std::vector<float> printedRight = existingAudio.right;
+    for (int64_t i = 0; i < rec.frames; ++i) {
+      const int64_t tapeAdvance =
+          static_cast<int64_t>(std::llround(static_cast<double>(i) * rec.speed)) * rec.direction;
+      const int64_t rawTimeline = rec.startSample + tapeAdvance;
+      const int64_t timeline = loopRecording ? wrapOrClampPlayhead(rawTimeline) : rawTimeline;
+      if (timeline < recordStart || timeline >= recordEnd) {
+        continue;
+      }
+      const size_t inputFrame = static_cast<size_t>(rec.sourceStartFrame + i);
+      const size_t outputFrame = static_cast<size_t>(timeline - recordStart);
+      printedLeft[outputFrame] += sourcePoolLeft_[inputFrame];
+      printedRight[outputFrame] += sourcePoolRight_[inputFrame];
+    }
+    for (int64_t i = 0; i < committedFrames; ++i) {
+      const size_t frame = static_cast<size_t>(rec.sourceStartFrame + i);
+      sourcePoolLeft_[frame] = printedLeft[static_cast<size_t>(i)];
+      sourcePoolRight_[frame] = printedRight[static_cast<size_t>(i)];
+    }
+  } else {
+    committedSourceFrames =
+        std::max<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(committedFrames) *
+                                                              static_cast<double>(rec.frames) /
+                                                              static_cast<double>(timelineFrames))));
+    committedSourceFrames = std::min<int64_t>(committedSourceFrames, rec.frames);
+    std::vector<float> committedLeft(static_cast<size_t>(committedSourceFrames));
+    std::vector<float> committedRight(static_cast<size_t>(committedSourceFrames));
+    for (int64_t i = 0; i < committedSourceFrames; ++i) {
+      const int64_t sourceOffset = reverseRecording ? committedSourceFrames - 1 - i : i;
+      const size_t sourceFrame = static_cast<size_t>(rec.sourceStartFrame + sourceOffset);
+      committedLeft[static_cast<size_t>(i)] = sourcePoolLeft_[sourceFrame];
+      committedRight[static_cast<size_t>(i)] = sourcePoolRight_[sourceFrame];
+    }
+    for (int64_t i = 0; i < committedSourceFrames; ++i) {
+      const size_t outputFrame = static_cast<size_t>(rec.sourceStartFrame + i);
+      sourcePoolLeft_[outputFrame] = committedLeft[static_cast<size_t>(i)];
+      sourcePoolRight_[outputFrame] = committedRight[static_cast<size_t>(i)];
+    }
   }
-  sourcePoolLeft_.resize(static_cast<size_t>(rec.sourceStartFrame + committedFrames));
-  sourcePoolRight_.resize(static_cast<size_t>(rec.sourceStartFrame + committedFrames));
+  sourcePoolLeft_.resize(static_cast<size_t>(rec.sourceStartFrame + committedSourceFrames));
+  sourcePoolRight_.resize(static_cast<size_t>(rec.sourceStartFrame + committedSourceFrames));
 
   UndoDelta delta;
   delta.beforeTransport = beforeTransport;
@@ -382,7 +587,7 @@ Result Engine::stopRecord(int* takeIdOut) {
   source.active = true;
   source.id = nextSourceId_++;
   source.startFrame = rec.sourceStartFrame;
-  source.lengthFrames = committedFrames;
+  source.lengthFrames = committedSourceFrames;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
   delta.sourceChangeCount = 1;
 
@@ -431,7 +636,8 @@ Result Engine::stopRecord(int* takeIdOut) {
     delta.takeChanges[static_cast<size_t>(changeIndex)].after = captureTakeState(pieceId);
   }
 
-  const Result created = createTake(rec.track, recordStart, committedFrames, source.id, 0, committedFrames, takeIdOut);
+  const Result created =
+      createTake(rec.track, recordStart, committedFrames, source.id, 0, committedSourceFrames, takeIdOut);
   if (!created.ok()) {
     applyDeltaBefore(delta);
     source.active = false;
@@ -1425,18 +1631,73 @@ std::array<float, kChannels> Engine::readMixAt(int64_t timelineSample) const {
   return output;
 }
 
+std::array<float, kChannels> Engine::readAtInterpolated(int track, double timelineSample) const {
+  if (track < 0 || track >= kTracks || !std::isfinite(timelineSample) || timelineSample < 0.0) {
+    return {0.0f, 0.0f};
+  }
+
+  const Take* take = nullptr;
+  for (const Take& candidate : takes_) {
+    if (!candidate.active || candidate.tapeId != transport_.activeTapeId || candidate.track != track) {
+      continue;
+    }
+    const double start = static_cast<double>(candidate.start);
+    const double end = static_cast<double>(candidate.start + candidate.length);
+    if (timelineSample >= start && timelineSample < end) {
+      take = &candidate;
+      break;
+    }
+  }
+  if (take == nullptr) {
+    return {0.0f, 0.0f};
+  }
+
+  const Source* source = findSource(take->sourceId);
+  if (source == nullptr) {
+    return {0.0f, 0.0f};
+  }
+
+  const double offsetOnTape = timelineSample - static_cast<double>(take->start);
+  const double sourceRatio = static_cast<double>(take->sourceLength) / static_cast<double>(take->length);
+  const double sourcePosition = static_cast<double>(take->sourceStart) + offsetOnTape * sourceRatio;
+  const int64_t sourceFrame0 = source->startFrame + static_cast<int64_t>(std::floor(sourcePosition));
+  const int64_t sourceFrame1 = sourceFrame0 + 1;
+  if (sourceFrame0 < source->startFrame || sourceFrame0 >= source->startFrame + source->lengthFrames) {
+    return {0.0f, 0.0f};
+  }
+
+  const double frac = sourcePosition - std::floor(sourcePosition);
+  const bool canInterpolate = sourceFrame1 < source->startFrame + source->lengthFrames;
+  const float left0 = sourcePoolLeft_[sourceFrame0];
+  const float right0 = sourcePoolRight_[sourceFrame0];
+  const float left1 = canInterpolate ? sourcePoolLeft_[sourceFrame1] : left0;
+  const float right1 = canInterpolate ? sourcePoolRight_[sourceFrame1] : right0;
+  const int64_t fadeOffset = static_cast<int64_t>(std::floor(offsetOnTape));
+  const float fadeGain = fadeGainForOffset(fadeOffset, take->length, take->fadeIn, take->fadeOut);
+  const float left = (left0 + static_cast<float>((left1 - left0) * frac)) * fadeGain;
+  const float right = (right0 + static_cast<float>((right1 - right0) * frac)) * fadeGain;
+  return applyPan(left * take->gain, right * take->gain, take->pan);
+}
+
 std::array<float, kChannels> Engine::readMixAt(double timelineSample) const {
   if (!std::isfinite(timelineSample) || timelineSample < 0.0) {
     return {0.0f, 0.0f};
   }
 
-  const double base = std::floor(timelineSample);
-  const int64_t sample0 = static_cast<int64_t>(base);
-  const int64_t sample1 = sample0 + 1;
-  const double frac = timelineSample - base;
-  const auto a = readMixAt(sample0);
-  const auto b = readMixAt(sample1);
-  return {a[0] + static_cast<float>((b[0] - a[0]) * frac), a[1] + static_cast<float>((b[1] - a[1]) * frac)};
+  std::array<float, kChannels> output{0.0f, 0.0f};
+  const bool anySolo = std::any_of(mixer_.begin(), mixer_.end(), [](const TrackMixer& track) { return track.solo; });
+  for (int track = 0; track < kTracks; ++track) {
+    const TrackMixer& mix = mixer_[track];
+    if (mix.mute || (anySolo && !mix.solo)) {
+      continue;
+    }
+
+    const auto sample = readAtInterpolated(track, timelineSample);
+    const auto panned = applyPan(sample[0] * mix.level, sample[1] * mix.level, mix.pan);
+    output[0] += panned[0];
+    output[1] += panned[1];
+  }
+  return output;
 }
 
 StereoBuffer Engine::renderTrack(int track, int64_t startSample, int64_t lengthSamples) const {
@@ -1701,6 +1962,30 @@ double Engine::wrapOrClampPlayhead(double sample) const {
 
 void Engine::syncPlaybackPositionToTransport() {
   playbackPosition_ = static_cast<double>(transport_.playheadSample);
+}
+
+Result Engine::startRecordingSegment() {
+  if (!recording_.active) {
+    return {ErrorCode::InvalidState};
+  }
+  if (recording_.segmentCount > 0) {
+    const Recording::Segment& current = recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)];
+    if (current.frames <= 0) {
+      recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)] = {
+          recording_.frames, transport_.playheadSample, 0, transport_.direction, transport_.actualSpeed};
+      recording_.direction = transport_.direction;
+      recording_.speed = transport_.actualSpeed;
+      return {};
+    }
+  }
+  if (recording_.segmentCount >= kMaxRecordSegments) {
+    return {ErrorCode::InvalidState};
+  }
+  recording_.segments[static_cast<size_t>(recording_.segmentCount++)] = {
+      recording_.frames, transport_.playheadSample, 0, transport_.direction, transport_.actualSpeed};
+  recording_.direction = transport_.direction;
+  recording_.speed = transport_.actualSpeed;
+  return {};
 }
 
 Engine::TakeState Engine::captureTakeState(int takeId) const {

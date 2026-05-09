@@ -254,6 +254,142 @@ void testRecordMultipleBlocksAndMonoInput() {
   }
 }
 
+void testReverseRecordWritesBackwardOntoTimeline() {
+  Engine engine(48000, 100);
+  const float input[] = {1.0f, 2.0f, 3.0f, 4.0f};
+  expect(engine.setTransportDirection(-1).ok(), "set reverse record direction");
+  expect(engine.startRecord(0, 10).ok(), "start reverse record");
+  expect(engine.recordInputBlock({input, nullptr, 4}).ok(), "reverse record input");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop reverse record");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "reverse record creates one take");
+  expect(snap.takes[0].startSample == 7 && snap.takes[0].lengthSamples == 4, "reverse record timeline span");
+  const auto rendered = engine.renderTrack(0, 7, 4);
+  expectNear(rendered.left[0], 4.0f, "reverse record first rendered sample");
+  expectNear(rendered.left[3], 1.0f, "reverse record last rendered sample");
+  expect(engine.seek(0).ok(), "seek before reverse record playback");
+  expect(engine.play().ok(), "play reverse recording from content end");
+  std::vector<float> playedLeft(4, 0.0f);
+  std::vector<float> playedRight(4, 0.0f);
+  expect(engine.processPlaybackBlock({playedLeft.data(), playedRight.data(), 4}).ok(), "process reverse recording");
+  expectNear(playedLeft[0], 1.0f, "reverse-record reverse-playback first sample");
+  expectNear(playedLeft[1], 2.0f, "reverse-record reverse-playback second sample");
+  expectNear(playedLeft[3], 4.0f, "reverse-record reverse-playback last sample");
+}
+
+void testReverseRecordClampsAtTapeStart() {
+  Engine engine(48000, 100);
+  const float input[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+  expect(engine.setTransportDirection(-1).ok(), "set reverse clamp direction");
+  expect(engine.startRecord(0, 2).ok(), "start reverse clamp record");
+  expect(engine.recordInputBlock({input, nullptr, 5}).ok(), "reverse clamp input");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop reverse clamp record");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "reverse clamp creates one take");
+  expect(snap.takes[0].startSample == 0 && snap.takes[0].lengthSamples == 3, "reverse record clamps span");
+  const auto rendered = engine.renderTrack(0, 0, 3);
+  expectNear(rendered.left[0], 3.0f, "reverse clamp first sample");
+  expectNear(rendered.left[2], 1.0f, "reverse clamp last sample");
+}
+
+void testVarispeedRecordUsesSourceTapeMapping() {
+  Engine engine(48000, 100);
+  const float input[] = {0.0f, 1.0f, 2.0f, 3.0f};
+  expect(engine.setTransportSpeed(2.0).ok(), "set 2x record speed");
+  expect(engine.startRecord(0, 10).ok(), "start 2x record");
+  expect(engine.recordInputBlock({input, nullptr, 4}).ok(), "2x record input");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop 2x record");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "2x record creates one take");
+  expect(snap.takes[0].startSample == 10 && snap.takes[0].lengthSamples == 8, "2x record tape length");
+  expect(snap.takes[0].sourceLengthSamples == 4, "2x record preserves source length");
+  const auto normal = engine.renderTrack(0, 10, 8);
+  expectNear(normal.left[1], 0.5f, "2x record normal-speed interpolated mapping");
+  expectNear(normal.left[6], 3.0f, "2x record source end hold");
+  expect(engine.seek(10).ok(), "seek standard playback after 2x record");
+  expect(engine.setTransportSpeed(1.0).ok(), "set standard speed after 2x record");
+  expect(engine.play().ok(), "play 2x recording at standard speed");
+  std::vector<float> standardLeft(4, 0.0f);
+  std::vector<float> standardRight(4, 0.0f);
+  expect(engine.processPlaybackBlock({standardLeft.data(), standardRight.data(), 4}).ok(), "process 2x recording standard");
+  expectNear(standardLeft[0], 0.0f, "2x record standard playback first sample");
+  expectNear(standardLeft[1], 0.5f, "2x record standard playback slowed sample");
+  expectNear(standardLeft[3], 1.5f, "2x record standard playback slower sample");
+  expect(engine.seek(10).ok(), "seek 2x playback");
+  expect(engine.setTransportSpeed(2.0).ok(), "restore 2x playback speed");
+  expect(engine.play().ok(), "play 2x recording");
+  std::vector<float> left(4, 0.0f);
+  std::vector<float> right(4, 0.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 4}).ok(), "process 2x recording");
+  expectNear(left[0], 0.0f, "2x playback first source sample");
+  expectNear(left[1], 1.0f, "2x playback second source sample");
+  expectNear(left[3], 3.0f, "2x playback last source sample");
+}
+
+void testHalfSpeedRecordUsesSourceTapeMapping() {
+  Engine engine(48000, 100);
+  const float input[] = {0.0f, 1.0f, 2.0f, 3.0f};
+  expect(engine.setTransportSpeed(0.5).ok(), "set half-speed record speed");
+  expect(engine.startRecord(0, 10).ok(), "start half-speed record");
+  expect(engine.recordInputBlock({input, nullptr, 4}).ok(), "half-speed record input");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop half-speed record");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "half-speed record creates one take");
+  expect(snap.takes[0].startSample == 10 && snap.takes[0].lengthSamples == 2, "half-speed record tape length");
+  expect(snap.takes[0].sourceLengthSamples == 4, "half-speed record preserves source length");
+  expect(engine.seek(10).ok(), "seek half-speed playback");
+  expect(engine.play().ok(), "play half-speed recording");
+  std::vector<float> left(4, 0.0f);
+  std::vector<float> right(4, 0.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 4}).ok(), "process half-speed recording");
+  expectNear(left[0], 0.0f, "half-speed playback first source sample");
+  expectNear(left[1], 1.0f, "half-speed playback second source sample");
+  expectNear(left[3], 3.0f, "half-speed playback last source sample");
+}
+
+void testVarispeedRecordTracksSpeedChangesDuringRecording() {
+  Engine engine(48000, 100);
+  const float first[] = {1.0f, 2.0f};
+  const float second[] = {3.0f, 4.0f};
+  expect(engine.startRecord(0, 10).ok(), "start dynamic speed record");
+  expect(engine.recordInputBlock({first, nullptr, 2}).ok(), "dynamic speed first block");
+  expect(engine.setTransportSpeed(2.0).ok(), "change speed during record");
+  expect(engine.recordInputBlock({second, nullptr, 2}).ok(), "dynamic speed second block");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop dynamic speed record");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "dynamic speed creates one printed region");
+  expect(snap.takes[0].startSample == 10 && snap.takes[0].lengthSamples == 6, "dynamic speed flattened span");
+  const auto rendered = engine.renderTrack(0, 10, 6);
+  expectNear(rendered.left[0], 1.0f, "dynamic speed first sample");
+  expectNear(rendered.left[2], 3.0f, "dynamic speed changed segment first sample");
+  expectNear(rendered.left[3], 3.5f, "dynamic speed changed segment interpolated sample");
+  expectNear(rendered.left[4], 4.0f, "dynamic speed changed segment second source sample");
+}
+
+void testRecordDirectionCanChangeDuringRecording() {
+  Engine engine(48000, 100);
+  const float first[] = {1.0f, 2.0f};
+  const float second[] = {3.0f, 4.0f};
+  expect(engine.startRecord(0, 10).ok(), "start dynamic direction record");
+  expect(engine.recordInputBlock({first, nullptr, 2}).ok(), "dynamic direction first block");
+  expect(engine.setTransportDirection(-1).ok(), "change direction during record");
+  expect(engine.recordInputBlock({second, nullptr, 2}).ok(), "dynamic direction second block");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop dynamic direction record");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "overlapping direction change flattens printed range");
+  expect(snap.takes[0].startSample == 10 && snap.takes[0].lengthSamples == 3, "dynamic direction flattened span");
+  const auto rendered = engine.renderTrack(0, 10, 3);
+  expectNear(rendered.left[0], 1.0f, "dynamic direction keeps first sample");
+  expectNear(rendered.left[1], 4.0f, "dynamic direction reverse pass overwrites crossing sample");
+  expectNear(rendered.left[2], 3.0f, "dynamic direction reverse pass writes current head sample");
+}
+
 void testRecordRejectsZeroLength() {
   Engine engine(48000, 48000 * 60);
   expect(engine.startRecord(0, 10).ok(), "start zero length record");
@@ -811,6 +947,12 @@ int main() {
   testRecordFirstTake();
   testSetActiveTrack();
   testRecordMultipleBlocksAndMonoInput();
+  testReverseRecordWritesBackwardOntoTimeline();
+  testReverseRecordClampsAtTapeStart();
+  testVarispeedRecordUsesSourceTapeMapping();
+  testHalfSpeedRecordUsesSourceTapeMapping();
+  testVarispeedRecordTracksSpeedChangesDuringRecording();
+  testRecordDirectionCanChangeDuringRecording();
   testRecordRejectsZeroLength();
   testOverdubSplitsAndCommitsPrintedAudio();
   testSplitSelectedTakeAtPlayhead();
@@ -835,6 +977,6 @@ int main() {
   testUndoRedoLiftDropAndJoin();
   testRedoInvalidatedByNewDelta();
   testUiSnapshotIsRenderReadyAndBounded();
-  std::cout << "38/38 C++ core smoke tests passed\n";
+  std::cout << "44/44 C++ core smoke tests passed\n";
   return 0;
 }

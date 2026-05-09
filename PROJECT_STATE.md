@@ -144,6 +144,9 @@ The C++ core scaffold currently proves:
 - C++ recording appends input blocks directly to source pool;
 - C++ recording supports multiple input blocks and mono input duplication;
 - C++ zero-length recording is rejected;
+- C++ reverse recording follows transport direction, writes audio backward onto the tape timeline, and clamps at tape start instead of creating negative takes;
+- C++ varispeed recording preserves recorded source audio and creates source/tape-time mapping through `sourceLengthSamples` instead of destructively stretching empty-tape recordings;
+- C++/Max recording supports changing reverse and speed while recording. Dynamic transport changes are committed as one rendered region using timeline-to-source interpolation, avoiding micro-regions and rounded-sample varispeed glitches.
 - C++ recording over existing takes commits a destructive overdub at stop;
 - C++ overdub renders old track audio plus input into a new source/take;
 - C++ overdub splits covered source-contiguous material around the printed region;
@@ -189,6 +192,7 @@ The C++ core scaffold currently proves:
 - C++/Max exposes reverse transport direction through `reverse <0|1>` and `direction <-1|1>`.
 - C++/Max exposes continuous transport speed through `speed <value>`.
 - C++ realtime playback uses a fractional internal playhead and interpolated mix reads for continuous varispeed.
+- C++/Max reverse and varispeed recording have been manually validated in Max, including changing reverse/speed while recording.
 - Max UI v0 has reverse toggle and an official `live.dial` speed encoder. The dial uses a wide continuous float range from `-100` to `100`, centers at `0`, maps left to slower playback and right to faster playback, then sends `speed <float>` to the C++ external.
 - Max UI v0 reverse playback and continuous varispeed playback have been manually validated in Max.
 - DAW-style edge resize/trim for regions is intentionally out of scope. Region length changes should use tape-style split, lift, drop, join, and destructive record.
@@ -319,22 +323,20 @@ Current result:
 ```text
 113/113 tests passed
 10/10 JS fuzz sequences passed
-38/38 C++ core smoke tests passed
+44/44 C++ core smoke tests passed
 6 golden fixture cases exported
 6/6 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
-Next implementation layer: implement C++/Max recording behavior under reverse/varispeed before bounce/resample.
+Next implementation layer: implement C++/Max bounce/resample now that reverse + varispeed recording are usable from Max.
 
 Immediate priority:
 
 ```text
-1. C++ reverse recording behavior.
-2. C++ varispeed recording source/tape-time mapping, using source metadata instead of destructive stretching.
-3. Manual Max validation of recording while reverse and speed are active.
-4. Optional fixed-step/modifier behavior for speed.
-5. Bounce/resample after reverse + varispeed recording are usable from Max.
+1. C++/Max bounce/resample implementation.
+2. Optional fixed-step/modifier behavior for speed.
+3. User-facing storage/import/export path.
 ```
 
 C++/Max execution plan:

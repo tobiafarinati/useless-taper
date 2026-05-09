@@ -14,6 +14,7 @@ constexpr int kMaxTakes = 512;
 constexpr int kMaxSources = 512;
 constexpr int kUndoLevels = 7;
 constexpr int kEventQueueSize = 128;
+constexpr int kMaxRecordSegments = 512;
 
 enum class ErrorCode {
   Ok,
@@ -193,12 +194,24 @@ private:
   };
 
   struct Recording {
+    struct Segment {
+      int64_t sourceOffset = 0;
+      int64_t startSample = 0;
+      int64_t frames = 0;
+      int direction = 1;
+      double speed = 1.0;
+    };
+
     bool active = false;
     int tapeId = 0;
     int track = 0;
     int64_t startSample = 0;
     int64_t sourceStartFrame = 0;
     int64_t frames = 0;
+    int direction = 1;
+    double speed = 1.0;
+    int segmentCount = 0;
+    std::array<Segment, kMaxRecordSegments> segments;
   };
 
   struct ClipboardTake {
@@ -269,6 +282,7 @@ private:
   [[nodiscard]] Take* findRightAdjacent(const Take& take);
   [[nodiscard]] bool overlapsExistingTake(int track, int64_t startSample, int64_t endSample) const;
   [[nodiscard]] bool overlapsExistingTakeExcept(int excludedTakeId, int track, int64_t startSample, int64_t endSample) const;
+  [[nodiscard]] std::array<float, kChannels> readAtInterpolated(int track, double timelineSample) const;
   [[nodiscard]] std::array<float, kChannels> readMixAt(double timelineSample) const;
   [[nodiscard]] int64_t activeTapeContentEnd() const;
   [[nodiscard]] int freeSourceSlot() const;
@@ -276,6 +290,7 @@ private:
   [[nodiscard]] int64_t wrapOrClampPlayhead(int64_t sample) const;
   [[nodiscard]] double wrapOrClampPlayhead(double sample) const;
   void syncPlaybackPositionToTransport();
+  Result startRecordingSegment();
   [[nodiscard]] TakeState captureTakeState(int takeId) const;
   [[nodiscard]] SourceState captureSourceState(int sourceId) const;
   void applyTakeState(const TakeState& state, int takeId);
