@@ -181,6 +181,8 @@ The C++ core scaffold currently proves:
 - Max UI v0 timeline supports click/drag scrub to seek the C++ playhead; C++ holds playback at the scrubbed sample and emits preview audio while dragging.
 - Max external exposes `select <takeId>` so the timeline can select a take without owning edit state.
 - Max UI v0 timeline supports clicking a take rectangle to select it through the C++ `select` command.
+- Max UI v0 timeline draws bounded waveform silhouettes for takes from C++ snapshot peak data. Normal regions are light tape-colored waveform regions instead of blue blocks; selected regions use a red outline drawn in a final overlay pass so it stays above adjacent regions.
+- Max UI v0 timeline draws a lightweight live waveform preview while recording, fed by bounded peak data from the Max external rather than raw audio in JSUI.
 - C++/Max supports cumulative region selection across tracks via `select_toggle <takeId>`.
 - C++ `join` now requires two or more selected regions on the same track. Selected regions must be adjacent on the timeline; source-contiguous selections merge by metadata, otherwise the selected span is rendered into one region.
 - C++ `lift` uses the current selection set, including multitrack selections. Multiple selected regions are lifted together into a clipboard that preserves relative gaps; `drop` recreates the selected regions on the active track and advances to the clipboard range end.

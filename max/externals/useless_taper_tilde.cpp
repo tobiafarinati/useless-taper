@@ -2,6 +2,8 @@
 #include "useless_taper_core/engine.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <vector>
 
@@ -26,6 +28,13 @@ struct State {
   std::vector<float> output_left;
   std::vector<float> output_right;
   float record_peak = 0.0f;
+  std::array<std::atomic<float>, useless_taper::kWaveformBins> record_preview_waveform{};
+  std::atomic<int> record_preview_cursor{0};
+  std::atomic<int> record_preview_valid{0};
+  std::atomic<int> record_preview_track{0};
+  std::atomic<int64_t> record_preview_start{0};
+  std::atomic<int64_t> record_preview_length{0};
+  std::atomic<int64_t> record_preview_frames{0};
   bool scrub_active = false;
   bool scrub_initialized = false;
   double scrub_position = 0.0;
@@ -57,6 +66,18 @@ void ensure_block_buffers(t_useless_taper* x, long frames) {
 
 void useless_taper_snapshot(t_useless_taper* x);
 
+void reset_record_preview(t_useless_taper* x, int track, int64_t start) {
+  x->state->record_preview_valid.store(0, std::memory_order_relaxed);
+  x->state->record_preview_track.store(track, std::memory_order_relaxed);
+  x->state->record_preview_start.store(start, std::memory_order_relaxed);
+  x->state->record_preview_length.store(0, std::memory_order_relaxed);
+  x->state->record_preview_frames.store(0, std::memory_order_relaxed);
+  x->state->record_preview_cursor.store(0, std::memory_order_relaxed);
+  for (auto& peak : x->state->record_preview_waveform) {
+    peak.store(0.0f, std::memory_order_relaxed);
+  }
+}
+
 std::array<float, 2> read_mix_linear(const Engine& engine, double position) {
   const int64_t sample0 = static_cast<int64_t>(std::floor(position));
   const int64_t sample1 = sample0 + 1;
@@ -75,12 +96,14 @@ bool try_commit_record(t_useless_taper* x, const char* command) {
   if (result.code == ErrorCode::ZeroLengthTake) {
     static_cast<void>(x->state->engine.seek(0));
     x->state->record_peak = 0.0f;
+    x->state->record_preview_valid.store(0, std::memory_order_relaxed);
     object_post(reinterpret_cast<t_object*>(x), "record canceled: no audio captured");
     useless_taper_snapshot(x);
     return true;
   }
   post_result(x, result, command);
   if (take_id > 0) {
+    x->state->record_preview_valid.store(0, std::memory_order_relaxed);
     post_result(x, x->state->engine.seek(0), "record rewind");
     object_post(reinterpret_cast<t_object*>(x), "recorded take %d peak %.4f", take_id, x->state->record_peak);
     useless_taper_snapshot(x);
@@ -196,6 +219,7 @@ void useless_taper_record(t_useless_taper* x) {
   const auto result = x->state->engine.startRecord(transport.activeTrack, transport.playheadSample);
   if (result.ok()) {
     x->state->record_peak = 0.0f;
+    reset_record_preview(x, transport.activeTrack, transport.playheadSample);
   }
   post_result(x, result, "record");
 }
@@ -208,6 +232,7 @@ void useless_taper_record_start(t_useless_taper* x, long track, long sample) {
   }
   if (result.ok()) {
     x->state->record_peak = 0.0f;
+    reset_record_preview(x, static_cast<int>(track), sample);
   }
   post_result(x, result, "record_start");
 }
@@ -324,7 +349,7 @@ void useless_taper_track(t_useless_taper* x, long track) {
 void useless_taper_snapshot(t_useless_taper* x) {
   const auto snap = x->state->engine.uiSnapshot();
 
-  t_atom atoms[9];
+  t_atom atoms[4 + useless_taper::kWaveformBins];
   atom_setlong(&atoms[0], static_cast<long>(snap.transport.playheadSample));
   atom_setlong(&atoms[1], snap.transport.activeTrack);
   atom_setlong(&atoms[2], snap.transport.selectedTakeId);
@@ -360,6 +385,24 @@ void useless_taper_snapshot(t_useless_taper* x) {
     atom_setlong(&atoms[7], static_cast<long>(take.sourceLengthSamples));
     atom_setlong(&atoms[8], take.selected ? 1 : 0);
     outlet_anything(x->snapshot_outlet, gensym("take"), 9, atoms);
+
+    atom_setlong(&atoms[0], take.id);
+    atom_setlong(&atoms[1], take.waveformBinCount);
+    for (int bin = 0; bin < take.waveformBinCount && bin < useless_taper::kWaveformBins; ++bin) {
+      atom_setfloat(&atoms[2 + bin], take.waveform[static_cast<size_t>(bin)]);
+    }
+    outlet_anything(x->snapshot_outlet, gensym("waveform"), 2 + take.waveformBinCount, atoms);
+  }
+
+  if (x->state->record_preview_valid.load(std::memory_order_relaxed) != 0 && snap.transport.isRecording) {
+    atom_setlong(&atoms[0], x->state->record_preview_track.load(std::memory_order_relaxed));
+    atom_setlong(&atoms[1], static_cast<long>(x->state->record_preview_start.load(std::memory_order_relaxed)));
+    atom_setlong(&atoms[2], static_cast<long>(x->state->record_preview_length.load(std::memory_order_relaxed)));
+    atom_setlong(&atoms[3], useless_taper::kWaveformBins);
+    for (int bin = 0; bin < useless_taper::kWaveformBins; ++bin) {
+      atom_setfloat(&atoms[4 + bin], x->state->record_preview_waveform[static_cast<size_t>(bin)].load(std::memory_order_relaxed));
+    }
+    outlet_anything(x->snapshot_outlet, gensym("recording"), 4 + useless_taper::kWaveformBins, atoms);
   }
 
   outlet_anything(x->snapshot_outlet, gensym("snapshot_done"), 0, nullptr);
@@ -393,6 +436,25 @@ void useless_taper_perform64(t_useless_taper* x,
     static_cast<void>(x->state->engine.recordInputBlock({x->state->input_left.data(),
                                                          x->state->input_right.data(),
                                                          static_cast<int64_t>(sampleframes)}));
+    static_cast<void>(x->state->record_preview_frames.fetch_add(static_cast<int64_t>(sampleframes), std::memory_order_relaxed));
+    const int64_t start = x->state->record_preview_start.load(std::memory_order_relaxed);
+    const int64_t playhead = x->state->engine.transport().playheadSample;
+    x->state->record_preview_length.store(std::max<int64_t>(1, std::abs(playhead - start) + 1), std::memory_order_relaxed);
+    float blockPeak = 0.0f;
+    for (long i = 0; i < sampleframes; ++i) {
+      blockPeak = std::max(blockPeak,
+                           std::max(std::abs(x->state->input_left[static_cast<size_t>(i)]),
+                                    std::abs(x->state->input_right[static_cast<size_t>(i)])));
+    }
+    const int cursor = x->state->record_preview_cursor.fetch_add(1, std::memory_order_relaxed);
+    const int bin = cursor % useless_taper::kWaveformBins;
+    x->state->record_preview_waveform[static_cast<size_t>(bin)].store(std::min(1.0f, blockPeak), std::memory_order_relaxed);
+    if (cursor < useless_taper::kWaveformBins) {
+      for (int fill = bin + 1; fill < useless_taper::kWaveformBins; ++fill) {
+        x->state->record_preview_waveform[static_cast<size_t>(fill)].store(std::min(1.0f, blockPeak), std::memory_order_relaxed);
+      }
+    }
+    x->state->record_preview_valid.store(1, std::memory_order_relaxed);
   }
 
   const bool scrub_active = x->state->scrub_active;

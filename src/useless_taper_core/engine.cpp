@@ -1700,6 +1700,46 @@ std::array<float, kChannels> Engine::readMixAt(double timelineSample) const {
   return output;
 }
 
+std::array<float, kWaveformBins> Engine::waveformForTake(const Take& take) const {
+  const Source* source = findSource(take.sourceId);
+  if (source == nullptr) {
+    return {};
+  }
+  return waveformForSourceRange(source->startFrame + take.sourceStart, take.sourceLength);
+}
+
+std::array<float, kWaveformBins> Engine::waveformForSourceRange(int64_t sourceStartFrame, int64_t frames) const {
+  std::array<float, kWaveformBins> peaks{};
+  if (frames <= 0 || sourceStartFrame < 0 || sourceStartFrame >= static_cast<int64_t>(sourcePoolLeft_.size())) {
+    return peaks;
+  }
+
+  const int64_t availableFrames =
+      std::min<int64_t>(frames, static_cast<int64_t>(sourcePoolLeft_.size()) - sourceStartFrame);
+  if (availableFrames <= 0) {
+    return peaks;
+  }
+
+  for (int bin = 0; bin < kWaveformBins; ++bin) {
+    const int64_t binStart = (availableFrames * bin) / kWaveformBins;
+    int64_t binEnd = (availableFrames * (bin + 1)) / kWaveformBins;
+    if (binEnd <= binStart) {
+      binEnd = std::min<int64_t>(availableFrames, binStart + 1);
+    }
+    const int64_t span = std::max<int64_t>(1, binEnd - binStart);
+    const int64_t stride = std::max<int64_t>(1, span / 24);
+    float peak = 0.0f;
+    for (int64_t offset = binStart; offset < binEnd; offset += stride) {
+      const size_t frame = static_cast<size_t>(sourceStartFrame + offset);
+      const float left = frame < sourcePoolLeft_.size() ? std::abs(sourcePoolLeft_[frame]) : 0.0f;
+      const float right = frame < sourcePoolRight_.size() ? std::abs(sourcePoolRight_[frame]) : left;
+      peak = std::max(peak, std::max(left, right));
+    }
+    peaks[static_cast<size_t>(bin)] = std::min(1.0f, peak);
+  }
+  return peaks;
+}
+
 StereoBuffer Engine::renderTrack(int track, int64_t startSample, int64_t lengthSamples) const {
   StereoBuffer output;
   if (lengthSamples <= 0) {
@@ -1744,19 +1784,23 @@ Snapshot Engine::snapshot() const {
     if (!take.active || take.tapeId != transport_.activeTapeId) {
       continue;
     }
-    snap.takes.push_back({take.id,
-                          take.tapeId,
-                          take.track,
-                          take.start,
-                          take.length,
-                          take.sourceId,
-                          take.sourceStart,
-                          take.sourceLength,
-                          take.gain,
-                          take.pan,
-                          take.fadeIn,
-                          take.fadeOut,
-                          take.selected});
+    TakeSnapshot item{take.id,
+                      take.tapeId,
+                      take.track,
+                      take.start,
+                      take.length,
+                      take.sourceId,
+                      take.sourceStart,
+                      take.sourceLength,
+                      take.gain,
+                      take.pan,
+                      take.fadeIn,
+                      take.fadeOut,
+                      take.selected};
+    if (!recording_.active) {
+      item.waveform = waveformForTake(take);
+    }
+    snap.takes.push_back(item);
   }
 
   std::sort(snap.takes.begin(), snap.takes.end(), [](const TakeSnapshot& a, const TakeSnapshot& b) {
@@ -1784,19 +1828,21 @@ UiSnapshot Engine::uiSnapshot() const {
     if (!take.active || take.tapeId != transport_.activeTapeId || snap.takeCount >= kMaxTakes) {
       continue;
     }
-    snap.takes[static_cast<size_t>(snap.takeCount)] = {take.id,
-                                                       take.tapeId,
-                                                       take.track,
-                                                       take.start,
-                                                       take.length,
-                                                       take.sourceId,
-                                                       take.sourceStart,
-                                                       take.sourceLength,
-                                                       take.gain,
-                                                       take.pan,
-                                                       take.fadeIn,
-                                                       take.fadeOut,
-                                                       take.selected};
+    TakeSnapshot item{take.id,
+                      take.tapeId,
+                      take.track,
+                      take.start,
+                      take.length,
+                      take.sourceId,
+                      take.sourceStart,
+                      take.sourceLength,
+                      take.gain,
+                      take.pan,
+                      take.fadeIn,
+                      take.fadeOut,
+                      take.selected};
+    item.waveform = waveformForTake(take);
+    snap.takes[static_cast<size_t>(snap.takeCount)] = item;
     ++snap.takeCount;
   }
 

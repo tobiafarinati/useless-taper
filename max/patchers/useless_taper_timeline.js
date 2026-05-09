@@ -9,6 +9,8 @@ var playheadSample = 0;
 var activeTrack = 0;
 var selectedTakeId = 0;
 var takes = [];
+var waveforms = {};
+var recordingPreview = null;
 var tapeLengthSamples = 48000 * 60;
 var viewStartSample = 0;
 var viewLengthSamples = 48000 * 10;
@@ -35,10 +37,11 @@ var colors = {
   label: [0.78, 0.78, 0.70, 1],
   labelDim: [0.42, 0.46, 0.50, 1],
   cream: [0.80, 0.80, 0.72, 1],
-  take: [0.27, 0.42, 0.58, 1],
-  takeSelected: [0.94, 0.23, 0.13, 1],
-  takeStroke: [0.52, 0.66, 0.78, 1],
+  take: [0.73, 0.74, 0.67, 1],
+  takeSelected: [0.73, 0.74, 0.67, 1],
+  takeStroke: [0.73, 0.74, 0.67, 0],
   selectedStroke: [0.98, 0.36, 0.20, 1],
+  waveform: [0.0, 0.0, 0.0, 1],
   loop: [0.58, 0.39, 0.19, 1],
   playhead: [0.82, 0.82, 0.76, 1]
 };
@@ -48,6 +51,9 @@ function transport(playhead, track, selected, playing, recording, direction, spe
   activeTrack = Number(track) || 0;
   selectedTakeId = Number(selected) || 0;
   takes = [];
+  if (Number(recording) === 0) {
+    recordingPreview = null;
+  }
   mgraphics.redraw();
 }
 
@@ -59,6 +65,36 @@ function take(id, tapeId, track, start, length, sourceId, sourceStart, sourceLen
     length: Math.max(0, Number(length) || 0),
     selected: Number(selected) !== 0
   });
+  mgraphics.redraw();
+}
+
+function waveform(id, count) {
+  var takeId = Number(id) || 0;
+  var binCount = Math.max(0, Number(count) || 0);
+  var peaks = [];
+  for (var i = 0; i < binCount; i++) {
+    peaks.push(Math.max(0, Math.min(1, Number(arguments[2 + i]) || 0)));
+  }
+  if (takeId > 0) {
+    waveforms[takeId] = peaks;
+  }
+  mgraphics.redraw();
+}
+
+function recording(track, start, length, count) {
+  var binCount = Math.max(0, Number(count) || 0);
+  var peaks = [];
+  for (var i = 0; i < binCount; i++) {
+    peaks.push(Math.max(0, Math.min(1, Number(arguments[4 + i]) || 0)));
+  }
+  recordingPreview = {
+    id: -1,
+    track: Number(track) || 0,
+    start: Number(start) || 0,
+    length: Math.max(0, Number(length) || 0),
+    selected: false,
+    waveform: peaks
+  };
   mgraphics.redraw();
 }
 
@@ -396,6 +432,7 @@ function paint() {
     mgraphics.show_text(label);
   }
 
+  var selectedOutlines = [];
   for (var j = 0; j < takes.length; j++) {
     var item = takes[j];
     var rect = takeRect(item, metrics);
@@ -407,10 +444,28 @@ function paint() {
 
     setColor(selected ? colors.takeSelected : colors.take);
     fillRoundedRect(clipped.x, clipped.y, clipped.w, clipped.h, 5);
+    drawWaveform(item, rect, clipped, waveforms[item.id] || [], metrics, selected ? 2 : 0);
 
-    setColor(selected ? colors.selectedStroke : colors.takeStroke);
-    mgraphics.set_line_width(selected ? 2 : 1);
-    strokeRoundedRect(clipped.x, clipped.y, clipped.w, clipped.h, 5);
+    if (selected) {
+      selectedOutlines.push(clipped);
+    }
+  }
+
+  if (recordingPreview && recordingPreview.length > 0) {
+    var recordingRect = takeRect(recordingPreview, metrics);
+    var clippedRecording = clipRectToTimeline(recordingRect, metrics);
+    if (clippedRecording.w > 0) {
+      setColor(colors.take);
+      fillRoundedRect(clippedRecording.x, clippedRecording.y, clippedRecording.w, clippedRecording.h, 5);
+      drawWaveform(recordingPreview, recordingRect, clippedRecording, recordingPreview.waveform || [], metrics, 0);
+    }
+  }
+
+  for (var outlineIndex = 0; outlineIndex < selectedOutlines.length; outlineIndex++) {
+    var outline = selectedOutlines[outlineIndex];
+    setColor(colors.selectedStroke);
+    mgraphics.set_line_width(2);
+    strokeRoundedRect(outline.x, outline.y, outline.w, outline.h, 5);
   }
 
   if (loopEnabled && loopEndSample > loopStartSample) {
@@ -440,9 +495,9 @@ function takeRect(item, metrics) {
   var endX = timelineX + ((item.start + item.length - viewStartSample) / viewLengthSamples) * timelineW;
   return {
     x: startX,
-    y: metrics.lanesY + item.track * (laneHeight + laneGap) + 4,
+    y: metrics.lanesY + item.track * (laneHeight + laneGap),
     w: Math.max(2, endX - startX),
-    h: Math.max(2, laneHeight - 8)
+    h: Math.max(2, laneHeight)
   };
 }
 
@@ -457,6 +512,73 @@ function clipRectToTimeline(rect, metrics) {
     w: x2 - x1,
     h: rect.h
   };
+}
+
+function drawWaveform(item, rect, clipped, peaks, metrics, outlineWidth) {
+  if (!peaks || peaks.length <= 0 || clipped.w <= 0 || clipped.h <= 0 || item.length <= 0) {
+    drawWaveformBaseline(clipped, outlineWidth);
+    return;
+  }
+  var columns = Math.max(2, Math.min(220, Math.floor(clipped.w)));
+  var midY = clipped.y + clipped.h * 0.5;
+  var inset = Math.max(0, (Number(outlineWidth) || 0) * 0.5);
+  var amp = Math.max(1, clipped.h * 0.5 - inset);
+  var top = [];
+  var bottom = [];
+
+  for (var i = 0; i <= columns; i++) {
+    var x = clipped.x + (clipped.w * i) / columns;
+    var sample = viewStartSample + ((x - metrics.timelineX) / metrics.timelineW) * viewLengthSamples;
+    var ratio = Math.max(0, Math.min(1, (sample - item.start) / item.length));
+    var peak = peakAt(peaks, ratio);
+    var shaped = Math.pow(Math.max(0, Math.min(1, peak)), 0.72);
+    top.push([x, midY - shaped * amp]);
+    bottom.push([x, midY + shaped * amp]);
+  }
+
+  setColor(colors.waveform);
+  mgraphics.new_path();
+  mgraphics.move_to(top[0][0], top[0][1]);
+  for (var t = 1; t < top.length; t++) {
+    mgraphics.line_to(top[t][0], top[t][1]);
+  }
+  for (var b = bottom.length - 1; b >= 0; b--) {
+    mgraphics.line_to(bottom[b][0], bottom[b][1]);
+  }
+  mgraphics.close_path();
+  mgraphics.fill();
+
+  if (maxPeak(peaks) < 0.015) {
+    drawWaveformBaseline(clipped, outlineWidth);
+  }
+}
+
+function drawWaveformBaseline(rect, outlineWidth) {
+  setColor(colors.waveform);
+  mgraphics.set_line_width(1);
+  var y = rect.y + rect.h * 0.5;
+  mgraphics.move_to(rect.x, y);
+  mgraphics.line_to(rect.x + rect.w, y);
+  mgraphics.stroke();
+}
+
+function peakAt(peaks, ratio) {
+  if (peaks.length <= 0) {
+    return 0;
+  }
+  var pos = ratio * (peaks.length - 1);
+  var i0 = Math.floor(pos);
+  var i1 = Math.min(peaks.length - 1, i0 + 1);
+  var frac = pos - i0;
+  return peaks[i0] + (peaks[i1] - peaks[i0]) * frac;
+}
+
+function maxPeak(peaks) {
+  var peak = 0;
+  for (var i = 0; i < peaks.length; i++) {
+    peak = Math.max(peak, peaks[i]);
+  }
+  return peak;
 }
 
 function fillRoundedRect(x, y, w, h, r) {

@@ -15,6 +15,7 @@ constexpr int kMaxSources = 512;
 constexpr int kUndoLevels = 7;
 constexpr int kEventQueueSize = 128;
 constexpr int kMaxRecordSegments = 512;
+constexpr int kWaveformBins = 48;
 
 enum class ErrorCode {
   Ok,
@@ -79,6 +80,8 @@ struct TakeSnapshot {
   int64_t fadeInSamples = 0;
   int64_t fadeOutSamples = 0;
   bool selected = false;
+  std::array<float, kWaveformBins> waveform{};
+  int waveformBinCount = kWaveformBins;
 };
 
 struct Snapshot {
@@ -94,6 +97,12 @@ struct UiSnapshot {
   std::array<TrackMixer, kTracks> mixer;
   std::array<TakeSnapshot, kMaxTakes> takes;
   int takeCount = 0;
+  bool recordingPreviewValid = false;
+  int recordingPreviewTrack = 0;
+  int64_t recordingPreviewStartSample = 0;
+  int64_t recordingPreviewLengthSamples = 0;
+  std::array<float, kWaveformBins> recordingPreviewWaveform{};
+  int recordingPreviewWaveformBinCount = kWaveformBins;
   bool clipboardValid = false;
   int64_t clipboardLengthSamples = 0;
   bool canUndo = false;
@@ -284,6 +293,8 @@ private:
   [[nodiscard]] bool overlapsExistingTakeExcept(int excludedTakeId, int track, int64_t startSample, int64_t endSample) const;
   [[nodiscard]] std::array<float, kChannels> readAtInterpolated(int track, double timelineSample) const;
   [[nodiscard]] std::array<float, kChannels> readMixAt(double timelineSample) const;
+  [[nodiscard]] std::array<float, kWaveformBins> waveformForTake(const Take& take) const;
+  [[nodiscard]] std::array<float, kWaveformBins> waveformForSourceRange(int64_t sourceStartFrame, int64_t frames) const;
   [[nodiscard]] int64_t activeTapeContentEnd() const;
   [[nodiscard]] int freeSourceSlot() const;
   [[nodiscard]] int freeTakeSlot() const;

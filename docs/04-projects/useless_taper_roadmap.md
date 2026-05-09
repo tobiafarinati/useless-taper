@@ -230,8 +230,10 @@ Recording over a take sounds like overdub and leaves editable take boundaries.
 - [x] Max UI official `live.dial` encoder-style varispeed control.
 - [x] C++/Max realtime varispeed playback interpolation.
 - [x] Manual Max validation of reverse playback and continuous varispeed playback.
-- [ ] C++/Max reverse recording behavior.
-- [ ] C++/Max varispeed recording source/tape-time mapping.
+- [x] C++/Max reverse recording behavior.
+- [x] C++/Max varispeed recording source/tape-time mapping.
+- [x] C++/Max reverse and varispeed changes while recording.
+- [x] C++/Max dynamic varispeed recording commits as one interpolated rendered region instead of micro-regions.
 - [ ] Tape-style quality/color changes with speed.
 - [ ] Fixed speed steps with modifier.
 - [x] Pure JS reverse is transport direction, not an effect.
@@ -360,6 +362,7 @@ The tape behaves as a 4-track machine.
 - [x] Implement C++ split/lift/drop/join metadata.
 - [x] Implement C++ undo deltas.
 - [x] Implement C++ loop/overdub commit-at-stop.
+- [x] Implement C++/Max reverse and varispeed recording, including dynamic speed/direction changes during record.
 - [x] Implement rendered editor operations in non-realtime C++/Max path.
 - [x] Add bounded snapshot/event API for Max UI.
 - [x] Add Max UI v0 diagnostic patcher using snapshot output only.
@@ -368,6 +371,8 @@ The tape behaves as a 4-track machine.
 - [x] Implement Max UI v0 stable timeline viewport with wheel zoom and horizontal pan.
 - [x] Implement Max UI v0 loop bar/toggle/drag/resize visuals.
 - [x] Implement hidden Max audio autostart using `ezdac~` plus `adstatus switch`.
+- [x] Implement bounded C++ waveform peak snapshots and Max JSUI waveform rendering, including live record preview.
+- [x] Implement selected-region outline as a top overlay pass so selected regions stay visually above adjacent regions.
 
 Pass condition:
 
