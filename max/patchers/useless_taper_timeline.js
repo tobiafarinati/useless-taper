@@ -19,6 +19,10 @@ var scrubDown = false;
 var loopEnabled = false;
 var loopStartSample = 0;
 var loopEndSample = 0;
+var gridBpm = 120;
+var gridBeatsPerBar = 4;
+var gridBeatUnit = 4;
+var gridMode = 0;
 var loopDragActive = false;
 var loopDragMode = "";
 var loopDragStartSample = 0;
@@ -38,7 +42,7 @@ var colors = {
   bg: [0.0, 0.0, 0.0, 1],
   panel: [0.08, 0.075, 0.065, 1],
   lane: [0.12, 0.105, 0.09, 1],
-  laneActive: [0.18, 0.17, 0.15, 1],
+  laneActive: [0.16, 0.16, 0.16, 1],
   label: [0.78, 0.78, 0.70, 1],
   labelDim: [0.42, 0.46, 0.50, 1],
   cream: [0.80, 0.80, 0.72, 1],
@@ -47,7 +51,8 @@ var colors = {
   takeStroke: [0.73, 0.74, 0.67, 0],
   selectedStroke: [0.98, 0.36, 0.20, 1],
   waveform: [0.0, 0.0, 0.0, 1],
-  loop: [0.58, 0.39, 0.19, 1],
+  loop: [0.58, 0.39, 0.19, 0.62],
+  grid: [0.62, 0.62, 0.62, 1],
   playhead: [0.62, 0.62, 0.62, 1],
   transferTarget: [0.98, 0.36, 0.20, 1],
   transferSource: [0.28, 0.58, 0.95, 1]
@@ -113,6 +118,13 @@ function loop(enabled, start, end) {
   loopEnabled = Number(enabled) !== 0;
   loopStartSample = Math.max(0, Number(start) || 0);
   loopEndSample = Math.max(loopStartSample, Number(end) || 0);
+  mgraphics.redraw();
+}
+function grid(bpm, beatsPerBar, beatUnit, mode) {
+  gridBpm = Math.max(1, Number(bpm) || 120);
+  gridBeatsPerBar = Math.max(1, Math.floor(Number(beatsPerBar) || 4));
+  gridBeatUnit = Math.max(1, Math.floor(Number(beatUnit) || 4));
+  gridMode = Math.max(0, Math.min(2, Math.floor(Number(mode) || 0)));
   mgraphics.redraw();
 }
 function transfer(mode, target, sourceMask, phase) {
@@ -431,6 +443,8 @@ function paint() {
   var knobX = loopEnabled ? timelineX - 8 - knobSize : pad + 2;
   fillRoundedRect(knobX, pad + 2, knobSize, knobSize, 3);
 
+  drawGrid(metrics);
+
   if (loopEnabled && loopEndSample > loopStartSample) {
     var loopRect = clipRectToTimeline({
       x: xFromSample(loopStartSample, metrics),
@@ -450,10 +464,10 @@ function paint() {
     setColor(isActive ? colors.laneActive : colors.panel);
     fillRoundedRect(pad, y, timelineX - pad - 4, laneHeight, 6);
 
-    setColor(isActive ? colors.laneActive : colors.lane);
+    setColor(isActive ? colors.laneActive : colors.panel);
     fillRoundedRect(timelineX, y, timelineW, laneHeight, 6);
 
-    setColor(isActive ? colors.label : colors.labelDim);
+    setColor(isActive ? colors.playhead : colors.labelDim);
     mgraphics.select_font_face("Arial");
     mgraphics.set_font_size(10);
     var label = "T" + (lane + 1);
@@ -538,6 +552,43 @@ function drawTransferTrackOutline(lane, x, y, w, h) {
     setColor(colors.transferSource);
     mgraphics.set_line_width(isSource ? 2 : 1.5);
     strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 6);
+  }
+}
+
+function drawGrid(metrics) {
+  if (gridBpm <= 0) {
+    return;
+  }
+  var beatSamples = (48000 * 60) / gridBpm;
+  var barSamples = beatSamples * Math.max(1, gridBeatsPerBar);
+  var wholeSamples = beatSamples * Math.max(1, gridBeatUnit);
+  if (beatSamples <= 0 || barSamples <= 0 || wholeSamples <= 0) {
+    return;
+  }
+  var denominators = [64, 32, 16, 8, 4, 2, 1];
+  var denominator = 1;
+  for (var i = 0; i < denominators.length; i++) {
+    var candidate = denominators[i];
+    var candidateStep = wholeSamples / candidate;
+    if ((candidateStep / viewLengthSamples) * metrics.timelineW >= 10) {
+      denominator = candidate;
+      break;
+    }
+  }
+  var step = wholeSamples / denominator;
+  var first = Math.ceil(viewStartSample / step) * step;
+  for (var sample = first; sample <= viewEndSample; sample += step) {
+    var isBar = barSamples > 0 && Math.abs(sample / barSamples - Math.round(sample / barSamples)) < 0.0001;
+    var isBeat = beatSamples > 0 && Math.abs(sample / beatSamples - Math.round(sample / beatSamples)) < 0.0001;
+    var x = xFromSample(sample, metrics);
+    var lineHeight = metrics.loopBarHeight * (isBar ? 1.0 : (isBeat ? 0.72 : 0.42));
+    var y2 = metrics.pad + metrics.loopBarHeight;
+    var y1 = y2 - lineHeight;
+    setColor(colors.grid);
+    mgraphics.set_line_width(isBar ? 1.4 : 1);
+    mgraphics.move_to(x, y1);
+    mgraphics.line_to(x, y2);
+    mgraphics.stroke();
   }
 }
 

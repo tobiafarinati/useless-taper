@@ -12,6 +12,7 @@ namespace {
 
 constexpr int64_t kAutoFadeSamples = 64;
 constexpr std::array<uint8_t, 8> kProjectMagic{{'U', 'T', 'P', 'R', 'J', '0', '0', '1'}};
+constexpr uint32_t kGridChunkMagic = 0x44524947u;
 
 float clampPan(float value) {
   return std::max(-1.0f, std::min(1.0f, value));
@@ -213,6 +214,58 @@ void writeMixer(std::vector<uint8_t>& bytes, const TrackMixer& mixer) {
   writeFloat(bytes, mixer.pan);
   writeU8(bytes, mixer.mute ? 1 : 0);
   writeU8(bytes, mixer.solo ? 1 : 0);
+}
+
+void writeGrid(std::vector<uint8_t>& bytes, const TapeGrid& grid) {
+  writeDouble(bytes, grid.bpm);
+  writeI32(bytes, grid.beatsPerBar);
+  writeI32(bytes, grid.beatUnit);
+  writeI32(bytes, static_cast<int32_t>(grid.mode));
+}
+
+bool readGrid(ByteReader& reader, TapeGrid* grid) {
+  if (grid == nullptr) {
+    return false;
+  }
+  int32_t beatsPerBar = 0;
+  int32_t beatUnit = 0;
+  int32_t mode = 0;
+  if (!reader.readDouble(&grid->bpm) || !reader.readI32(&beatsPerBar) || !reader.readI32(&beatUnit) ||
+      !reader.readI32(&mode)) {
+    return false;
+  }
+  grid->beatsPerBar = beatsPerBar;
+  grid->beatUnit = beatUnit;
+  grid->mode = static_cast<GridMode>(mode);
+  return true;
+}
+
+bool validGrid(const TapeGrid& grid) {
+  const int mode = static_cast<int>(grid.mode);
+  return std::isfinite(grid.bpm) && grid.bpm > 0.0 && grid.beatsPerBar > 0 && grid.beatUnit > 0 &&
+         mode >= static_cast<int>(GridMode::Off) && mode <= static_cast<int>(GridMode::Bar);
+}
+
+int snapGridDivision(int denominator) {
+  if (denominator <= 1) {
+    return 1;
+  }
+  if (denominator <= 2) {
+    return 2;
+  }
+  if (denominator <= 4) {
+    return 4;
+  }
+  if (denominator <= 8) {
+    return 8;
+  }
+  if (denominator <= 16) {
+    return 16;
+  }
+  if (denominator <= 32) {
+    return 32;
+  }
+  return 64;
 }
 
 bool readMixer(ByteReader& reader, TrackMixer* mixer) {
@@ -893,6 +946,52 @@ Result Engine::setTrackMixer(int track, const TrackMixer& mixer) {
   return {};
 }
 
+Result Engine::setTapeGrid(int tapeId, const TapeGrid& grid) {
+  if (tapeId < 0 || tapeId >= kMaxTapes || !validGrid(grid)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  grids_[static_cast<size_t>(tapeId)] = grid;
+  return {};
+}
+
+int64_t Engine::gridStepSamples(GridMode mode) const {
+  const TapeGrid& grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
+  const GridMode resolved = mode == GridMode::Off ? grid.mode : mode;
+  if (resolved == GridMode::Off || grid.bpm <= 0.0) {
+    return 0;
+  }
+  const double beatSamples = (static_cast<double>(sampleRate_) * 60.0) / grid.bpm;
+  const double step = resolved == GridMode::Bar ? beatSamples * static_cast<double>(std::max(1, grid.beatsPerBar))
+                                                : beatSamples;
+  return std::max<int64_t>(1, static_cast<int64_t>(std::llround(step)));
+}
+
+int64_t Engine::gridDivisionStepSamples(int denominator) const {
+  const TapeGrid& grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
+  if (denominator == 0) {
+    return gridStepSamples(GridMode::Bar);
+  }
+  if (grid.bpm <= 0.0 || grid.beatUnit <= 0) {
+    return 0;
+  }
+  const int snappedDenominator = snapGridDivision(denominator);
+  const double beatSamples = (static_cast<double>(sampleRate_) * 60.0) / grid.bpm;
+  const double wholeNoteSamples = beatSamples * static_cast<double>(grid.beatUnit);
+  return std::max<int64_t>(1, static_cast<int64_t>(
+                                  std::llround(wholeNoteSamples / static_cast<double>(snappedDenominator))));
+}
+
+Result Engine::jumpByGrid(int steps, GridMode mode) {
+  const int64_t step = gridStepSamples(mode);
+  if (step <= 0) {
+    return {ErrorCode::InvalidState};
+  }
+  const int64_t delta = step * static_cast<int64_t>(steps);
+  transport_.playheadSample = std::max<int64_t>(0, std::min<int64_t>(tapeLengthSamples_, transport_.playheadSample + delta));
+  syncPlaybackPositionToTransport();
+  return {};
+}
+
 Result Engine::advanceTransport(int64_t frames) {
   if (frames < 0) {
     return {ErrorCode::InvalidArgument};
@@ -1038,6 +1137,194 @@ Result Engine::splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, 
 
 Result Engine::splitSelectedAtPlayhead(int* leftTakeIdOut, int* rightTakeIdOut) {
   return splitTakeAt(transport_.selectedTakeId, transport_.playheadSample, leftTakeIdOut, rightTakeIdOut);
+}
+
+Result Engine::splitSelectedByGrid(GridMode mode) {
+  const TapeGrid& grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
+  if (mode == GridMode::Bar) {
+    return splitSelectedByGridDivision(0);
+  }
+  if (mode == GridMode::Beat || (mode == GridMode::Off && grid.mode == GridMode::Beat)) {
+    return splitSelectedByGridDivision(grid.beatUnit);
+  }
+  if (mode == GridMode::Off && grid.mode == GridMode::Bar) {
+    return splitSelectedByGridDivision(0);
+  }
+  return {ErrorCode::InvalidState};
+}
+
+Result Engine::splitSelectedByGridDivision(int denominator) {
+  const int64_t step = gridDivisionStepSamples(denominator);
+  if (step <= 0) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  std::vector<Take> selected;
+  for (const Take& take : takes_) {
+    if (take.active && take.tapeId == transport_.activeTapeId && take.selected) {
+      selected.push_back(take);
+    }
+  }
+  if (selected.empty()) {
+    const Take* take = findTake(transport_.selectedTakeId);
+    if (take != nullptr && take->active && take->tapeId == transport_.activeTapeId) {
+      selected.push_back(*take);
+    }
+  }
+  if (selected.empty()) {
+    return {ErrorCode::TakeNotFound};
+  }
+
+  std::sort(selected.begin(), selected.end(), [](const Take& a, const Take& b) {
+    if (a.start != b.start) {
+      return a.start < b.start;
+    }
+    return a.id < b.id;
+  });
+
+  const int track = selected[0].track;
+  for (const Take& take : selected) {
+    if (take.track != track) {
+      return {ErrorCode::InvalidArgument};
+    }
+  }
+
+  std::vector<int64_t> points;
+  for (const Take& take : selected) {
+    const int64_t end = take.start + take.length;
+    int64_t point = ((take.start + 1 + step - 1) / step) * step;
+    while (point < end) {
+      points.push_back(point);
+      point += step;
+    }
+  }
+
+  int splitCount = 0;
+  int affectedCount = 0;
+  for (const Take& take : selected) {
+    int takeSplits = 0;
+    const int64_t end = take.start + take.length;
+    int64_t point = ((take.start + 1 + step - 1) / step) * step;
+    while (point < end) {
+      ++takeSplits;
+      point += step;
+    }
+    if (takeSplits > 0) {
+      ++affectedCount;
+      splitCount += takeSplits;
+    }
+  }
+  if (splitCount <= 0) {
+    return {ErrorCode::InvalidSplit};
+  }
+  if (affectedCount + splitCount > static_cast<int>(UndoDelta{}.takeChanges.size())) {
+    return {ErrorCode::InvalidArgument};
+  }
+  int freeSlots = 0;
+  for (const Take& take : takes_) {
+    if (!take.active) {
+      ++freeSlots;
+    }
+  }
+  if (freeSlots < splitCount) {
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+
+  UndoDelta delta;
+  delta.beforeTransport = transport_;
+  delta.beforeClipboard = clipboard_;
+  int changeIndex = 0;
+  int lastTakeId = 0;
+
+  for (const Take& original : selected) {
+    std::vector<int64_t> boundaries;
+    boundaries.push_back(original.start);
+    const int64_t originalEnd = original.start + original.length;
+    int64_t point = ((original.start + 1 + step - 1) / step) * step;
+    while (point < originalEnd) {
+      boundaries.push_back(point);
+      point += step;
+    }
+    boundaries.push_back(originalEnd);
+    if (boundaries.size() <= 2) {
+      continue;
+    }
+
+    Take* take = findTake(original.id);
+    if (take == nullptr || !take->active) {
+      applyDeltaBefore(delta);
+      return {ErrorCode::TakeNotFound};
+    }
+
+    delta.takeChanges[static_cast<size_t>(changeIndex)] = {original.id, captureTakeState(original.id), {}};
+    ++changeIndex;
+
+    for (size_t i = 0; i + 1 < boundaries.size(); ++i) {
+      const int64_t segmentStart = boundaries[i];
+      const int64_t segmentEnd = boundaries[i + 1];
+      const int64_t segmentLength = segmentEnd - segmentStart;
+      const int64_t sourceOffsetStart =
+          std::max<int64_t>(0, static_cast<int64_t>(std::llround(static_cast<double>(original.sourceLength) *
+                                                                static_cast<double>(segmentStart - original.start) /
+                                                                static_cast<double>(original.length))));
+      const int64_t sourceOffsetEnd =
+          i + 2 == boundaries.size()
+              ? original.sourceLength
+              : std::max<int64_t>(sourceOffsetStart + 1,
+                                  static_cast<int64_t>(std::llround(static_cast<double>(original.sourceLength) *
+                                                                    static_cast<double>(segmentEnd - original.start) /
+                                                                    static_cast<double>(original.length))));
+      const int64_t sourceLength = sourceOffsetEnd - sourceOffsetStart;
+      if (segmentLength <= 0 || sourceLength <= 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::InvalidSplit};
+      }
+
+      Take* target = nullptr;
+      int targetId = original.id;
+      if (i == 0) {
+        target = take;
+      } else {
+        const int slot = freeTakeSlot();
+        if (slot < 0) {
+          applyDeltaBefore(delta);
+          return {ErrorCode::NoFreeTakeSlot};
+        }
+        targetId = nextTakeId_++;
+        target = &takes_[static_cast<size_t>(slot)];
+        *target = original;
+        target->id = targetId;
+        delta.takeChanges[static_cast<size_t>(changeIndex)] = {targetId, {}, {}};
+        ++changeIndex;
+      }
+
+      target->start = segmentStart;
+      target->length = segmentLength;
+      target->sourceStart = original.sourceStart + sourceOffsetStart;
+      target->sourceLength = sourceLength;
+      target->fadeIn = i == 0 ? original.fadeIn : autoFadeForLength(segmentLength);
+      target->fadeOut = i + 2 == boundaries.size() ? original.fadeOut : autoFadeForLength(segmentLength);
+      target->selected = true;
+      lastTakeId = targetId;
+    }
+
+    for (int i = 0; i < changeIndex; ++i) {
+      if (delta.takeChanges[static_cast<size_t>(i)].after.present) {
+        continue;
+      }
+      delta.takeChanges[static_cast<size_t>(i)].after =
+          captureTakeState(delta.takeChanges[static_cast<size_t>(i)].id);
+    }
+  }
+
+  delta.takeChangeCount = changeIndex;
+  if (lastTakeId > 0) {
+    transport_.selectedTakeId = lastTakeId;
+  }
+  delta.afterTransport = transport_;
+  delta.afterClipboard = clipboard_;
+  pushUndo(delta);
+  return {};
 }
 
 Result Engine::liftSelectedTake() {
@@ -1910,16 +2197,6 @@ Result Engine::reverseSelectedTake(int* takeIdOut) {
     if (sourceSlot < 0) {
       return {ErrorCode::NoFreeSourceSlot};
     }
-    int freeSlots = 0;
-    for (const Take& take : takes_) {
-      if (!take.active) {
-        ++freeSlots;
-      }
-    }
-    if (freeSlots + static_cast<int>(selected.size()) < static_cast<int>(selected.size())) {
-      return {ErrorCode::NoFreeTakeSlot};
-    }
-
     UndoDelta delta;
     delta.beforeTransport = transport_;
     delta.beforeClipboard = clipboard_;
@@ -1927,8 +2204,8 @@ Result Engine::reverseSelectedTake(int* takeIdOut) {
 
     std::vector<float> renderedLeft;
     std::vector<float> renderedRight;
-    std::array<int64_t, 8> sourceStarts{};
-    std::array<Take, 8> originalTakes{};
+    std::vector<int64_t> sourceStarts(selected.size(), 0);
+    std::vector<Take> originalTakes(selected.size());
     int changeIndex = 0;
     for (size_t i = 0; i < selected.size(); ++i) {
       const Take* take = selected[i];
@@ -2503,6 +2780,7 @@ Snapshot Engine::snapshot() const {
   Snapshot snap;
   snap.transport = transport_;
   snap.mixer = mixer_;
+  snap.grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
   snap.canUndo = undoDepth_ > 0;
   snap.canRedo = redoDepth_ > 0;
   for (const Take& take : takes_) {
@@ -2544,6 +2822,7 @@ UiSnapshot Engine::uiSnapshot() const {
   UiSnapshot snap;
   snap.transport = transport_;
   snap.mixer = mixer_;
+  snap.grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
   snap.clipboardValid = clipboard_.valid;
   snap.clipboardLengthSamples = clipboard_.valid ? clipboard_.length : 0;
   snap.canUndo = undoDepth_ > 0;
@@ -2593,6 +2872,7 @@ ProjectData Engine::exportProject() const {
   project.transport.isPlaying = false;
   project.transport.isRecording = false;
   project.mixer = mixer_;
+  project.grids = grids_;
 
   for (const Source& source : sources_) {
     if (!source.active) {
@@ -2642,6 +2922,10 @@ std::vector<uint8_t> Engine::exportProjectBytes() const {
   writeTransport(bytes, project.transport);
   for (const TrackMixer& track : project.mixer) {
     writeMixer(bytes, track);
+  }
+  writeU32(bytes, kGridChunkMagic);
+  for (const TapeGrid& grid : project.grids) {
+    writeGrid(bytes, grid);
   }
   writeU32(bytes, static_cast<uint32_t>(project.sources.size()));
   for (const ProjectSourceData& source : project.sources) {
@@ -2698,6 +2982,11 @@ Result Engine::restoreProject(const ProjectData& project) {
 
   for (const TrackMixer& track : project.mixer) {
     if (!std::isfinite(track.level) || !std::isfinite(track.pan) || track.pan < -1.0f || track.pan > 1.0f) {
+      return {ErrorCode::InvalidArgument};
+    }
+  }
+  for (const TapeGrid& grid : project.grids) {
+    if (!validGrid(grid)) {
       return {ErrorCode::InvalidArgument};
     }
   }
@@ -2769,6 +3058,7 @@ Result Engine::restoreProject(const ProjectData& project) {
   transport_.isPlaying = false;
   transport_.isRecording = false;
   mixer_ = project.mixer;
+  grids_ = project.grids;
   recording_ = {};
   clipboard_ = {};
   sources_ = {};
@@ -2841,6 +3131,28 @@ Result Engine::restoreProjectBytes(const std::vector<uint8_t>& bytes) {
   for (TrackMixer& track : project.mixer) {
     if (!readMixer(reader, &track)) {
       return {ErrorCode::InvalidArgument};
+    }
+  }
+  for (TapeGrid& grid : project.grids) {
+    grid = {};
+  }
+  if (reader.offset != reader.bytes.size()) {
+    const size_t beforeGrids = reader.offset;
+    uint32_t chunkMagic = 0;
+    if (!reader.readU32(&chunkMagic) || chunkMagic != kGridChunkMagic) {
+      reader.offset = beforeGrids;
+      project.grids = {};
+    } else {
+      bool gridsRead = true;
+      for (TapeGrid& grid : project.grids) {
+        if (!readGrid(reader, &grid)) {
+          gridsRead = false;
+          break;
+        }
+      }
+      if (!gridsRead) {
+        return {ErrorCode::InvalidArgument};
+      }
     }
   }
 

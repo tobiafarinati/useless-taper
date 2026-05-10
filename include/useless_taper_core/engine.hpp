@@ -16,7 +16,14 @@ constexpr int kUndoLevels = 7;
 constexpr int kEventQueueSize = 128;
 constexpr int kMaxRecordSegments = 512;
 constexpr int kWaveformBins = 48;
+constexpr int kMaxUndoTakeChanges = kMaxTakes;
 constexpr int kProjectFormatVersion = 1;
+
+enum class GridMode {
+  Off = 0,
+  Beat = 1,
+  Bar = 2,
+};
 
 enum class ErrorCode {
   Ok,
@@ -67,6 +74,13 @@ struct TrackMixer {
   bool solo = false;
 };
 
+struct TapeGrid {
+  double bpm = 120.0;
+  int beatsPerBar = 4;
+  int beatUnit = 4;
+  GridMode mode = GridMode::Off;
+};
+
 struct TakeSnapshot {
   int id = 0;
   int tapeId = 0;
@@ -88,6 +102,7 @@ struct TakeSnapshot {
 struct Snapshot {
   Transport transport;
   std::array<TrackMixer, kTracks> mixer;
+  TapeGrid grid;
   std::vector<TakeSnapshot> takes;
   bool canUndo = false;
   bool canRedo = false;
@@ -96,6 +111,7 @@ struct Snapshot {
 struct UiSnapshot {
   Transport transport;
   std::array<TrackMixer, kTracks> mixer;
+  TapeGrid grid;
   std::array<TakeSnapshot, kMaxTakes> takes;
   int takeCount = 0;
   bool recordingPreviewValid = false;
@@ -143,6 +159,7 @@ struct ProjectData {
   int64_t tapeLengthSamples = 48000 * 60;
   Transport transport;
   std::array<TrackMixer, kTracks> mixer;
+  std::array<TapeGrid, kMaxTapes> grids;
   std::vector<ProjectSourceData> sources;
   std::vector<ProjectTakeData> takes;
 };
@@ -188,12 +205,18 @@ public:
   Result stopRecord(int* takeIdOut);
   Result setLoop(int64_t startSample, int64_t endSample, bool enabled);
   Result setTrackMixer(int track, const TrackMixer& mixer);
+  Result setTapeGrid(int tapeId, const TapeGrid& grid);
+  [[nodiscard]] int64_t gridStepSamples(GridMode mode = GridMode::Off) const;
+  [[nodiscard]] int64_t gridDivisionStepSamples(int denominator) const;
+  Result jumpByGrid(int steps, GridMode mode = GridMode::Off);
   Result advanceTransport(int64_t frames);
   Result processPlaybackBlock(const AudioBlock& output);
   Result selectTake(int takeId);
   Result toggleTakeSelection(int takeId);
   Result splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, int* rightTakeIdOut);
   Result splitSelectedAtPlayhead(int* leftTakeIdOut, int* rightTakeIdOut);
+  Result splitSelectedByGrid(GridMode mode = GridMode::Off);
+  Result splitSelectedByGridDivision(int denominator);
   Result liftSelectedTake();
   Result dropClipboardAtPlayhead(int* takeIdOut);
   Result mergeDropClipboardAtPlayhead(int* takeIdOut);
@@ -316,7 +339,7 @@ private:
   };
 
   struct UndoDelta {
-    std::array<TakeChange, 8> takeChanges;
+    std::array<TakeChange, kMaxUndoTakeChanges> takeChanges;
     int takeChangeCount = 0;
     std::array<SourceChange, 2> sourceChanges;
     int sourceChangeCount = 0;
@@ -364,6 +387,7 @@ private:
   Recording recording_;
   ClipboardTake clipboard_;
   std::array<TrackMixer, kTracks> mixer_;
+  std::array<TapeGrid, kMaxTapes> grids_;
   std::array<Source, kMaxSources> sources_;
   std::array<Take, kMaxTakes> takes_;
   std::vector<float> sourcePoolLeft_;

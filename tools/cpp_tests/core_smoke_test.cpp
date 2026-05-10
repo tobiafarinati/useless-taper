@@ -8,9 +8,11 @@
 
 using useless_taper::Engine;
 using useless_taper::ErrorCode;
+using useless_taper::GridMode;
 using useless_taper::AudioBlock;
 using useless_taper::ConstAudioBlock;
 using useless_taper::ProjectData;
+using useless_taper::TapeGrid;
 using useless_taper::TrackMixer;
 
 namespace {
@@ -521,6 +523,42 @@ void testSplitSelectedTakeAtPlayhead() {
   expectNear(rendered.left[39], 49.0f, "split render last");
 }
 
+void testGridMetadataJumpAndSplit() {
+  Engine engine(100, 1000);
+  TapeGrid grid;
+  grid.bpm = 120.0;
+  grid.beatsPerBar = 2;
+  grid.mode = GridMode::Beat;
+  expect(engine.setTapeGrid(0, grid).ok(), "set grid");
+  expect(engine.gridStepSamples(GridMode::Beat) == 50, "beat grid step");
+  expect(engine.gridStepSamples(GridMode::Bar) == 100, "bar grid step");
+  expect(engine.gridDivisionStepSamples(8) == 25, "eighth-note grid division");
+  expect(engine.gridDivisionStepSamples(7) == 25, "grid division snaps to allowed denominator");
+  expect(engine.jumpByGrid(2, GridMode::Beat).ok(), "jump by beat");
+  expect(engine.transport().playheadSample == 100, "jump beat position");
+
+  const int sourceId = addSource(engine, 200);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 200, sourceId, 0, 200, &takeId).ok(), "grid split base take");
+  expect(engine.selectTake(takeId).ok(), "grid split select");
+  expect(engine.splitSelectedByGridDivision(8).ok(), "split selected by eighth notes");
+  const auto snap = engine.snapshot();
+  expect(snap.grid.bpm == 120.0 && snap.grid.beatsPerBar == 2 && snap.grid.mode == GridMode::Beat, "snapshot has grid");
+  expect(snap.takes.size() == 8, "grid split creates divided takes");
+  expect(snap.takes[0].startSample == 0 && snap.takes[0].lengthSamples == 25 &&
+             snap.takes[0].sourceStartSample == 0,
+         "grid split left metadata");
+  expect(snap.takes[4].startSample == 100 && snap.takes[4].lengthSamples == 25 &&
+             snap.takes[4].sourceStartSample == 100,
+         "grid split right metadata");
+  const auto rendered = engine.renderTrack(0, 132, 10);
+  for (size_t i = 0; i < rendered.left.size(); ++i) {
+    expectNear(rendered.left[i], static_cast<float>(132 + i), "grid split preserves audio");
+  }
+  expect(engine.undo().ok(), "grid split undo");
+  expect(engine.snapshot().takes.size() == 1, "grid split undo is one step");
+}
+
 void testLiftAndDropSelectedTake() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 16, 50.0f);
@@ -955,6 +993,27 @@ void testReverseSelectedTakesKeepsRegionsSeparate() {
   expectNear(undoRendered.left[8], 8.0f, "undo reverse separate second");
 }
 
+void testReverseManyGridSplitRegionsDoesNotOverflow() {
+  Engine engine(100, 1000);
+  TapeGrid grid;
+  grid.bpm = 120.0;
+  grid.beatsPerBar = 4;
+  grid.mode = GridMode::Beat;
+  expect(engine.setTapeGrid(0, grid).ok(), "reverse many set grid");
+  const int sourceId = addSource(engine, 192, 0.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 192, sourceId, 0, 192, &takeId).ok(), "reverse many base take");
+  expect(engine.selectTake(takeId).ok(), "reverse many select base");
+  expect(engine.splitSelectedByGridDivision(32).ok(), "reverse many split 32nds");
+  expect(engine.snapshot().takes.size() == 32, "reverse many split creates 32 regions");
+
+  int reversedId = 0;
+  expect(engine.reverseSelectedTake(&reversedId).ok(), "reverse many selected regions");
+  expect(engine.snapshot().takes.size() == 32, "reverse many keeps region count");
+  expect(engine.undo().ok(), "undo reverse many");
+  expect(engine.snapshot().takes.size() == 32, "undo reverse many restores split regions");
+}
+
 void testReverseSelectedTakeRejectsMultitrackSelection() {
   Engine engine(48000, 100);
   const int sourceId = addSource(engine, 16, 0.0f);
@@ -1102,6 +1161,11 @@ void testProjectExportRestoreRoundTrip() {
   mixer.level = 0.5f;
   mixer.pan = 0.25f;
   expect(engine.setTrackMixer(1, mixer).ok(), "project mixer");
+  TapeGrid grid;
+  grid.bpm = 90.0;
+  grid.beatsPerBar = 3;
+  grid.mode = GridMode::Bar;
+  expect(engine.setTapeGrid(0, grid).ok(), "project grid");
 
   const auto expected = engine.renderMix(0, 64);
   ProjectData project = engine.exportProject();
@@ -1115,6 +1179,9 @@ void testProjectExportRestoreRoundTrip() {
   expect(restored.transport().activeTrack == 1, "restored active track");
   expect(restored.transport().selectedTakeId == takeB, "restored selected take id");
   expect(restored.transport().loopEnabled, "restored loop enabled");
+  expect(restored.snapshot().grid.bpm == 90.0 && restored.snapshot().grid.beatsPerBar == 3 &&
+             restored.snapshot().grid.mode == GridMode::Bar,
+         "restored grid");
   expect(!restored.transport().isPlaying && !restored.transport().isRecording, "restored durable transport is stopped");
   expectBuffersNear(restored.renderMix(0, 64), expected, "restored render matches");
 
@@ -1208,6 +1275,7 @@ int main() {
   testRecordRejectsZeroLength();
   testOverdubSplitsAndCommitsPrintedAudio();
   testSplitSelectedTakeAtPlayhead();
+  testGridMetadataJumpAndSplit();
   testLiftAndDropSelectedTake();
   testDropReplacesOverlap();
   testDropMiddleSplitsCoveredTake();
@@ -1227,6 +1295,7 @@ int main() {
   testReverseSelectedTakeRendersVarispeedMapping();
   testReverseSelectedTakeUsesTransportSelectedTakeFallback();
   testReverseSelectedTakesKeepsRegionsSeparate();
+  testReverseManyGridSplitRegionsDoesNotOverflow();
   testReverseSelectedTakeRejectsMultitrackSelection();
   testUndoRedoRecordFirstTake();
   testUndoRedoOverdub();
@@ -1240,6 +1309,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "55/55 C++ core smoke tests passed\n";
+  std::cout << "57/57 C++ core smoke tests passed\n";
   return 0;
 }

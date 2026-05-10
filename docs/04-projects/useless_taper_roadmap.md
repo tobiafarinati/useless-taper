@@ -15,10 +15,11 @@ These are the active priorities for the C++/Max product path. The pure JS engine
    - [ ] Manual Max validation: record, select, reverse, play, undo, redo, save, load.
 
 2. Grid as a first-class performance/editing surface.
-   - [ ] C++ active tape grid metadata and beat/bar navigation, using the JS oracle behavior as reference.
-   - [ ] Max UI grid controls for tempo, beats-per-bar, and beat/bar mode.
-   - [ ] Max timeline grid rendering at usable zoom levels.
-   - [ ] C++/Max split selected region by grid, cutting only at beat/bar markers without moving audio.
+   - [x] C++ active tape grid metadata and beat/bar navigation, using the JS oracle behavior as reference.
+   - [x] Max UI grid controls for tempo, beats-per-bar, bar jump, and musical edit division up to `1/64`.
+   - [x] Max timeline grid rendering at usable zoom levels.
+   - [x] C++/Max split selected region by grid, cutting only at grid-division markers without moving audio.
+   - [x] Grid split is one undo gesture and reverse of many grid-split regions is covered by C++ regression tests.
    - [ ] Manual Max validation for grid visibility, grid navigation, and grid split.
 
 3. Chop tied to the grid.
@@ -298,9 +299,9 @@ Recording over a take sounds like overdub and leaves editable take boundaries.
 - [x] Pure JS tape grid metadata command.
 - [x] Pure JS beat/bar navigation from per-tape tempo/grid.
 - [x] Pure JS grid split cuts selected range at beat/bar markers without moving audio.
-- [ ] C++/Max tape grid metadata and beat/bar navigation.
-- [ ] Max timeline grid rendering.
-- [ ] C++/Max grid split selected region.
+- [x] C++/Max tape grid metadata and beat/bar navigation.
+- [x] Max timeline grid rendering.
+- [x] C++/Max grid split selected region.
 - [x] Pure JS bounce can print live speed changes into the destination track.
 
 Pass condition:

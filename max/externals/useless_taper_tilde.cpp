@@ -13,6 +13,8 @@ namespace {
 using namespace c74::max;
 using useless_taper::Engine;
 using useless_taper::ErrorCode;
+using useless_taper::GridMode;
+using useless_taper::TapeGrid;
 
 struct State;
 
@@ -141,6 +143,38 @@ std::array<float, 2> read_mix_linear(const Engine& engine, double position) {
   const auto a = engine.readMixAt(sample0);
   const auto b = engine.readMixAt(sample1);
   return {a[0] + static_cast<float>((b[0] - a[0]) * frac), a[1] + static_cast<float>((b[1] - a[1]) * frac)};
+}
+
+GridMode grid_mode_from_long(long value) {
+  if (value == 2) {
+    return GridMode::Bar;
+  }
+  if (value == 1) {
+    return GridMode::Beat;
+  }
+  return GridMode::Off;
+}
+
+int grid_division_from_long(long value) {
+  if (value <= 1) {
+    return 1;
+  }
+  if (value <= 2) {
+    return 2;
+  }
+  if (value <= 4) {
+    return 4;
+  }
+  if (value <= 8) {
+    return 8;
+  }
+  if (value <= 16) {
+    return 16;
+  }
+  if (value <= 32) {
+    return 32;
+  }
+  return 64;
 }
 
 bool try_commit_record(t_useless_taper* x, const char* command) {
@@ -567,6 +601,36 @@ void useless_taper_split(t_useless_taper* x) {
   }
 }
 
+void useless_taper_grid(t_useless_taper* x, double bpm, long beats_per_bar, long mode) {
+  TapeGrid grid;
+  grid.bpm = bpm;
+  grid.beatsPerBar = static_cast<int>(beats_per_bar);
+  grid.beatUnit = 4;
+  grid.mode = grid_mode_from_long(mode);
+  const int tapeId = x->state->engine.transport().activeTapeId;
+  const auto result = x->state->engine.setTapeGrid(tapeId, grid);
+  post_result(x, result, "grid");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_jump_grid(t_useless_taper* x, long steps, long mode) {
+  const auto result = x->state->engine.jumpByGrid(static_cast<int>(steps), grid_mode_from_long(mode));
+  post_result(x, result, "jump_grid");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_split_grid(t_useless_taper* x, long denominator) {
+  const auto result = x->state->engine.splitSelectedByGridDivision(grid_division_from_long(denominator));
+  post_result(x, result, "split_grid");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
 void useless_taper_lift(t_useless_taper* x) {
   const auto result = x->state->engine.liftSelectedTake();
   post_result(x, result, "lift");
@@ -700,6 +764,12 @@ void useless_taper_snapshot(t_useless_taper* x) {
   atom_setfloat(&atoms[6], snap.transport.actualSpeed);
   atom_setlong(&atoms[7], snap.takeCount);
   outlet_anything(x->snapshot_outlet, gensym("transport"), 8, atoms);
+
+  atom_setfloat(&atoms[0], snap.grid.bpm);
+  atom_setlong(&atoms[1], snap.grid.beatsPerBar);
+  atom_setlong(&atoms[2], snap.grid.beatUnit);
+  atom_setlong(&atoms[3], static_cast<long>(snap.grid.mode));
+  outlet_anything(x->snapshot_outlet, gensym("grid"), 4, atoms);
 
   atom_setlong(&atoms[0], snap.transport.loopEnabled ? 1 : 0);
   atom_setlong(&atoms[1], static_cast<long>(snap.transport.loopStartSample));
@@ -926,6 +996,9 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_bounce), "bounce", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_resample), "resample", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_split), "split", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_grid), "grid", A_FLOAT, A_LONG, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_jump_grid), "jump_grid", A_LONG, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_split_grid), "split_grid", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_lift), "lift", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_drop), "drop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_merge_drop), "merge_drop", 0);

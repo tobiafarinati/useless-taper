@@ -206,6 +206,8 @@ The C++ core scaffold currently proves:
 - C++/Max exposes `reverse_region` for selected regions/takes on one track. A single selected region is rendered to one reversed committed source/take; multiple selected regions are reversed independently without joining gaps; multitrack selections are rejected; undo/redo is supported. If a newly recorded take is only selected via `selectedTakeId`, `reverse_region` uses that as a fallback.
 - C++/Max exposes reverse transport direction through `reverse <0|1>` and `direction <-1|1>`.
 - C++/Max exposes continuous transport speed through `speed <value>`.
+- C++/Max exposes per-tape grid metadata through `grid <bpm> <beatsPerBar> <mode>`, bar movement through `jump_grid <steps> 2`, and selected-region grid splitting through `split_grid <denominator>` for musical divisions up to `1/64`. Grid split is one undo step.
+- Max UI v0 has basic BPM, beats-per-bar, division, previous/next bar, and split-grid controls. The timeline always renders the tempo ruler above the tracks and reveals finer subdivisions as zoom increases.
 - C++ realtime playback uses a fractional internal playhead and interpolated mix reads for continuous varispeed.
 - C++/Max reverse and varispeed recording have been manually validated in Max, including changing reverse/speed while recording.
 - Max UI v0 has reverse toggle and an official `live.dial` speed encoder. The dial uses a wide continuous float range from `-100` to `100`, centers at `0`, maps left to slower playback and right to faster playback, then sends `speed <float>` to the C++ external.
@@ -338,7 +340,7 @@ Current result:
 ```text
 113/113 tests passed
 10/10 JS fuzz sequences passed
-55/55 C++ core smoke tests passed
+57/57 C++ core smoke tests passed
 6 golden fixture cases exported
 6/6 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
@@ -350,7 +352,7 @@ Immediate priority:
 
 ```text
 1. Manual Max validation for reverse_region: record, select, reverse, play, undo, redo, save, load.
-2. C++/Max grid metadata/navigation, Max grid display, and grid split selected region.
+2. Manual Max validation for grid visibility, bar navigation, division selector, grid split, undo, and reverse-after-grid-split.
 3. C++/Max Chop as tempo/grid-locked performance playback behavior.
 4. C++/Max physical tape speed ramps and rec-arm scrub/crank-style recording.
 5. C++/Max tape style coloration and speed-dependent tape character.

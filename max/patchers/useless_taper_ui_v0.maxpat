@@ -9,21 +9,34 @@
       "modernui": 1
     },
     "classnamespace": "box",
-    "rect": [80.0, 80.0, 980.0, 620.0],
+    "rect": [
+      80,
+      80,
+      980,
+      620
+    ],
     "bglocked": 0,
     "openinpresentation": 1,
-    "default_fontsize": 12.0,
+    "default_fontsize": 12,
     "default_fontface": 0,
     "default_fontname": "Arial",
     "gridonopen": 1,
-    "gridsize": [10.0, 10.0],
+    "gridsize": [
+      10,
+      10
+    ],
     "boxes": [
       {
         "box": {
           "id": "mic-in",
           "maxclass": "newobj",
           "text": "adc~ 1 2",
-          "patching_rect": [30.0, 55.0, 80.0, 22.0],
+          "patching_rect": [
+            30,
+            55,
+            80,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -32,7 +45,12 @@
           "id": "engine",
           "maxclass": "newobj",
           "text": "useless.taper~",
-          "patching_rect": [185.0, 115.0, 110.0, 22.0],
+          "patching_rect": [
+            185,
+            115,
+            110,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -41,7 +59,12 @@
           "id": "audio-out",
           "maxclass": "newobj",
           "text": "ezdac~",
-          "patching_rect": [185.0, 215.0, 90.0, 22.0],
+          "patching_rect": [
+            185,
+            215,
+            90,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -50,7 +73,12 @@
           "id": "audio-status-switch",
           "maxclass": "newobj",
           "text": "adstatus switch",
-          "patching_rect": [235.0, 305.0, 105.0, 22.0],
+          "patching_rect": [
+            235,
+            305,
+            105,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -59,7 +87,12 @@
           "id": "mic-label",
           "maxclass": "comment",
           "text": "Mic input",
-          "patching_rect": [30.0, 82.0, 80.0, 20.0],
+          "patching_rect": [
+            30,
+            82,
+            80,
+            20
+          ],
           "presentation": 0
         }
       },
@@ -68,7 +101,12 @@
           "id": "audio-autostart",
           "maxclass": "newobj",
           "text": "loadbang",
-          "patching_rect": [185.0, 180.0, 80.0, 22.0],
+          "patching_rect": [
+            185,
+            180,
+            80,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -77,7 +115,12 @@
           "id": "audio-autostart-defer",
           "maxclass": "newobj",
           "text": "deferlow",
-          "patching_rect": [185.0, 245.0, 80.0, 22.0],
+          "patching_rect": [
+            185,
+            245,
+            80,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -86,7 +129,12 @@
           "id": "audio-autostart-delay",
           "maxclass": "newobj",
           "text": "delay 500",
-          "patching_rect": [185.0, 275.0, 80.0, 22.0],
+          "patching_rect": [
+            185,
+            275,
+            80,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -95,7 +143,12 @@
           "id": "audio-autostart-on",
           "maxclass": "message",
           "text": "1",
-          "patching_rect": [185.0, 305.0, 35.0, 22.0],
+          "patching_rect": [
+            185,
+            305,
+            35,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -104,7 +157,12 @@
           "id": "snapshot-msg",
           "maxclass": "message",
           "text": "snapshot",
-          "patching_rect": [115.0, 455.0, 68.0, 22.0],
+          "patching_rect": [
+            115,
+            455,
+            68,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -113,7 +171,12 @@
           "id": "snapshot-auto-load",
           "maxclass": "newobj",
           "text": "loadmess 1",
-          "patching_rect": [30.0, 455.0, 80.0, 22.0],
+          "patching_rect": [
+            30,
+            455,
+            80,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -122,7 +185,12 @@
           "id": "snapshot-auto",
           "maxclass": "newobj",
           "text": "qmetro 100",
-          "patching_rect": [30.0, 485.0, 78.0, 22.0],
+          "patching_rect": [
+            30,
+            485,
+            78,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -132,9 +200,19 @@
           "maxclass": "jsui",
           "text": "jsui useless_taper_timeline.js",
           "filename": "useless_taper_timeline.js",
-          "patching_rect": [30.0, 360.0, 620.0, 170.0],
+          "patching_rect": [
+            30,
+            360,
+            620,
+            170
+          ],
           "presentation": 1,
-          "presentation_rect": [30.0, 196.0, 578.0, 190.0]
+          "presentation_rect": [
+            30,
+            230,
+            578,
+            190
+          ]
         }
       },
       {
@@ -142,18 +220,38 @@
           "id": "mic-meter-label",
           "maxclass": "comment",
           "text": "mic",
-          "patching_rect": [30.0, 115.0, 40.0, 20.0],
+          "patching_rect": [
+            30,
+            115,
+            40,
+            20
+          ],
           "presentation": 1,
-          "presentation_rect": [462.0, 70.0, 32.0, 20.0]
+          "presentation_rect": [
+            454,
+            56,
+            32,
+            20
+          ]
         }
       },
       {
         "box": {
           "id": "mic-meter",
           "maxclass": "meter~",
-          "patching_rect": [75.0, 110.0, 100.0, 16.0],
+          "patching_rect": [
+            75,
+            110,
+            100,
+            16
+          ],
           "presentation": 1,
-          "presentation_rect": [500.0, 72.0, 108.0, 16.0]
+          "presentation_rect": [
+            492,
+            58,
+            108,
+            16
+          ]
         }
       },
       {
@@ -161,18 +259,38 @@
           "id": "out-meter-label",
           "maxclass": "comment",
           "text": "out",
-          "patching_rect": [185.0, 250.0, 40.0, 20.0],
+          "patching_rect": [
+            185,
+            250,
+            40,
+            20
+          ],
           "presentation": 1,
-          "presentation_rect": [462.0, 96.0, 32.0, 20.0]
+          "presentation_rect": [
+            454,
+            84,
+            32,
+            20
+          ]
         }
       },
       {
         "box": {
           "id": "out-meter",
           "maxclass": "meter~",
-          "patching_rect": [230.0, 250.0, 100.0, 16.0],
+          "patching_rect": [
+            230,
+            250,
+            100,
+            16
+          ],
           "presentation": 1,
-          "presentation_rect": [500.0, 98.0, 108.0, 16.0]
+          "presentation_rect": [
+            492,
+            86,
+            108,
+            16
+          ]
         }
       },
       {
@@ -180,9 +298,19 @@
           "id": "play",
           "maxclass": "message",
           "text": "play",
-          "patching_rect": [360.0, 40.0, 45.0, 22.0],
+          "patching_rect": [
+            360,
+            40,
+            45,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [162.0, 70.0, 58.0, 26.0]
+          "presentation_rect": [
+            134,
+            54,
+            58,
+            26
+          ]
         }
       },
       {
@@ -190,9 +318,19 @@
           "id": "stop",
           "maxclass": "message",
           "text": "stop",
-          "patching_rect": [415.0, 40.0, 45.0, 22.0],
+          "patching_rect": [
+            415,
+            40,
+            45,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [228.0, 70.0, 58.0, 26.0]
+          "presentation_rect": [
+            200,
+            54,
+            58,
+            26
+          ]
         }
       },
       {
@@ -200,18 +338,38 @@
           "id": "rec-start",
           "maxclass": "message",
           "text": "record",
-          "patching_rect": [470.0, 40.0, 112.0, 22.0],
+          "patching_rect": [
+            470,
+            40,
+            112,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [30.0, 70.0, 86.0, 26.0]
+          "presentation_rect": [
+            30,
+            54,
+            90,
+            26
+          ]
         }
       },
       {
         "box": {
           "id": "reverse-toggle",
           "maxclass": "toggle",
-          "patching_rect": [590.0, 40.0, 24.0, 24.0],
+          "patching_rect": [
+            590,
+            40,
+            24,
+            24
+          ],
           "presentation": 1,
-          "presentation_rect": [304.0, 70.0, 24.0, 24.0]
+          "presentation_rect": [
+            276,
+            56,
+            24,
+            24
+          ]
         }
       },
       {
@@ -219,7 +377,12 @@
           "id": "reverse-msg",
           "maxclass": "newobj",
           "text": "prepend reverse",
-          "patching_rect": [620.0, 40.0, 100.0, 22.0],
+          "patching_rect": [
+            620,
+            40,
+            100,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -228,9 +391,19 @@
           "id": "reverse-label",
           "maxclass": "comment",
           "text": "rev",
-          "patching_rect": [590.0, 15.0, 40.0, 20.0],
+          "patching_rect": [
+            590,
+            15,
+            40,
+            20
+          ],
           "presentation": 1,
-          "presentation_rect": [304.0, 48.0, 34.0, 20.0]
+          "presentation_rect": [
+            276,
+            34,
+            42,
+            20
+          ]
         }
       },
       {
@@ -239,23 +412,38 @@
           "maxclass": "live.dial",
           "numinlets": 1,
           "numoutlets": 2,
-          "outlettype": ["", "float"],
-          "patching_rect": [735.0, 35.0, 44.0, 44.0],
+          "outlettype": [
+            "",
+            "float"
+          ],
+          "patching_rect": [
+            735,
+            35,
+            44,
+            44
+          ],
           "presentation": 1,
-          "presentation_rect": [350.0, 54.0, 44.0, 44.0],
+          "presentation_rect": [
+            330,
+            64,
+            44,
+            44
+          ],
           "parameter_enable": 1,
           "triangle": 1,
           "varname": "speed_offset",
           "saved_attribute_attributes": {
             "valueof": {
-              "parameter_exponent": 1.0,
-              "parameter_initial": [0.0],
+              "parameter_exponent": 1,
+              "parameter_initial": [
+                0
+              ],
               "parameter_initial_enable": 1,
               "parameter_longname": "speed offset",
-              "parameter_mmax": 100.0,
-              "parameter_mmin": -100.0,
+              "parameter_mmax": 100,
+              "parameter_mmin": -100,
               "parameter_shortname": "speed",
-              "parameter_speedlim": 0.0,
+              "parameter_speedlim": 0,
               "parameter_steps": 0,
               "parameter_type": 0,
               "parameter_unitstyle": 1
@@ -268,7 +456,12 @@
           "id": "speed-scale",
           "maxclass": "newobj",
           "text": "expr (($f1 < 0.) * (1. + ($f1 / 100.) * 0.75)) + (($f1 >= 0.) * (1. + ($f1 / 100.) * 3.))",
-          "patching_rect": [790.0, 40.0, 330.0, 22.0],
+          "patching_rect": [
+            790,
+            40,
+            330,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -277,7 +470,12 @@
           "id": "speed-msg",
           "maxclass": "newobj",
           "text": "prepend speed",
-          "patching_rect": [925.0, 70.0, 95.0, 22.0],
+          "patching_rect": [
+            925,
+            70,
+            95,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -286,7 +484,12 @@
           "id": "speed-default",
           "maxclass": "newobj",
           "text": "loadmess 0.",
-          "patching_rect": [735.0, 90.0, 90.0, 22.0],
+          "patching_rect": [
+            735,
+            90,
+            90,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -295,9 +498,19 @@
           "id": "speed-label",
           "maxclass": "comment",
           "text": "speed",
-          "patching_rect": [735.0, 15.0, 50.0, 20.0],
+          "patching_rect": [
+            735,
+            15,
+            50,
+            20
+          ],
           "presentation": 1,
-          "presentation_rect": [350.0, 34.0, 50.0, 20.0]
+          "presentation_rect": [
+            330,
+            44,
+            50,
+            20
+          ]
         }
       },
       {
@@ -305,9 +518,19 @@
           "id": "split",
           "maxclass": "message",
           "text": "split",
-          "patching_rect": [360.0, 85.0, 48.0, 22.0],
+          "patching_rect": [
+            360,
+            85,
+            48,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [30.0, 148.0, 58.0, 26.0]
+          "presentation_rect": [
+            30,
+            150,
+            58,
+            26
+          ]
         }
       },
       {
@@ -315,9 +538,19 @@
           "id": "lift",
           "maxclass": "message",
           "text": "lift",
-          "patching_rect": [415.0, 85.0, 42.0, 22.0],
+          "patching_rect": [
+            415,
+            85,
+            42,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [96.0, 148.0, 58.0, 26.0]
+          "presentation_rect": [
+            206,
+            150,
+            58,
+            26
+          ]
         }
       },
       {
@@ -325,9 +558,19 @@
           "id": "drop",
           "maxclass": "message",
           "text": "drop",
-          "patching_rect": [470.0, 85.0, 45.0, 22.0],
+          "patching_rect": [
+            470,
+            85,
+            45,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [162.0, 148.0, 58.0, 26.0]
+          "presentation_rect": [
+            272,
+            150,
+            58,
+            26
+          ]
         }
       },
       {
@@ -335,9 +578,19 @@
           "id": "join",
           "maxclass": "message",
           "text": "join",
-          "patching_rect": [590.0, 85.0, 45.0, 22.0],
+          "patching_rect": [
+            590,
+            85,
+            45,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [316.0, 148.0, 58.0, 26.0]
+          "presentation_rect": [
+            438,
+            150,
+            58,
+            26
+          ]
         }
       },
       {
@@ -345,9 +598,19 @@
           "id": "reverse-region",
           "maxclass": "message",
           "text": "reverse_region",
-          "patching_rect": [590.0, 120.0, 98.0, 22.0],
+          "patching_rect": [
+            590,
+            120,
+            98,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [682.0, 148.0, 104.0, 26.0]
+          "presentation_rect": [
+            504,
+            150,
+            118,
+            26
+          ]
         }
       },
       {
@@ -355,9 +618,19 @@
           "id": "merge-drop",
           "maxclass": "message",
           "text": "merge_drop",
-          "patching_rect": [525.0, 85.0, 60.0, 22.0],
+          "patching_rect": [
+            525,
+            85,
+            60,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [228.0, 148.0, 82.0, 26.0]
+          "presentation_rect": [
+            338,
+            150,
+            92,
+            26
+          ]
         }
       },
       {
@@ -365,9 +638,19 @@
           "id": "undo",
           "maxclass": "message",
           "text": "undo",
-          "patching_rect": [645.0, 85.0, 50.0, 22.0],
+          "patching_rect": [
+            645,
+            85,
+            50,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [382.0, 148.0, 58.0, 26.0]
+          "presentation_rect": [
+            636,
+            150,
+            58,
+            26
+          ]
         }
       },
       {
@@ -375,9 +658,19 @@
           "id": "redo",
           "maxclass": "message",
           "text": "redo",
-          "patching_rect": [705.0, 85.0, 50.0, 22.0],
+          "patching_rect": [
+            705,
+            85,
+            50,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [448.0, 148.0, 58.0, 26.0]
+          "presentation_rect": [
+            702,
+            150,
+            58,
+            26
+          ]
         }
       },
       {
@@ -385,9 +678,19 @@
           "id": "bounce",
           "maxclass": "message",
           "text": "bounce",
-          "patching_rect": [765.0, 85.0, 62.0, 22.0],
+          "patching_rect": [
+            765,
+            85,
+            62,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [514.0, 148.0, 70.0, 26.0]
+          "presentation_rect": [
+            772,
+            150,
+            70,
+            26
+          ]
         }
       },
       {
@@ -395,18 +698,434 @@
           "id": "resample",
           "maxclass": "message",
           "text": "resample",
-          "patching_rect": [835.0, 85.0, 74.0, 22.0],
+          "patching_rect": [
+            835,
+            85,
+            74,
+            22
+          ],
           "presentation": 1,
-          "presentation_rect": [592.0, 148.0, 82.0, 26.0]
+          "presentation_rect": [
+            850,
+            150,
+            82,
+            26
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "grid-bpm",
+          "maxclass": "flonum",
+          "minimum": 1,
+          "patching_rect": [
+            30,
+            545,
+            58,
+            22
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            660,
+            64,
+            58,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "grid-bpm-label",
+          "maxclass": "comment",
+          "text": "bpm",
+          "patching_rect": [
+            30,
+            520,
+            42,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            660,
+            44,
+            42,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "grid-bars",
+          "maxclass": "number",
+          "minimum": 1,
+          "patching_rect": [
+            100,
+            545,
+            48,
+            22
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            730,
+            64,
+            48,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "grid-bars-label",
+          "maxclass": "comment",
+          "text": "bar",
+          "patching_rect": [
+            100,
+            520,
+            42,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            730,
+            44,
+            42,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "grid-division",
+          "maxclass": "message",
+          "text": "1/16",
+          "patching_rect": [
+            160,
+            545,
+            48,
+            22
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            790,
+            64,
+            58,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "grid-division-label",
+          "maxclass": "comment",
+          "text": "division",
+          "patching_rect": [
+            160,
+            520,
+            42,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            790,
+            44,
+            74,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "grid-pak",
+          "maxclass": "newobj",
+          "text": "pak 120. 4 0",
+          "patching_rect": [
+            220,
+            545,
+            96,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "grid-prepend",
+          "maxclass": "newobj",
+          "text": "prepend grid",
+          "patching_rect": [
+            325,
+            545,
+            92,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "grid-bpm-default",
+          "maxclass": "newobj",
+          "text": "loadmess 120.",
+          "patching_rect": [
+            30,
+            575,
+            92,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "grid-bars-default",
+          "maxclass": "newobj",
+          "text": "loadmess 4",
+          "patching_rect": [
+            130,
+            575,
+            80,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "grid-mode-default",
+          "maxclass": "newobj",
+          "text": "loadmess 0",
+          "patching_rect": [
+            220,
+            575,
+            80,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "grid-division-default",
+          "maxclass": "newobj",
+          "text": "loadmess 16",
+          "patching_rect": [
+            310,
+            575,
+            88,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "grid-division-snap",
+          "maxclass": "newobj",
+          "text": "js useless_taper_grid_division.js",
+          "patching_rect": [
+            310,
+            605,
+            190,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "prev-bar",
+          "maxclass": "message",
+          "text": "<",
+          "patching_rect": [
+            430,
+            545,
+            92,
+            22
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            860,
+            64,
+            34,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "next-bar",
+          "maxclass": "message",
+          "text": ">",
+          "patching_rect": [
+            530,
+            545,
+            88,
+            22
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            902,
+            64,
+            34,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "split-grid-beat",
+          "maxclass": "message",
+          "text": "split grid",
+          "patching_rect": [
+            630,
+            545,
+            82,
+            22
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            96,
+            150,
+            96,
+            26
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "split-grid-label",
+          "maxclass": "comment",
+          "text": "split grid",
+          "patching_rect": [
+            720,
+            545,
+            82,
+            22
+          ],
+          "presentation": 0,
+          "presentation_rect": [
+            712,
+            184,
+            76,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "prev-bar-trigger",
+          "maxclass": "newobj",
+          "text": "t b",
+          "patching_rect": [
+            430,
+            605,
+            38,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "next-bar-trigger",
+          "maxclass": "newobj",
+          "text": "t b",
+          "patching_rect": [
+            530,
+            605,
+            38,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "split-grid-trigger",
+          "maxclass": "newobj",
+          "text": "t b",
+          "patching_rect": [
+            630,
+            605,
+            38,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "prev-bar-msg",
+          "maxclass": "message",
+          "text": "jump_grid -1 2",
+          "patching_rect": [
+            430,
+            575,
+            92,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "next-bar-msg",
+          "maxclass": "message",
+          "text": "jump_grid 1 2",
+          "patching_rect": [
+            530,
+            575,
+            88,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "split-grid-store",
+          "maxclass": "newobj",
+          "text": "i 16",
+          "patching_rect": [
+            630,
+            575,
+            52,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "split-grid-prepend",
+          "maxclass": "newobj",
+          "text": "prepend split_grid",
+          "patching_rect": [
+            690,
+            575,
+            120,
+            22
+          ],
+          "presentation": 0
         }
       },
       {
         "box": {
           "id": "save-button",
           "maxclass": "button",
-          "patching_rect": [765.0, 120.0, 24.0, 24.0],
+          "patching_rect": [
+            765,
+            120,
+            24,
+            24
+          ],
           "presentation": 1,
-          "presentation_rect": [30.0, 400.0, 24.0, 24.0]
+          "presentation_rect": [
+            30,
+            470,
+            24,
+            24
+          ]
         }
       },
       {
@@ -414,9 +1133,19 @@
           "id": "save-label",
           "maxclass": "comment",
           "text": "Save",
-          "patching_rect": [795.0, 122.0, 48.0, 20.0],
+          "patching_rect": [
+            795,
+            122,
+            48,
+            20
+          ],
           "presentation": 1,
-          "presentation_rect": [58.0, 402.0, 48.0, 20.0]
+          "presentation_rect": [
+            60,
+            472,
+            60,
+            20
+          ]
         }
       },
       {
@@ -424,7 +1153,12 @@
           "id": "save-dialog",
           "maxclass": "newobj",
           "text": "savedialog utprj",
-          "patching_rect": [765.0, 150.0, 112.0, 22.0],
+          "patching_rect": [
+            765,
+            150,
+            112,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -433,7 +1167,12 @@
           "id": "save-prepend",
           "maxclass": "newobj",
           "text": "prepend save",
-          "patching_rect": [765.0, 180.0, 92.0, 22.0],
+          "patching_rect": [
+            765,
+            180,
+            92,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -441,9 +1180,19 @@
         "box": {
           "id": "load-button",
           "maxclass": "button",
-          "patching_rect": [875.0, 120.0, 24.0, 24.0],
+          "patching_rect": [
+            875,
+            120,
+            24,
+            24
+          ],
           "presentation": 1,
-          "presentation_rect": [116.0, 400.0, 24.0, 24.0]
+          "presentation_rect": [
+            136,
+            470,
+            24,
+            24
+          ]
         }
       },
       {
@@ -451,9 +1200,19 @@
           "id": "load-label",
           "maxclass": "comment",
           "text": "Load",
-          "patching_rect": [905.0, 122.0, 48.0, 20.0],
+          "patching_rect": [
+            905,
+            122,
+            48,
+            20
+          ],
           "presentation": 1,
-          "presentation_rect": [144.0, 402.0, 48.0, 20.0]
+          "presentation_rect": [
+            166,
+            472,
+            60,
+            20
+          ]
         }
       },
       {
@@ -461,7 +1220,12 @@
           "id": "load-dialog",
           "maxclass": "newobj",
           "text": "opendialog utprj",
-          "patching_rect": [875.0, 150.0, 112.0, 22.0],
+          "patching_rect": [
+            875,
+            150,
+            112,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -470,7 +1234,12 @@
           "id": "load-prepend",
           "maxclass": "newobj",
           "text": "prepend load",
-          "patching_rect": [875.0, 180.0, 92.0, 22.0],
+          "patching_rect": [
+            875,
+            180,
+            92,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -479,7 +1248,12 @@
           "id": "route",
           "maxclass": "newobj",
           "text": "route transport loop undo clipboard take snapshot_done",
-          "patching_rect": [345.0, 180.0, 330.0, 22.0],
+          "patching_rect": [
+            345,
+            180,
+            330,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -488,7 +1262,12 @@
           "id": "transport-view",
           "maxclass": "message",
           "text": "transport",
-          "patching_rect": [345.0, 230.0, 300.0, 22.0],
+          "patching_rect": [
+            345,
+            230,
+            300,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -497,7 +1276,12 @@
           "id": "loop-view",
           "maxclass": "message",
           "text": "loop",
-          "patching_rect": [345.0, 260.0, 220.0, 22.0],
+          "patching_rect": [
+            345,
+            260,
+            220,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -506,7 +1290,12 @@
           "id": "undo-view",
           "maxclass": "message",
           "text": "undo",
-          "patching_rect": [345.0, 290.0, 160.0, 22.0],
+          "patching_rect": [
+            345,
+            290,
+            160,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -515,7 +1304,12 @@
           "id": "clipboard-view",
           "maxclass": "message",
           "text": "clipboard",
-          "patching_rect": [345.0, 320.0, 160.0, 22.0],
+          "patching_rect": [
+            345,
+            320,
+            160,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -524,7 +1318,12 @@
           "id": "take-view",
           "maxclass": "message",
           "text": "take",
-          "patching_rect": [705.0, 230.0, 150.0, 22.0],
+          "patching_rect": [
+            705,
+            230,
+            150,
+            22
+          ],
           "presentation": 0
         }
       },
@@ -533,59 +1332,993 @@
           "id": "title",
           "maxclass": "comment",
           "text": "Useless Taper v0",
-          "patching_rect": [30.0, 20.0, 160.0, 20.0],
+          "patching_rect": [
+            30,
+            20,
+            160,
+            20
+          ],
           "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "section-transport",
+          "maxclass": "comment",
+          "text": "transport",
+          "patching_rect": [
+            30,
+            24,
+            90,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            30,
+            24,
+            90,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "section-speed",
+          "maxclass": "comment",
+          "text": "speed",
+          "patching_rect": [
+            300,
+            24,
+            70,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            300,
+            24,
+            70,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "section-levels",
+          "maxclass": "comment",
+          "text": "levels",
+          "patching_rect": [
+            454,
+            24,
+            70,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            454,
+            24,
+            70,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "section-grid",
+          "maxclass": "comment",
+          "text": "grid",
+          "patching_rect": [
+            660,
+            24,
+            70,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            660,
+            24,
+            70,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "section-edit",
+          "maxclass": "comment",
+          "text": "edit",
+          "patching_rect": [
+            30,
+            122,
+            60,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            30,
+            122,
+            60,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "section-print",
+          "maxclass": "comment",
+          "text": "print",
+          "patching_rect": [
+            772,
+            122,
+            60,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            772,
+            122,
+            60,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "section-timeline",
+          "maxclass": "comment",
+          "text": "timeline",
+          "patching_rect": [
+            30,
+            204,
+            80,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            30,
+            204,
+            80,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "section-project",
+          "maxclass": "comment",
+          "text": "project",
+          "patching_rect": [
+            30,
+            552,
+            80,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            30,
+            442,
+            80,
+            20
+          ]
         }
       }
     ],
     "lines": [
-      { "patchline": { "source": ["mic-in", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["mic-in", 1], "destination": ["engine", 1] } },
-      { "patchline": { "source": ["mic-in", 0], "destination": ["mic-meter", 0] } },
-      { "patchline": { "source": ["engine", 0], "destination": ["audio-out", 0] } },
-      { "patchline": { "source": ["engine", 1], "destination": ["audio-out", 1] } },
-      { "patchline": { "source": ["engine", 0], "destination": ["out-meter", 0] } },
-      { "patchline": { "source": ["audio-autostart", 0], "destination": ["audio-autostart-defer", 0] } },
-      { "patchline": { "source": ["audio-autostart-defer", 0], "destination": ["audio-autostart-delay", 0] } },
-      { "patchline": { "source": ["audio-autostart-delay", 0], "destination": ["audio-autostart-on", 0] } },
-      { "patchline": { "source": ["audio-autostart-on", 0], "destination": ["audio-out", 0] } },
-      { "patchline": { "source": ["audio-autostart-on", 0], "destination": ["audio-status-switch", 0] } },
-      { "patchline": { "source": ["snapshot-auto-load", 0], "destination": ["snapshot-auto", 0] } },
-      { "patchline": { "source": ["snapshot-auto", 0], "destination": ["snapshot-msg", 0] } },
-      { "patchline": { "source": ["snapshot-msg", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["play", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["stop", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["rec-start", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["reverse-toggle", 0], "destination": ["reverse-msg", 0] } },
-      { "patchline": { "source": ["reverse-msg", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["speed-dial", 0], "destination": ["speed-scale", 0] } },
-      { "patchline": { "source": ["speed-scale", 0], "destination": ["speed-msg", 0] } },
-      { "patchline": { "source": ["speed-msg", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["speed-default", 0], "destination": ["speed-dial", 0] } },
-      { "patchline": { "source": ["split", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["lift", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["drop", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["merge-drop", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["join", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["reverse-region", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["undo", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["redo", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["bounce", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["resample", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["save-button", 0], "destination": ["save-dialog", 0] } },
-      { "patchline": { "source": ["save-dialog", 0], "destination": ["save-prepend", 0] } },
-      { "patchline": { "source": ["save-prepend", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["load-button", 0], "destination": ["load-dialog", 0] } },
-      { "patchline": { "source": ["load-dialog", 0], "destination": ["load-prepend", 0] } },
-      { "patchline": { "source": ["load-prepend", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["engine", 2], "destination": ["route", 0] } },
-      { "patchline": { "source": ["engine", 2], "destination": ["timeline", 0] } },
-      { "patchline": { "source": ["timeline", 0], "destination": ["engine", 0] } },
-      { "patchline": { "source": ["route", 0], "destination": ["transport-view", 1] } },
-      { "patchline": { "source": ["route", 1], "destination": ["loop-view", 1] } },
-      { "patchline": { "source": ["route", 2], "destination": ["undo-view", 1] } },
-      { "patchline": { "source": ["route", 3], "destination": ["clipboard-view", 1] } },
-      { "patchline": { "source": ["route", 4], "destination": ["take-view", 1] } }
+      {
+        "patchline": {
+          "source": [
+            "mic-in",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "mic-in",
+            1
+          ],
+          "destination": [
+            "engine",
+            1
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "mic-in",
+            0
+          ],
+          "destination": [
+            "mic-meter",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "engine",
+            0
+          ],
+          "destination": [
+            "audio-out",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "engine",
+            1
+          ],
+          "destination": [
+            "audio-out",
+            1
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "engine",
+            0
+          ],
+          "destination": [
+            "out-meter",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "audio-autostart",
+            0
+          ],
+          "destination": [
+            "audio-autostart-defer",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "audio-autostart-defer",
+            0
+          ],
+          "destination": [
+            "audio-autostart-delay",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "audio-autostart-delay",
+            0
+          ],
+          "destination": [
+            "audio-autostart-on",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "audio-autostart-on",
+            0
+          ],
+          "destination": [
+            "audio-out",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "audio-autostart-on",
+            0
+          ],
+          "destination": [
+            "audio-status-switch",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "snapshot-auto-load",
+            0
+          ],
+          "destination": [
+            "snapshot-auto",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "snapshot-auto",
+            0
+          ],
+          "destination": [
+            "snapshot-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "snapshot-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "play",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "stop",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "rec-start",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "reverse-toggle",
+            0
+          ],
+          "destination": [
+            "reverse-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "reverse-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "speed-dial",
+            0
+          ],
+          "destination": [
+            "speed-scale",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "speed-scale",
+            0
+          ],
+          "destination": [
+            "speed-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "speed-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "speed-default",
+            0
+          ],
+          "destination": [
+            "speed-dial",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-bpm",
+            0
+          ],
+          "destination": [
+            "grid-pak",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-bars",
+            0
+          ],
+          "destination": [
+            "grid-pak",
+            1
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-mode-default",
+            0
+          ],
+          "destination": [
+            "grid-pak",
+            2
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-pak",
+            0
+          ],
+          "destination": [
+            "grid-prepend",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-prepend",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-bpm-default",
+            0
+          ],
+          "destination": [
+            "grid-bpm",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-bars-default",
+            0
+          ],
+          "destination": [
+            "grid-bars",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-division-default",
+            0
+          ],
+          "destination": [
+            "grid-division-snap",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-division",
+            0
+          ],
+          "destination": [
+            "grid-division-snap",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-division-snap",
+            1
+          ],
+          "destination": [
+            "grid-division",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "grid-division-snap",
+            0
+          ],
+          "destination": [
+            "split-grid-store",
+            1
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "prev-bar",
+            0
+          ],
+          "destination": [
+            "prev-bar-trigger",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "prev-bar-trigger",
+            0
+          ],
+          "destination": [
+            "prev-bar-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "prev-bar-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "next-bar",
+            0
+          ],
+          "destination": [
+            "next-bar-trigger",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "next-bar-trigger",
+            0
+          ],
+          "destination": [
+            "next-bar-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "next-bar-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "split-grid-beat",
+            0
+          ],
+          "destination": [
+            "split-grid-trigger",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "split-grid-trigger",
+            0
+          ],
+          "destination": [
+            "split-grid-store",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "split-grid-store",
+            0
+          ],
+          "destination": [
+            "split-grid-prepend",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "split-grid-prepend",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "split",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "lift",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "drop",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "merge-drop",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "join",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "reverse-region",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "undo",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "redo",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "bounce",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "resample",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "save-button",
+            0
+          ],
+          "destination": [
+            "save-dialog",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "save-dialog",
+            0
+          ],
+          "destination": [
+            "save-prepend",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "save-prepend",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "load-button",
+            0
+          ],
+          "destination": [
+            "load-dialog",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "load-dialog",
+            0
+          ],
+          "destination": [
+            "load-prepend",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "load-prepend",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "engine",
+            2
+          ],
+          "destination": [
+            "route",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "engine",
+            2
+          ],
+          "destination": [
+            "timeline",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "timeline",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "route",
+            0
+          ],
+          "destination": [
+            "transport-view",
+            1
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "route",
+            1
+          ],
+          "destination": [
+            "loop-view",
+            1
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "route",
+            2
+          ],
+          "destination": [
+            "undo-view",
+            1
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "route",
+            3
+          ],
+          "destination": [
+            "clipboard-view",
+            1
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "route",
+            4
+          ],
+          "destination": [
+            "take-view",
+            1
+          ]
+        }
+      }
     ]
   }
 }
