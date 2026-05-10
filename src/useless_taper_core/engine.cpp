@@ -2,12 +2,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <utility>
 
 namespace useless_taper {
 
 namespace {
 
 constexpr int64_t kAutoFadeSamples = 64;
+constexpr std::array<uint8_t, 8> kProjectMagic{{'U', 'T', 'P', 'R', 'J', '0', '0', '1'}};
 
 float clampPan(float value) {
   return std::max(-1.0f, std::min(1.0f, value));
@@ -37,6 +41,193 @@ float fadeGainForOffset(int64_t offset, int64_t length, int64_t fadeIn, int64_t 
     gain = std::min(gain, static_cast<float>(remaining) / static_cast<float>(fadeOut));
   }
   return std::max(0.0f, gain);
+}
+
+void writeU8(std::vector<uint8_t>& bytes, uint8_t value) {
+  bytes.push_back(value);
+}
+
+void writeU32(std::vector<uint8_t>& bytes, uint32_t value) {
+  for (int i = 0; i < 4; ++i) {
+    bytes.push_back(static_cast<uint8_t>((value >> (i * 8)) & 0xffu));
+  }
+}
+
+void writeU64(std::vector<uint8_t>& bytes, uint64_t value) {
+  for (int i = 0; i < 8; ++i) {
+    bytes.push_back(static_cast<uint8_t>((value >> (i * 8)) & 0xffu));
+  }
+}
+
+void writeI32(std::vector<uint8_t>& bytes, int32_t value) {
+  writeU32(bytes, static_cast<uint32_t>(value));
+}
+
+void writeI64(std::vector<uint8_t>& bytes, int64_t value) {
+  writeU64(bytes, static_cast<uint64_t>(value));
+}
+
+void writeFloat(std::vector<uint8_t>& bytes, float value) {
+  uint32_t bits = 0;
+  static_assert(sizeof(bits) == sizeof(value), "float must be 32-bit");
+  std::memcpy(&bits, &value, sizeof(bits));
+  writeU32(bytes, bits);
+}
+
+void writeDouble(std::vector<uint8_t>& bytes, double value) {
+  uint64_t bits = 0;
+  static_assert(sizeof(bits) == sizeof(value), "double must be 64-bit");
+  std::memcpy(&bits, &value, sizeof(bits));
+  writeU64(bytes, bits);
+}
+
+struct ByteReader {
+  const std::vector<uint8_t>& bytes;
+  size_t offset = 0;
+
+  [[nodiscard]] bool canRead(size_t count) const { return offset <= bytes.size() && count <= bytes.size() - offset; }
+
+  bool readU8(uint8_t* value) {
+    if (value == nullptr || !canRead(1)) {
+      return false;
+    }
+    *value = bytes[offset++];
+    return true;
+  }
+
+  bool readU32(uint32_t* value) {
+    if (value == nullptr || !canRead(4)) {
+      return false;
+    }
+    uint32_t out = 0;
+    for (int i = 0; i < 4; ++i) {
+      out |= static_cast<uint32_t>(bytes[offset++]) << (i * 8);
+    }
+    *value = out;
+    return true;
+  }
+
+  bool readU64(uint64_t* value) {
+    if (value == nullptr || !canRead(8)) {
+      return false;
+    }
+    uint64_t out = 0;
+    for (int i = 0; i < 8; ++i) {
+      out |= static_cast<uint64_t>(bytes[offset++]) << (i * 8);
+    }
+    *value = out;
+    return true;
+  }
+
+  bool readI32(int32_t* value) {
+    uint32_t raw = 0;
+    if (!readU32(&raw)) {
+      return false;
+    }
+    *value = static_cast<int32_t>(raw);
+    return true;
+  }
+
+  bool readI64(int64_t* value) {
+    uint64_t raw = 0;
+    if (!readU64(&raw)) {
+      return false;
+    }
+    *value = static_cast<int64_t>(raw);
+    return true;
+  }
+
+  bool readFloat(float* value) {
+    uint32_t bits = 0;
+    if (value == nullptr || !readU32(&bits)) {
+      return false;
+    }
+    std::memcpy(value, &bits, sizeof(bits));
+    return true;
+  }
+
+  bool readDouble(double* value) {
+    uint64_t bits = 0;
+    if (value == nullptr || !readU64(&bits)) {
+      return false;
+    }
+    std::memcpy(value, &bits, sizeof(bits));
+    return true;
+  }
+};
+
+void writeTransport(std::vector<uint8_t>& bytes, const Transport& transport) {
+  writeU8(bytes, transport.isPlaying ? 1 : 0);
+  writeU8(bytes, transport.isRecording ? 1 : 0);
+  writeU8(bytes, transport.isArmed ? 1 : 0);
+  writeI32(bytes, transport.direction);
+  writeDouble(bytes, transport.desiredSpeed);
+  writeDouble(bytes, transport.targetSpeed);
+  writeDouble(bytes, transport.actualSpeed);
+  writeU8(bytes, transport.physicsEnabled ? 1 : 0);
+  writeI64(bytes, transport.playheadSample);
+  writeI32(bytes, transport.activeTrack);
+  writeI32(bytes, transport.activeTapeId);
+  writeI32(bytes, transport.selectedTakeId);
+  writeU8(bytes, transport.loopEnabled ? 1 : 0);
+  writeI64(bytes, transport.loopStartSample);
+  writeI64(bytes, transport.loopEndSample);
+}
+
+bool readTransport(ByteReader& reader, Transport* transport) {
+  if (transport == nullptr) {
+    return false;
+  }
+  uint8_t isPlaying = 0;
+  uint8_t isRecording = 0;
+  uint8_t isArmed = 0;
+  uint8_t physicsEnabled = 0;
+  uint8_t loopEnabled = 0;
+  int32_t direction = 0;
+  int32_t activeTrack = 0;
+  int32_t activeTapeId = 0;
+  int32_t selectedTakeId = 0;
+  if (!reader.readU8(&isPlaying) || !reader.readU8(&isRecording) || !reader.readU8(&isArmed) ||
+      !reader.readI32(&direction) || !reader.readDouble(&transport->desiredSpeed) ||
+      !reader.readDouble(&transport->targetSpeed) || !reader.readDouble(&transport->actualSpeed) ||
+      !reader.readU8(&physicsEnabled) || !reader.readI64(&transport->playheadSample) ||
+      !reader.readI32(&activeTrack) || !reader.readI32(&activeTapeId) || !reader.readI32(&selectedTakeId) ||
+      !reader.readU8(&loopEnabled) || !reader.readI64(&transport->loopStartSample) ||
+      !reader.readI64(&transport->loopEndSample)) {
+    return false;
+  }
+  transport->isPlaying = isPlaying != 0;
+  transport->isRecording = isRecording != 0;
+  transport->isArmed = isArmed != 0;
+  transport->direction = direction;
+  transport->physicsEnabled = physicsEnabled != 0;
+  transport->activeTrack = activeTrack;
+  transport->activeTapeId = activeTapeId;
+  transport->selectedTakeId = selectedTakeId;
+  transport->loopEnabled = loopEnabled != 0;
+  return true;
+}
+
+void writeMixer(std::vector<uint8_t>& bytes, const TrackMixer& mixer) {
+  writeFloat(bytes, mixer.level);
+  writeFloat(bytes, mixer.pan);
+  writeU8(bytes, mixer.mute ? 1 : 0);
+  writeU8(bytes, mixer.solo ? 1 : 0);
+}
+
+bool readMixer(ByteReader& reader, TrackMixer* mixer) {
+  if (mixer == nullptr) {
+    return false;
+  }
+  uint8_t mute = 0;
+  uint8_t solo = 0;
+  if (!reader.readFloat(&mixer->level) || !reader.readFloat(&mixer->pan) || !reader.readU8(&mute) ||
+      !reader.readU8(&solo)) {
+    return false;
+  }
+  mixer->mute = mute != 0;
+  mixer->solo = solo != 0;
+  return true;
 }
 
 } // namespace
@@ -1673,6 +1864,321 @@ Result Engine::joinSelectedTake(int* takeIdOut) {
   return {};
 }
 
+Result Engine::reverseSelectedTake(int* takeIdOut) {
+  if (takeIdOut == nullptr) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  std::vector<Take*> selected;
+  for (Take& take : takes_) {
+    if (take.active && take.tapeId == transport_.activeTapeId && take.selected) {
+      selected.push_back(&take);
+    }
+  }
+  if (selected.empty()) {
+    Take* take = findTake(transport_.selectedTakeId);
+    if (take != nullptr && take->tapeId == transport_.activeTapeId) {
+      selected.push_back(take);
+    }
+  }
+  if (selected.empty()) {
+    return {ErrorCode::TakeNotFound};
+  }
+
+  std::sort(selected.begin(), selected.end(), [](const Take* a, const Take* b) {
+    if (a->track != b->track) {
+      return a->track < b->track;
+    }
+    if (a->start != b->start) {
+      return a->start < b->start;
+    }
+    return a->id < b->id;
+  });
+
+  const int targetTrack = selected[0]->track;
+  for (const Take* take : selected) {
+    if (take->track != targetTrack) {
+      return {ErrorCode::InvalidArgument};
+    }
+  }
+
+  if (selected.size() > 1) {
+    if (selected.size() * 2 > UndoDelta{}.takeChanges.size()) {
+      return {ErrorCode::InvalidArgument};
+    }
+    const int sourceSlot = freeSourceSlot();
+    if (sourceSlot < 0) {
+      return {ErrorCode::NoFreeSourceSlot};
+    }
+    int freeSlots = 0;
+    for (const Take& take : takes_) {
+      if (!take.active) {
+        ++freeSlots;
+      }
+    }
+    if (freeSlots + static_cast<int>(selected.size()) < static_cast<int>(selected.size())) {
+      return {ErrorCode::NoFreeTakeSlot};
+    }
+
+    UndoDelta delta;
+    delta.beforeTransport = transport_;
+    delta.beforeClipboard = clipboard_;
+    delta.afterClipboard = clipboard_;
+
+    std::vector<float> renderedLeft;
+    std::vector<float> renderedRight;
+    std::array<int64_t, 8> sourceStarts{};
+    std::array<Take, 8> originalTakes{};
+    int changeIndex = 0;
+    for (size_t i = 0; i < selected.size(); ++i) {
+      const Take* take = selected[i];
+      originalTakes[i] = *take;
+      sourceStarts[i] = static_cast<int64_t>(renderedLeft.size());
+      StereoBuffer rendered = renderTrack(take->track, take->start, take->length);
+      std::reverse(rendered.left.begin(), rendered.left.end());
+      std::reverse(rendered.right.begin(), rendered.right.end());
+      renderedLeft.insert(renderedLeft.end(), rendered.left.begin(), rendered.left.end());
+      renderedRight.insert(renderedRight.end(), rendered.right.begin(), rendered.right.end());
+    }
+
+    for (Take* take : selected) {
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {take->id, captureTakeState(take->id), {}};
+      take->active = false;
+      take->selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)].after = captureTakeState(delta.takeChanges[static_cast<size_t>(changeIndex)].id);
+      ++changeIndex;
+    }
+
+    const int64_t sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());
+    sourcePoolLeft_.insert(sourcePoolLeft_.end(), renderedLeft.begin(), renderedLeft.end());
+    sourcePoolRight_.insert(sourcePoolRight_.end(), renderedRight.begin(), renderedRight.end());
+    Source& source = sources_[static_cast<size_t>(sourceSlot)];
+    source.active = true;
+    source.id = nextSourceId_++;
+    source.startFrame = sourceStartFrame;
+    source.lengthFrames = static_cast<int64_t>(renderedLeft.size());
+    delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
+    delta.sourceChangeCount = 1;
+
+    clearTakeSelection();
+    int firstReversedId = 0;
+    for (size_t i = 0; i < selected.size(); ++i) {
+      const Take& original = originalTakes[i];
+      const int takeSlot = freeTakeSlot();
+      if (takeSlot < 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int reversedId = nextTakeId_++;
+      Take& reversed = takes_[static_cast<size_t>(takeSlot)];
+      reversed.active = true;
+      reversed.id = reversedId;
+      reversed.tapeId = transport_.activeTapeId;
+      reversed.track = targetTrack;
+      reversed.start = original.start;
+      reversed.length = original.length;
+      reversed.sourceId = source.id;
+      reversed.sourceStart = sourceStarts[i];
+      reversed.sourceLength = original.length;
+      reversed.fadeIn = autoFadeForLength(reversed.length);
+      reversed.fadeOut = autoFadeForLength(reversed.length);
+      reversed.selected = true;
+      if (firstReversedId == 0) {
+        firstReversedId = reversedId;
+      }
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {reversedId, {}, captureTakeState(reversedId)};
+      ++changeIndex;
+    }
+
+    delta.takeChangeCount = changeIndex;
+    *takeIdOut = firstReversedId;
+    transport_.selectedTakeId = firstReversedId;
+    transport_.activeTrack = targetTrack;
+    delta.afterTransport = transport_;
+    pushUndo(delta);
+    return {};
+  }
+
+  int64_t start = selected[0]->start;
+  int64_t end = selected[0]->start + selected[0]->length;
+  for (const Take* take : selected) {
+    start = std::min(start, take->start);
+    end = std::max(end, take->start + take->length);
+  }
+  const int64_t length = end - start;
+  if (length <= 0 || start < 0 || end > tapeLengthSamples_) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  int affectedCount = 0;
+  int preservedPieceCount = 0;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != targetTrack) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start >= end || takeEnd <= start) {
+      continue;
+    }
+    ++affectedCount;
+    if (take.start < start) {
+      ++preservedPieceCount;
+    }
+    if (takeEnd > end) {
+      ++preservedPieceCount;
+    }
+  }
+  if (affectedCount + preservedPieceCount + 1 > static_cast<int>(UndoDelta{}.takeChanges.size())) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  const int sourceSlot = freeSourceSlot();
+  if (sourceSlot < 0) {
+    return {ErrorCode::NoFreeSourceSlot};
+  }
+  int freeSlots = 0;
+  for (const Take& take : takes_) {
+    if (!take.active) {
+      ++freeSlots;
+    }
+  }
+  if (freeSlots + affectedCount < preservedPieceCount + 1) {
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+
+  std::array<Take, 8> affectedTakes{};
+  int affectedIndex = 0;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != targetTrack) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start < end && takeEnd > start) {
+      affectedTakes[static_cast<size_t>(affectedIndex++)] = take;
+    }
+  }
+
+  StereoBuffer rendered = renderTrack(targetTrack, start, length);
+  std::reverse(rendered.left.begin(), rendered.left.end());
+  std::reverse(rendered.right.begin(), rendered.right.end());
+
+  UndoDelta delta;
+  delta.beforeTransport = transport_;
+  delta.beforeClipboard = clipboard_;
+  delta.afterClipboard = clipboard_;
+  clearTakeSelection();
+
+  const auto sourceOffsetFor = [](const Take& t, int64_t tapeOffset) {
+    if (t.length <= 0 || tapeOffset <= 0) {
+      return int64_t{0};
+    }
+    return std::max<int64_t>(0,
+                             std::min<int64_t>(t.sourceLength,
+                                               static_cast<int64_t>(std::llround(static_cast<double>(t.sourceLength) *
+                                                                                 static_cast<double>(tapeOffset) /
+                                                                                 static_cast<double>(t.length)))));
+  };
+
+  int changeIndex = 0;
+  for (int i = 0; i < affectedIndex; ++i) {
+    const Take& original = affectedTakes[static_cast<size_t>(i)];
+    Take* existing = findTake(original.id);
+    if (existing == nullptr) {
+      return {ErrorCode::TakeNotFound};
+    }
+    delta.takeChanges[static_cast<size_t>(changeIndex)] = {original.id, captureTakeState(original.id), {}};
+    existing->active = false;
+    existing->selected = false;
+    delta.takeChanges[static_cast<size_t>(changeIndex)].after = captureTakeState(original.id);
+    ++changeIndex;
+
+    const int64_t takeEnd = original.start + original.length;
+    const int64_t leftLength = std::max<int64_t>(0, start - original.start);
+    const int64_t rightLength = std::max<int64_t>(0, takeEnd - end);
+
+    if (leftLength > 0) {
+      const int leftSlot = freeTakeSlot();
+      if (leftSlot < 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int leftId = nextTakeId_++;
+      Take& left = takes_[static_cast<size_t>(leftSlot)];
+      left = original;
+      left.id = leftId;
+      left.length = leftLength;
+      left.sourceLength = sourceOffsetFor(original, leftLength);
+      left.fadeOut = std::max(left.fadeOut, autoFadeForLength(left.length));
+      left.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {leftId, {}, captureTakeState(leftId)};
+      ++changeIndex;
+    }
+
+    if (rightLength > 0) {
+      const int64_t rightSourceOffset = sourceOffsetFor(original, end - original.start);
+      const int rightSlot = freeTakeSlot();
+      if (rightSlot < 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int rightId = nextTakeId_++;
+      Take& right = takes_[static_cast<size_t>(rightSlot)];
+      right = original;
+      right.id = rightId;
+      right.start = end;
+      right.length = rightLength;
+      right.sourceStart = original.sourceStart + rightSourceOffset;
+      right.sourceLength = original.sourceLength - rightSourceOffset;
+      right.fadeIn = std::max(right.fadeIn, autoFadeForLength(right.length));
+      right.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {rightId, {}, captureTakeState(rightId)};
+      ++changeIndex;
+    }
+  }
+
+  const int64_t sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());
+  sourcePoolLeft_.insert(sourcePoolLeft_.end(), rendered.left.begin(), rendered.left.end());
+  sourcePoolRight_.insert(sourcePoolRight_.end(), rendered.right.begin(), rendered.right.end());
+  Source& source = sources_[static_cast<size_t>(sourceSlot)];
+  source.active = true;
+  source.id = nextSourceId_++;
+  source.startFrame = sourceStartFrame;
+  source.lengthFrames = length;
+  delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
+  delta.sourceChangeCount = 1;
+
+  const int takeSlot = freeTakeSlot();
+  if (takeSlot < 0) {
+    applyDeltaBefore(delta);
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+  const int reversedTakeId = nextTakeId_++;
+  Take& reversed = takes_[static_cast<size_t>(takeSlot)];
+  reversed.active = true;
+  reversed.id = reversedTakeId;
+  reversed.tapeId = transport_.activeTapeId;
+  reversed.track = targetTrack;
+  reversed.start = start;
+  reversed.length = length;
+  reversed.sourceId = source.id;
+  reversed.sourceStart = 0;
+  reversed.sourceLength = length;
+  reversed.fadeIn = autoFadeForLength(length);
+  reversed.fadeOut = autoFadeForLength(length);
+  reversed.selected = true;
+
+  delta.takeChanges[static_cast<size_t>(changeIndex)] = {reversedTakeId, {}, captureTakeState(reversedTakeId)};
+  ++changeIndex;
+  delta.takeChangeCount = changeIndex;
+
+  *takeIdOut = reversedTakeId;
+  transport_.selectedTakeId = reversedTakeId;
+  transport_.activeTrack = targetTrack;
+  delta.afterTransport = transport_;
+  pushUndo(delta);
+  return {};
+}
+
 Result Engine::beginSlideGesture() {
   slideGestureActive_ = true;
   slideGestureUndoIndex_ = -1;
@@ -2076,6 +2582,329 @@ UiSnapshot Engine::uiSnapshot() const {
   });
 
   return snap;
+}
+
+ProjectData Engine::exportProject() const {
+  ProjectData project;
+  project.formatVersion = kProjectFormatVersion;
+  project.sampleRate = sampleRate_;
+  project.tapeLengthSamples = tapeLengthSamples_;
+  project.transport = transport_;
+  project.transport.isPlaying = false;
+  project.transport.isRecording = false;
+  project.mixer = mixer_;
+
+  for (const Source& source : sources_) {
+    if (!source.active) {
+      continue;
+    }
+    ProjectSourceData item;
+    item.id = source.id;
+    const auto begin = static_cast<size_t>(source.startFrame);
+    const auto end = static_cast<size_t>(source.startFrame + source.lengthFrames);
+    item.left.assign(sourcePoolLeft_.begin() + static_cast<std::ptrdiff_t>(begin),
+                     sourcePoolLeft_.begin() + static_cast<std::ptrdiff_t>(end));
+    item.right.assign(sourcePoolRight_.begin() + static_cast<std::ptrdiff_t>(begin),
+                      sourcePoolRight_.begin() + static_cast<std::ptrdiff_t>(end));
+    project.sources.push_back(item);
+  }
+
+  for (const Take& take : takes_) {
+    if (!take.active) {
+      continue;
+    }
+    project.takes.push_back(ProjectTakeData{take.id,
+                                            take.tapeId,
+                                            take.track,
+                                            take.start,
+                                            take.length,
+                                            take.sourceId,
+                                            take.sourceStart,
+                                            take.sourceLength,
+                                            take.gain,
+                                            take.pan,
+                                            take.fadeIn,
+                                            take.fadeOut,
+                                            take.selected});
+  }
+
+  return project;
+}
+
+std::vector<uint8_t> Engine::exportProjectBytes() const {
+  const ProjectData project = exportProject();
+  std::vector<uint8_t> bytes;
+  bytes.reserve(128 + project.sources.size() * 32 + project.takes.size() * 64);
+  bytes.insert(bytes.end(), kProjectMagic.begin(), kProjectMagic.end());
+  writeI32(bytes, project.formatVersion);
+  writeI32(bytes, project.sampleRate);
+  writeI64(bytes, project.tapeLengthSamples);
+  writeTransport(bytes, project.transport);
+  for (const TrackMixer& track : project.mixer) {
+    writeMixer(bytes, track);
+  }
+  writeU32(bytes, static_cast<uint32_t>(project.sources.size()));
+  for (const ProjectSourceData& source : project.sources) {
+    writeI32(bytes, source.id);
+    writeU64(bytes, static_cast<uint64_t>(source.left.size()));
+    for (float sample : source.left) {
+      writeFloat(bytes, sample);
+    }
+    for (float sample : source.right) {
+      writeFloat(bytes, sample);
+    }
+  }
+  writeU32(bytes, static_cast<uint32_t>(project.takes.size()));
+  for (const ProjectTakeData& take : project.takes) {
+    writeI32(bytes, take.id);
+    writeI32(bytes, take.tapeId);
+    writeI32(bytes, take.track);
+    writeI64(bytes, take.startSample);
+    writeI64(bytes, take.lengthSamples);
+    writeI32(bytes, take.sourceId);
+    writeI64(bytes, take.sourceStartSample);
+    writeI64(bytes, take.sourceLengthSamples);
+    writeFloat(bytes, take.gain);
+    writeFloat(bytes, take.pan);
+    writeI64(bytes, take.fadeInSamples);
+    writeI64(bytes, take.fadeOutSamples);
+    writeU8(bytes, take.selected ? 1 : 0);
+  }
+  return bytes;
+}
+
+Result Engine::restoreProject(const ProjectData& project) {
+  if (recording_.active) {
+    return {ErrorCode::InvalidState};
+  }
+  if (project.formatVersion != kProjectFormatVersion || project.sampleRate <= 0 || project.tapeLengthSamples <= 0 ||
+      project.sources.size() > static_cast<size_t>(kMaxSources) ||
+      project.takes.size() > static_cast<size_t>(kMaxTakes)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (project.transport.isRecording || (project.transport.direction != 1 && project.transport.direction != -1) ||
+      !std::isfinite(project.transport.desiredSpeed) || !std::isfinite(project.transport.targetSpeed) ||
+      !std::isfinite(project.transport.actualSpeed) || project.transport.playheadSample < 0 ||
+      project.transport.playheadSample > project.tapeLengthSamples || project.transport.activeTrack < 0 ||
+      project.transport.activeTrack >= kTracks || project.transport.activeTapeId < 0 ||
+      project.transport.activeTapeId >= kMaxTapes) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (project.transport.loopEnabled &&
+      (project.transport.loopStartSample < 0 || project.transport.loopEndSample <= project.transport.loopStartSample ||
+       project.transport.loopEndSample > project.tapeLengthSamples)) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  for (const TrackMixer& track : project.mixer) {
+    if (!std::isfinite(track.level) || !std::isfinite(track.pan) || track.pan < -1.0f || track.pan > 1.0f) {
+      return {ErrorCode::InvalidArgument};
+    }
+  }
+
+  int maxSourceId = 0;
+  for (size_t i = 0; i < project.sources.size(); ++i) {
+    const ProjectSourceData& source = project.sources[i];
+    if (source.id <= 0 || source.left.empty() || source.left.size() != source.right.size()) {
+      return {ErrorCode::InvalidArgument};
+    }
+    for (size_t j = i + 1; j < project.sources.size(); ++j) {
+      if (project.sources[j].id == source.id) {
+        return {ErrorCode::InvalidArgument};
+      }
+    }
+    maxSourceId = std::max(maxSourceId, source.id);
+  }
+
+  int maxTakeId = 0;
+  bool selectedTakeFound = project.transport.selectedTakeId == 0;
+  for (size_t i = 0; i < project.takes.size(); ++i) {
+    const ProjectTakeData& take = project.takes[i];
+    if (take.id <= 0 || take.tapeId < 0 || take.tapeId >= kMaxTapes || take.track < 0 || take.track >= kTracks ||
+        take.startSample < 0 || take.lengthSamples <= 0 || take.startSample > project.tapeLengthSamples - take.lengthSamples ||
+        take.sourceStartSample < 0 || take.sourceLengthSamples <= 0 || take.fadeInSamples < 0 ||
+        take.fadeOutSamples < 0 || !std::isfinite(take.gain) || !std::isfinite(take.pan) || take.pan < -1.0f ||
+        take.pan > 1.0f) {
+      return {ErrorCode::InvalidArgument};
+    }
+    const ProjectSourceData* source = nullptr;
+    for (const ProjectSourceData& candidate : project.sources) {
+      if (candidate.id == take.sourceId) {
+        source = &candidate;
+        break;
+      }
+    }
+    if (source == nullptr) {
+      return {ErrorCode::SourceNotFound};
+    }
+    const auto sourceLength = static_cast<int64_t>(source->left.size());
+    if (take.sourceStartSample > sourceLength - take.sourceLengthSamples) {
+      return {ErrorCode::SourceRangeInvalid};
+    }
+    for (size_t j = i + 1; j < project.takes.size(); ++j) {
+      const ProjectTakeData& other = project.takes[j];
+      if (other.id == take.id) {
+        return {ErrorCode::InvalidArgument};
+      }
+      if (other.tapeId == take.tapeId && other.track == take.track) {
+        const int64_t takeEnd = take.startSample + take.lengthSamples;
+        const int64_t otherEnd = other.startSample + other.lengthSamples;
+        if (take.startSample < otherEnd && other.startSample < takeEnd) {
+          return {ErrorCode::OverlapDetected};
+        }
+      }
+    }
+    if (take.id == project.transport.selectedTakeId) {
+      selectedTakeFound = true;
+    }
+    maxTakeId = std::max(maxTakeId, take.id);
+  }
+  if (!selectedTakeFound) {
+    return {ErrorCode::TakeNotFound};
+  }
+
+  sampleRate_ = project.sampleRate;
+  tapeLengthSamples_ = project.tapeLengthSamples;
+  transport_ = project.transport;
+  transport_.isPlaying = false;
+  transport_.isRecording = false;
+  mixer_ = project.mixer;
+  recording_ = {};
+  clipboard_ = {};
+  sources_ = {};
+  takes_ = {};
+  sourcePoolLeft_.clear();
+  sourcePoolRight_.clear();
+  undoStack_ = {};
+  undoDepth_ = 0;
+  redoStack_ = {};
+  redoDepth_ = 0;
+  slideGestureActive_ = false;
+  slideGestureUndoIndex_ = -1;
+
+  for (size_t i = 0; i < project.sources.size(); ++i) {
+    const ProjectSourceData& sourceData = project.sources[i];
+    Source& source = sources_[i];
+    source.active = true;
+    source.id = sourceData.id;
+    source.startFrame = static_cast<int64_t>(sourcePoolLeft_.size());
+    source.lengthFrames = static_cast<int64_t>(sourceData.left.size());
+    sourcePoolLeft_.insert(sourcePoolLeft_.end(), sourceData.left.begin(), sourceData.left.end());
+    sourcePoolRight_.insert(sourcePoolRight_.end(), sourceData.right.begin(), sourceData.right.end());
+  }
+
+  for (size_t i = 0; i < project.takes.size(); ++i) {
+    const ProjectTakeData& takeData = project.takes[i];
+    Take& take = takes_[i];
+    take.active = true;
+    take.id = takeData.id;
+    take.tapeId = takeData.tapeId;
+    take.track = takeData.track;
+    take.start = takeData.startSample;
+    take.length = takeData.lengthSamples;
+    take.sourceId = takeData.sourceId;
+    take.sourceStart = takeData.sourceStartSample;
+    take.sourceLength = takeData.sourceLengthSamples;
+    take.gain = takeData.gain;
+    take.pan = takeData.pan;
+    take.fadeIn = takeData.fadeInSamples;
+    take.fadeOut = takeData.fadeOutSamples;
+    take.selected = takeData.selected;
+  }
+
+  nextSourceId_ = maxSourceId + 1;
+  nextTakeId_ = maxTakeId + 1;
+  syncPlaybackPositionToTransport();
+  return {};
+}
+
+Result Engine::restoreProjectBytes(const std::vector<uint8_t>& bytes) {
+  ByteReader reader{bytes};
+  for (uint8_t expected : kProjectMagic) {
+    uint8_t actual = 0;
+    if (!reader.readU8(&actual) || actual != expected) {
+      return {ErrorCode::InvalidArgument};
+    }
+  }
+
+  ProjectData project;
+  int32_t formatVersion = 0;
+  int32_t sampleRate = 0;
+  if (!reader.readI32(&formatVersion) || !reader.readI32(&sampleRate) || !reader.readI64(&project.tapeLengthSamples)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  project.formatVersion = formatVersion;
+  project.sampleRate = sampleRate;
+  if (!readTransport(reader, &project.transport)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  for (TrackMixer& track : project.mixer) {
+    if (!readMixer(reader, &track)) {
+      return {ErrorCode::InvalidArgument};
+    }
+  }
+
+  uint32_t sourceCount = 0;
+  if (!reader.readU32(&sourceCount) || sourceCount > static_cast<uint32_t>(kMaxSources)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  project.sources.reserve(sourceCount);
+  for (uint32_t i = 0; i < sourceCount; ++i) {
+    ProjectSourceData source;
+    int32_t sourceId = 0;
+    uint64_t frameCount = 0;
+    if (!reader.readI32(&sourceId) || !reader.readU64(&frameCount) ||
+        frameCount > static_cast<uint64_t>(reader.bytes.size() / (sizeof(float) * 2))) {
+      return {ErrorCode::InvalidArgument};
+    }
+    source.id = sourceId;
+    source.left.resize(static_cast<size_t>(frameCount));
+    source.right.resize(static_cast<size_t>(frameCount));
+    for (float& sample : source.left) {
+      if (!reader.readFloat(&sample)) {
+        return {ErrorCode::InvalidArgument};
+      }
+    }
+    for (float& sample : source.right) {
+      if (!reader.readFloat(&sample)) {
+        return {ErrorCode::InvalidArgument};
+      }
+    }
+    project.sources.push_back(std::move(source));
+  }
+
+  uint32_t takeCount = 0;
+  if (!reader.readU32(&takeCount) || takeCount > static_cast<uint32_t>(kMaxTakes)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  project.takes.reserve(takeCount);
+  for (uint32_t i = 0; i < takeCount; ++i) {
+    ProjectTakeData take;
+    int32_t id = 0;
+    int32_t tapeId = 0;
+    int32_t track = 0;
+    int32_t sourceId = 0;
+    uint8_t selected = 0;
+    if (!reader.readI32(&id) || !reader.readI32(&tapeId) || !reader.readI32(&track) ||
+        !reader.readI64(&take.startSample) || !reader.readI64(&take.lengthSamples) ||
+        !reader.readI32(&sourceId) || !reader.readI64(&take.sourceStartSample) ||
+        !reader.readI64(&take.sourceLengthSamples) || !reader.readFloat(&take.gain) ||
+        !reader.readFloat(&take.pan) || !reader.readI64(&take.fadeInSamples) ||
+        !reader.readI64(&take.fadeOutSamples) || !reader.readU8(&selected)) {
+      return {ErrorCode::InvalidArgument};
+    }
+    take.id = id;
+    take.tapeId = tapeId;
+    take.track = track;
+    take.sourceId = sourceId;
+    take.selected = selected != 0;
+    project.takes.push_back(take);
+  }
+
+  if (reader.offset != reader.bytes.size()) {
+    return {ErrorCode::InvalidArgument};
+  }
+  return restoreProject(project);
 }
 
 const Engine::Source* Engine::findSource(int sourceId) const {

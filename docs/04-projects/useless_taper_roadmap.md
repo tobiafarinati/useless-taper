@@ -2,6 +2,60 @@
 
 Purpose: implementation order for Useless Taper, a four-track tape recorder instrument.
 
+## Current Product Priorities
+
+These are the active priorities for the C++/Max product path. The pure JS engine remains the oracle where behavior already exists, but a feature is not product-ready until it works in C++/Max and is manually validated in Max.
+
+1. Selected-region reverse.
+   - [x] C++ reverse selected region/take using rendered source replacement, preserving track, start, length, fades, and undo/redo.
+   - [x] Max external message for reverse selected region.
+   - [x] Max UI button for reverse selected region.
+   - [x] Multiple selected regions reverse independently without implicit join.
+   - [x] Newly recorded selected take can be reversed via `selectedTakeId` fallback.
+   - [ ] Manual Max validation: record, select, reverse, play, undo, redo, save, load.
+
+2. Grid as a first-class performance/editing surface.
+   - [ ] C++ active tape grid metadata and beat/bar navigation, using the JS oracle behavior as reference.
+   - [ ] Max UI grid controls for tempo, beats-per-bar, and beat/bar mode.
+   - [ ] Max timeline grid rendering at usable zoom levels.
+   - [ ] C++/Max split selected region by grid, cutting only at beat/bar markers without moving audio.
+   - [ ] Manual Max validation for grid visibility, grid navigation, and grid split.
+
+3. Chop tied to the grid.
+   - [ ] Define C++/Max chop transport state and repeat length from active tape grid.
+   - [ ] Implement Chop as performance playback behavior first, not destructive editing.
+   - [ ] Max UI control for Chop with visible active state.
+   - [ ] Manual Max validation while playing, looping, reversed, and at non-1x speed.
+
+4. Physical tape behavior.
+   - [ ] C++/Max tape physics ramp for speed start/stop/reverse changes.
+   - [ ] Decide default ramp feel and whether physics is always on or mode-switchable.
+   - [ ] Rec-arm mode: record armed while tape moves manually by scrub/crank-like control.
+   - [ ] Manual Max validation of recording and playback with physics enabled.
+
+5. Tape sound and Teenage Engineering-style tape character.
+   - [ ] Decide tape style parameters: saturation, noise, bandwidth, wow/flutter, stereo width, transient softness.
+   - [ ] C++ output-stage tape coloration per tape style, not destructive source rewriting.
+   - [ ] Tape-style quality/color changes with speed.
+   - [ ] Max UI tape style selector.
+   - [ ] Manual Max validation that save/load preserves style and that style is audible but does not corrupt source audio.
+
+6. Loop and performance tricks.
+   - [ ] Loop in trick.
+   - [ ] Loop out trick.
+   - [ ] Loop toggle trick.
+   - [ ] Break trick distinct from Stop, preserving timing behavior where appropriate.
+   - [ ] Reverse trick while rolling, separate from destructive region reverse.
+   - [ ] Memo 1 / Memo 2 capture and recall for transport, loop, mixer, tape trick state, active track, and selected tape.
+
+7. File workflow after the musical controls above are stable.
+   - [x] C++ portable project byte save/restore.
+   - [x] Max save/load v0 through portable C++ project bytes.
+   - [ ] User-facing import audio into C++/Max.
+   - [ ] User-facing export track stems from C++/Max.
+   - [ ] User-facing stereo mix/export.
+   - [ ] Album-style print/export decision.
+
 ## Phase 0: Specification
 
 - [x] Treat four-track tape recorder behavior as the design target.
@@ -223,6 +277,8 @@ Recording over a take sounds like overdub and leaves editable take boundaries.
 - [x] Pure JS reverse loop record.
 - [x] Pure JS reverse selected take/range with undo.
 - [x] Pure JS normalize selected take/range with undo.
+- [x] C++/Max reverse selected region/take with undo.
+- [x] Max UI button for reverse selected region/take.
 - [x] Pure JS varispeed recording maps source time to tape time without destructively stretching source audio.
 - [x] C++/Max reverse transport toggle.
 - [x] C++/Max realtime reverse playback.
@@ -236,11 +292,15 @@ Recording over a take sounds like overdub and leaves editable take boundaries.
 - [x] C++/Max dynamic varispeed recording commits as one interpolated rendered region instead of micro-regions.
 - [ ] Tape-style quality/color changes with speed.
 - [ ] Fixed speed steps with modifier.
+- [ ] C++/Max physical tape speed ramps for play/stop/reverse/varispeed changes.
 - [x] Pure JS reverse is transport direction, not an effect.
 - [ ] Rec-arm mode: record armed while tape moves manually by scrub/crank-like control.
 - [x] Pure JS tape grid metadata command.
 - [x] Pure JS beat/bar navigation from per-tape tempo/grid.
 - [x] Pure JS grid split cuts selected range at beat/bar markers without moving audio.
+- [ ] C++/Max tape grid metadata and beat/bar navigation.
+- [ ] Max timeline grid rendering.
+- [ ] C++/Max grid split selected region.
 - [x] Pure JS bounce can print live speed changes into the destination track.
 
 Pass condition:
@@ -275,8 +335,13 @@ The tape behaves as a 4-track machine.
 
 ## Phase 9: Storage And Export
 
-- [ ] Save tape state.
-- [ ] Restore tape state.
+- [x] C++ portable project state export.
+- [x] C++ portable project state restore.
+- [x] C++ restore rejects invalid project without changing state.
+- [x] C++ portable project byte container export/restore.
+- [x] User-facing save tape state v0 in Max through portable C++ project bytes.
+- [x] User-facing restore tape state v0 in Max through portable C++ project bytes.
+- [x] Max save/load handles Max-style file paths through Max file APIs.
 - [x] Pure JS serialize project state.
 - [x] Pure JS restore project state.
 - [x] Pure JS restore rejects invalid project without changing state.
@@ -285,8 +350,11 @@ The tape behaves as a 4-track machine.
 - [x] Pure JS import audio into tape as source + take.
 - [x] Pure JS import replace/refuse overlap policy.
 - [x] Pure JS import undo restores previous tape state.
+- [ ] User-facing C++/Max audio import.
 - [x] Pure JS export four tape tracks.
 - [x] Pure JS trim exported tape tracks to actual recorded content length.
+- [ ] User-facing C++/Max track stem export.
+- [ ] User-facing C++/Max stereo mix export.
 - [ ] Optional album stereo print.
 - [ ] Album-style stereo print that records the live output/mixdown, including tape tricks and performance speed changes.
 - [ ] Define whether album print is a separate stereo target or an export/render command in Useless Taper.

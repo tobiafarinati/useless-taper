@@ -342,6 +342,16 @@
       },
       {
         "box": {
+          "id": "reverse-region",
+          "maxclass": "message",
+          "text": "reverse_region",
+          "patching_rect": [590.0, 120.0, 98.0, 22.0],
+          "presentation": 1,
+          "presentation_rect": [682.0, 148.0, 104.0, 26.0]
+        }
+      },
+      {
+        "box": {
           "id": "merge-drop",
           "maxclass": "message",
           "text": "merge_drop",
@@ -388,6 +398,80 @@
           "patching_rect": [835.0, 85.0, 74.0, 22.0],
           "presentation": 1,
           "presentation_rect": [592.0, 148.0, 82.0, 26.0]
+        }
+      },
+      {
+        "box": {
+          "id": "save-button",
+          "maxclass": "button",
+          "patching_rect": [765.0, 120.0, 24.0, 24.0],
+          "presentation": 1,
+          "presentation_rect": [30.0, 400.0, 24.0, 24.0]
+        }
+      },
+      {
+        "box": {
+          "id": "save-label",
+          "maxclass": "comment",
+          "text": "Save",
+          "patching_rect": [795.0, 122.0, 48.0, 20.0],
+          "presentation": 1,
+          "presentation_rect": [58.0, 402.0, 48.0, 20.0]
+        }
+      },
+      {
+        "box": {
+          "id": "save-dialog",
+          "maxclass": "newobj",
+          "text": "savedialog utprj",
+          "patching_rect": [765.0, 150.0, 112.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "save-prepend",
+          "maxclass": "newobj",
+          "text": "prepend save",
+          "patching_rect": [765.0, 180.0, 92.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "load-button",
+          "maxclass": "button",
+          "patching_rect": [875.0, 120.0, 24.0, 24.0],
+          "presentation": 1,
+          "presentation_rect": [116.0, 400.0, 24.0, 24.0]
+        }
+      },
+      {
+        "box": {
+          "id": "load-label",
+          "maxclass": "comment",
+          "text": "Load",
+          "patching_rect": [905.0, 122.0, 48.0, 20.0],
+          "presentation": 1,
+          "presentation_rect": [144.0, 402.0, 48.0, 20.0]
+        }
+      },
+      {
+        "box": {
+          "id": "load-dialog",
+          "maxclass": "newobj",
+          "text": "opendialog utprj",
+          "patching_rect": [875.0, 150.0, 112.0, 22.0],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "load-prepend",
+          "maxclass": "newobj",
+          "text": "prepend load",
+          "patching_rect": [875.0, 180.0, 92.0, 22.0],
+          "presentation": 0
         }
       },
       {
@@ -483,10 +567,17 @@
       { "patchline": { "source": ["drop", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["merge-drop", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["join", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["reverse-region", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["undo", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["redo", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["bounce", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["resample", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["save-button", 0], "destination": ["save-dialog", 0] } },
+      { "patchline": { "source": ["save-dialog", 0], "destination": ["save-prepend", 0] } },
+      { "patchline": { "source": ["save-prepend", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["load-button", 0], "destination": ["load-dialog", 0] } },
+      { "patchline": { "source": ["load-dialog", 0], "destination": ["load-prepend", 0] } },
+      { "patchline": { "source": ["load-prepend", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["engine", 2], "destination": ["route", 0] } },
       { "patchline": { "source": ["engine", 2], "destination": ["timeline", 0] } },
       { "patchline": { "source": ["timeline", 0], "destination": ["engine", 0] } },

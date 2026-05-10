@@ -118,8 +118,13 @@ split
 lift
 drop
 join
+reverse_region
 undo
 redo
+save <absolute-or-Max-resolvable-path>
+  writes the portable C++ project byte container to disk
+load <absolute-or-Max-resolvable-path>
+  reads the portable C++ project byte container and restores through C++ validation
 ```
 
 Initial signal behavior:

@@ -10,6 +10,7 @@ using useless_taper::Engine;
 using useless_taper::ErrorCode;
 using useless_taper::AudioBlock;
 using useless_taper::ConstAudioBlock;
+using useless_taper::ProjectData;
 using useless_taper::TrackMixer;
 
 namespace {
@@ -25,6 +26,17 @@ void expectNear(float actual, float expected, const char* message) {
   if (std::fabs(actual - expected) > 0.00001f) {
     std::cerr << "failed: " << message << " expected " << expected << " got " << actual << "\n";
     std::exit(1);
+  }
+}
+
+void expectBuffersNear(const useless_taper::StereoBuffer& actual,
+                       const useless_taper::StereoBuffer& expected,
+                       const char* message) {
+  expect(actual.left.size() == expected.left.size(), message);
+  expect(actual.right.size() == expected.right.size(), message);
+  for (size_t i = 0; i < actual.left.size(); ++i) {
+    expectNear(actual.left[i], expected.left[i], message);
+    expectNear(actual.right[i], expected.right[i], message);
   }
 }
 
@@ -858,6 +870,106 @@ void testJoinRendersNonContiguousSource() {
   expect(engine.snapshot().takes.size() == 1, "redo rendered join restores one take");
 }
 
+void testReverseSelectedTakeRendersUndoRedo() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 16, 0.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 10, 8, sourceId, 0, 8, &takeId).ok(), "reverse selected base take");
+  expect(engine.selectTake(takeId).ok(), "reverse selected select");
+  int reversedId = 0;
+  expect(engine.reverseSelectedTake(&reversedId).ok(), "reverse selected take");
+  expect(reversedId > takeId, "reverse selected creates rendered take");
+  const auto reversed = engine.renderTrack(0, 10, 8);
+  for (int i = 0; i < 8; ++i) {
+    expectNear(reversed.left[static_cast<size_t>(i)], static_cast<float>(7 - i), "reverse selected left");
+    expectNear(reversed.right[static_cast<size_t>(i)], -static_cast<float>(7 - i), "reverse selected right");
+  }
+  expect(engine.snapshot().takes.size() == 1, "reverse selected leaves one take");
+  expect(engine.undo().ok(), "undo reverse selected");
+  const auto undoRendered = engine.renderTrack(0, 10, 8);
+  for (int i = 0; i < 8; ++i) {
+    expectNear(undoRendered.left[static_cast<size_t>(i)], static_cast<float>(i), "undo reverse selected left");
+  }
+  expect(engine.redo().ok(), "redo reverse selected");
+  const auto redoRendered = engine.renderTrack(0, 10, 8);
+  expectNear(redoRendered.left[0], 7.0f, "redo reverse selected first");
+  expectNear(redoRendered.left[7], 0.0f, "redo reverse selected last");
+}
+
+void testReverseSelectedTakeRendersVarispeedMapping() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 16, 0.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 4, sourceId, 0, 8, &takeId).ok(), "reverse varispeed base");
+  expect(engine.selectTake(takeId).ok(), "reverse varispeed select");
+  int reversedId = 0;
+  expect(engine.reverseSelectedTake(&reversedId).ok(), "reverse varispeed selected");
+  const auto rendered = engine.renderTrack(0, 0, 4);
+  expectNear(rendered.left[0], 6.0f, "reverse varispeed sample 0");
+  expectNear(rendered.left[1], 4.0f, "reverse varispeed sample 1");
+  expectNear(rendered.left[2], 2.0f, "reverse varispeed sample 2");
+  expectNear(rendered.left[3], 0.0f, "reverse varispeed sample 3");
+}
+
+void testReverseSelectedTakeUsesTransportSelectedTakeFallback() {
+  Engine engine(48000, 100);
+  const float input[] = {1.0f, 2.0f, 3.0f, 4.0f};
+  expect(engine.startRecord(0, 10).ok(), "reverse recorded fallback start");
+  expect(engine.recordInputBlock({input, input, 4}).ok(), "reverse recorded fallback input");
+  int recordedId = 0;
+  expect(engine.stopRecord(&recordedId).ok(), "reverse recorded fallback stop");
+  expect(engine.transport().selectedTakeId == recordedId, "recording selects transport take");
+  int reversedId = 0;
+  expect(engine.reverseSelectedTake(&reversedId).ok(), "reverse uses selectedTakeId fallback");
+  const auto rendered = engine.renderTrack(0, 10, 4);
+  expectNear(rendered.left[0], 4.0f, "reverse recorded fallback sample 0");
+  expectNear(rendered.left[3], 1.0f, "reverse recorded fallback sample 3");
+}
+
+void testReverseSelectedTakesKeepsRegionsSeparate() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 32, 0.0f);
+  int takeA = 0;
+  int takeB = 0;
+  expect(engine.createTake(0, 0, 4, sourceId, 0, 4, &takeA).ok(), "reverse separate take a");
+  expect(engine.createTake(0, 8, 4, sourceId, 8, 4, &takeB).ok(), "reverse separate take b");
+  expect(engine.toggleTakeSelection(takeA).ok(), "reverse separate select a");
+  expect(engine.toggleTakeSelection(takeB).ok(), "reverse separate select b");
+  int reversedId = 0;
+  expect(engine.reverseSelectedTake(&reversedId).ok(), "reverse separate selected takes");
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 2, "reverse separate keeps two regions");
+  expect(snap.takes[0].startSample == 0 && snap.takes[0].lengthSamples == 4, "reverse separate first region");
+  expect(snap.takes[1].startSample == 8 && snap.takes[1].lengthSamples == 4, "reverse separate second region");
+  const auto rendered = engine.renderTrack(0, 0, 12);
+  expectNear(rendered.left[0], 3.0f, "reverse separate first sample");
+  expectNear(rendered.left[3], 0.0f, "reverse separate first end");
+  expectNear(rendered.left[4], 0.0f, "reverse separate gap start");
+  expectNear(rendered.left[7], 0.0f, "reverse separate gap end");
+  expectNear(rendered.left[8], 11.0f, "reverse separate second sample");
+  expectNear(rendered.left[11], 8.0f, "reverse separate second end");
+  expect(engine.undo().ok(), "undo reverse separate");
+  expect(engine.snapshot().takes.size() == 2, "undo reverse separate restores two");
+  const auto undoRendered = engine.renderTrack(0, 0, 12);
+  expectNear(undoRendered.left[0], 0.0f, "undo reverse separate first");
+  expectNear(undoRendered.left[8], 8.0f, "undo reverse separate second");
+}
+
+void testReverseSelectedTakeRejectsMultitrackSelection() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 16, 0.0f);
+  int takeA = 0;
+  int takeB = 0;
+  expect(engine.createTake(0, 0, 4, sourceId, 0, 4, &takeA).ok(), "reverse multitrack take a");
+  expect(engine.createTake(1, 0, 4, sourceId, 4, 4, &takeB).ok(), "reverse multitrack take b");
+  expect(engine.toggleTakeSelection(takeA).ok(), "reverse multitrack select a");
+  expect(engine.toggleTakeSelection(takeB).ok(), "reverse multitrack select b");
+  const auto before = engine.renderMix(0, 8);
+  int reversedId = 0;
+  expect(engine.reverseSelectedTake(&reversedId).code == ErrorCode::InvalidArgument, "reverse rejects multitrack");
+  expectBuffersNear(engine.renderMix(0, 8), before, "reverse multitrack keeps audio");
+}
+
 void testUndoRedoRecordFirstTake() {
   Engine engine(48000, 48000 * 60);
   const float input[] = {1.0f, 2.0f, 3.0f};
@@ -973,6 +1085,102 @@ void testUiSnapshotIsRenderReadyAndBounded() {
   expect(!ui.canUndo && ui.canRedo, "ui snapshot undo/redo flags");
 }
 
+void testProjectExportRestoreRoundTrip() {
+  Engine engine(44100, 200);
+  const int sourceA = addSource(engine, 64, 10.0f);
+  const int sourceB = addSource(engine, 64, 100.0f);
+  int takeA = 0;
+  int takeB = 0;
+  expect(engine.createTake(0, 10, 16, sourceA, 2, 32, &takeA).ok(), "project take a");
+  expect(engine.createTake(1, 20, 10, sourceB, 4, 10, &takeB).ok(), "project take b");
+  expect(engine.selectTake(takeB).ok(), "project select");
+  expect(engine.seek(24).ok(), "project seek");
+  expect(engine.setLoop(12, 48, true).ok(), "project loop");
+  expect(engine.setTransportDirection(-1).ok(), "project direction");
+  expect(engine.setTransportSpeed(0.75).ok(), "project speed");
+  TrackMixer mixer;
+  mixer.level = 0.5f;
+  mixer.pan = 0.25f;
+  expect(engine.setTrackMixer(1, mixer).ok(), "project mixer");
+
+  const auto expected = engine.renderMix(0, 64);
+  ProjectData project = engine.exportProject();
+  project.transport.isPlaying = true;
+
+  Engine restored;
+  expect(restored.restoreProject(project).ok(), "restore exported project");
+  expect(restored.sampleRate() == 44100, "restored sample rate");
+  expect(restored.tapeLengthSamples() == 200, "restored tape length");
+  expect(restored.transport().playheadSample == 24, "restored playhead");
+  expect(restored.transport().activeTrack == 1, "restored active track");
+  expect(restored.transport().selectedTakeId == takeB, "restored selected take id");
+  expect(restored.transport().loopEnabled, "restored loop enabled");
+  expect(!restored.transport().isPlaying && !restored.transport().isRecording, "restored durable transport is stopped");
+  expectBuffersNear(restored.renderMix(0, 64), expected, "restored render matches");
+
+  const int sourceC = addSource(restored, 8, 200.0f);
+  int takeC = 0;
+  expect(restored.createTake(2, 60, 4, sourceC, 0, 4, &takeC).ok(), "restored can create new take");
+  expect(takeC > takeB, "restored advances next take id");
+}
+
+void testProjectRestoreRejectsInvalidWithoutMutation() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 16, 1.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 5, 8, sourceId, 0, 8, &takeId).ok(), "invalid restore base take");
+  expect(engine.seek(12).ok(), "invalid restore base seek");
+
+  const auto before = engine.renderMix(0, 24);
+  const auto beforeSnap = engine.snapshot();
+  ProjectData project = engine.exportProject();
+  project.takes[0].sourceId = 999;
+
+  expect(engine.restoreProject(project).code == ErrorCode::SourceNotFound, "restore rejects missing source");
+  expect(engine.sampleRate() == 48000, "invalid restore keeps sample rate");
+  expect(engine.tapeLengthSamples() == 100, "invalid restore keeps tape length");
+  expect(engine.transport().playheadSample == beforeSnap.transport.playheadSample, "invalid restore keeps playhead");
+  expect(engine.snapshot().takes.size() == beforeSnap.takes.size(), "invalid restore keeps takes");
+  expectBuffersNear(engine.renderMix(0, 24), before, "invalid restore keeps audio");
+}
+
+void testProjectBytesExportRestoreRoundTrip() {
+  Engine engine(48000, 120);
+  const int sourceId = addSource(engine, 24, 30.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 10, 12, sourceId, 4, 12, &takeId).ok(), "bytes project take");
+  expect(engine.selectTake(takeId).ok(), "bytes project select");
+  expect(engine.seek(18).ok(), "bytes project seek");
+  const auto expected = engine.renderMix(0, 40);
+
+  const std::vector<uint8_t> bytes = engine.exportProjectBytes();
+  expect(!bytes.empty(), "bytes project non-empty");
+
+  Engine restored;
+  expect(restored.restoreProjectBytes(bytes).ok(), "restore project bytes");
+  expect(restored.transport().playheadSample == 18, "bytes restored playhead");
+  expect(restored.transport().selectedTakeId == takeId, "bytes restored selected take");
+  expectBuffersNear(restored.renderMix(0, 40), expected, "bytes restored render matches");
+}
+
+void testProjectBytesRejectsCorruptWithoutMutation() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 16, 2.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 8, 8, sourceId, 0, 8, &takeId).ok(), "corrupt bytes base take");
+  const auto before = engine.renderMix(0, 24);
+
+  std::vector<uint8_t> bytes = engine.exportProjectBytes();
+  bytes[0] = 0;
+  expect(engine.restoreProjectBytes(bytes).code == ErrorCode::InvalidArgument, "reject corrupt project magic");
+  expectBuffersNear(engine.renderMix(0, 24), before, "corrupt magic keeps audio");
+
+  bytes = engine.exportProjectBytes();
+  bytes.pop_back();
+  expect(engine.restoreProjectBytes(bytes).code == ErrorCode::InvalidArgument, "reject truncated project bytes");
+  expectBuffersNear(engine.renderMix(0, 24), before, "truncated project keeps audio");
+}
+
 } // namespace
 
 int main() {
@@ -1015,6 +1223,11 @@ int main() {
   testSlideGestureUndoRestoresOriginalPosition();
   testJoinSourceContiguousAdjacentTakes();
   testJoinRendersNonContiguousSource();
+  testReverseSelectedTakeRendersUndoRedo();
+  testReverseSelectedTakeRendersVarispeedMapping();
+  testReverseSelectedTakeUsesTransportSelectedTakeFallback();
+  testReverseSelectedTakesKeepsRegionsSeparate();
+  testReverseSelectedTakeRejectsMultitrackSelection();
   testUndoRedoRecordFirstTake();
   testUndoRedoOverdub();
   testLoopRecordWrapCommitsAccumulatedPasses();
@@ -1023,6 +1236,10 @@ int main() {
   testUndoRedoLiftDropAndJoin();
   testRedoInvalidatedByNewDelta();
   testUiSnapshotIsRenderReadyAndBounded();
-  std::cout << "46/46 C++ core smoke tests passed\n";
+  testProjectExportRestoreRoundTrip();
+  testProjectRestoreRejectsInvalidWithoutMutation();
+  testProjectBytesExportRestoreRoundTrip();
+  testProjectBytesRejectsCorruptWithoutMutation();
+  std::cout << "55/55 C++ core smoke tests passed\n";
   return 0;
 }

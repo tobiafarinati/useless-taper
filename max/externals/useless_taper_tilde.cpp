@@ -343,6 +343,111 @@ void useless_taper_record_stop(t_useless_taper* x) {
   }
 }
 
+bool valid_file_symbol(t_useless_taper* x, t_symbol* path, const char* command) {
+  if (path == nullptr || path->s_name == nullptr || path->s_name[0] == '\0') {
+    object_error(reinterpret_cast<t_object*>(x), "%s failed: missing file path", command);
+    return false;
+  }
+  return true;
+}
+
+bool split_max_path(t_useless_taper* x, t_symbol* path, const char* command, short* max_path, char* filename) {
+  if (!valid_file_symbol(x, path, command) || max_path == nullptr || filename == nullptr) {
+    return false;
+  }
+  filename[0] = '\0';
+  *max_path = path_getdefault();
+  const short err = path_frompathname(path->s_name, max_path, filename);
+  if (err != 0 || filename[0] == '\0') {
+    object_error(reinterpret_cast<t_object*>(x), "%s failed: invalid path %s (err %d)", command, path->s_name, err);
+    return false;
+  }
+  return true;
+}
+
+void useless_taper_save(t_useless_taper* x, t_symbol* path) {
+  short max_path = 0;
+  char filename[MAX_PATH_CHARS];
+  if (!split_max_path(x, path, "save", &max_path, filename)) {
+    return;
+  }
+  if (x->state->engine.transport().isRecording || x->state->resample_recording) {
+    object_error(reinterpret_cast<t_object*>(x), "save failed: stop recording first");
+    return;
+  }
+
+  const std::vector<uint8_t> bytes = x->state->engine.exportProjectBytes();
+  t_filehandle file = nullptr;
+  const short create_err = path_createsysfile(filename, max_path, 'UTPR', &file);
+  if (create_err != 0 || file == nullptr) {
+    object_error(reinterpret_cast<t_object*>(x), "save failed: cannot create %s (err %d)", path->s_name, create_err);
+    return;
+  }
+
+  t_ptr_size count = static_cast<t_ptr_size>(bytes.size());
+  const t_max_err write_err = sysfile_write(file, &count, bytes.data());
+  const t_max_err eof_err = sysfile_seteof(file, count);
+  sysfile_close(file);
+  if (write_err != 0 || eof_err != 0 || count != static_cast<t_ptr_size>(bytes.size())) {
+    object_error(reinterpret_cast<t_object*>(x),
+                 "save failed: cannot write %s (write err %d eof err %d)",
+                 path->s_name,
+                 static_cast<int>(write_err),
+                 static_cast<int>(eof_err));
+    return;
+  }
+  object_post(reinterpret_cast<t_object*>(x), "saved %zu bytes to %s", bytes.size(), path->s_name);
+}
+
+void useless_taper_load(t_useless_taper* x, t_symbol* path) {
+  short max_path = 0;
+  char filename[MAX_PATH_CHARS];
+  if (!split_max_path(x, path, "load", &max_path, filename)) {
+    return;
+  }
+  if (x->state->engine.transport().isRecording || x->state->resample_recording) {
+    object_error(reinterpret_cast<t_object*>(x), "load failed: stop recording first");
+    return;
+  }
+
+  t_filehandle file = nullptr;
+  const short open_err = path_opensysfile(filename, max_path, &file, READ_PERM);
+  if (open_err != 0 || file == nullptr) {
+    object_error(reinterpret_cast<t_object*>(x), "load failed: cannot open %s (err %d)", path->s_name, open_err);
+    return;
+  }
+
+  t_ptr_size file_size = 0;
+  t_max_err size_err = sysfile_geteof(file, &file_size);
+  std::vector<uint8_t> bytes(static_cast<size_t>(std::max<t_ptr_size>(0, file_size)));
+  t_ptr_size read_count = file_size;
+  const t_max_err read_err = bytes.empty() ? 0 : sysfile_read(file, &read_count, bytes.data());
+  sysfile_close(file);
+  if (size_err != 0 || read_err != 0 || read_count != file_size) {
+    object_error(reinterpret_cast<t_object*>(x),
+                 "load failed: cannot read %s (size err %d read err %d)",
+                 path->s_name,
+                 static_cast<int>(size_err),
+                 static_cast<int>(read_err));
+    return;
+  }
+
+  const auto result = x->state->engine.restoreProjectBytes(bytes);
+  post_result(x, result, "load");
+  if (!result.ok()) {
+    return;
+  }
+  x->state->record_peak = 0.0f;
+  x->state->resample_recording = false;
+  x->state->resample_source_mask = 0;
+  x->state->record_preview_valid.store(0, std::memory_order_relaxed);
+  x->state->scrub_active = false;
+  x->state->scrub_initialized = false;
+  clear_transfer_state(x);
+  object_post(reinterpret_cast<t_object*>(x), "loaded %zu bytes from %s", bytes.size(), path->s_name);
+  useless_taper_snapshot(x);
+}
+
 void begin_transfer_prepare(t_useless_taper* x, State::TransferMode mode) {
   x->state->transfer_mode = mode;
   x->state->transfer_phase = 1;
@@ -493,6 +598,16 @@ void useless_taper_join(t_useless_taper* x) {
   const auto result = x->state->engine.joinSelectedTake(&take_id);
   post_result(x, result, "join");
   if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_reverse_region(t_useless_taper* x) {
+  int take_id = 0;
+  const auto result = x->state->engine.reverseSelectedTake(&take_id);
+  post_result(x, result, "reverse_region");
+  if (result.ok()) {
+    object_post(reinterpret_cast<t_object*>(x), "reversed take %d", take_id);
     useless_taper_snapshot(x);
   }
 }
@@ -806,6 +921,8 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record), "record", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record_start), "record_start", A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record_stop), "record_stop", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_save), "save", A_SYM, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_load), "load", A_SYM, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_bounce), "bounce", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_resample), "resample", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_split), "split", 0);
@@ -813,6 +930,7 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_drop), "drop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_merge_drop), "merge_drop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_join), "join", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_reverse_region), "reverse_region", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_slide_begin), "slide_begin", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_slide), "slide", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_slide_end), "slide_end", 0);

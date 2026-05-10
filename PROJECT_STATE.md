@@ -190,6 +190,11 @@ The C++ core scaffold currently proves:
 - C++/Max resample now prints the destination forward at normal recording rate while source playback speed/direction are captured separately, so reverse and speed moves are recorded as audio content rather than remapping the printed target region.
 - Max UI v0 draws bounce/resample target/source state in the timeline lane selectors; Bounce/Resample themselves are standard Max message buttons like the other transport/edit controls.
 - Max UI v0 Bounce and Resample have been manually validated in Max: both print audible audio and render waveform regions correctly.
+- C++ exposes portable `ProjectData` export/restore API for durable save/restore outside Max. The project data includes format version, sample rate, tape length, stopped transport state, mixer, source audio, and take metadata.
+- C++ project restore validates version, counts, transport, mixer, source audio consistency, take source ranges, duplicate ids, selected take reference, and same-track overlaps before mutating the engine.
+- C++ project restore is covered by round-trip render parity and invalid-restore rollback tests.
+- C++ exposes portable project byte export/restore over the same `ProjectData` schema. The byte container uses an explicit magic/version header and little-endian primitive fields, and corrupted/truncated byte streams are rejected before engine mutation.
+- Max external exposes `save <path>` and `load <path>` as thin file I/O around the portable C++ project byte container. Max does not own the project schema or restore validation. File I/O uses Max `path_frompathname`, `path_createsysfile`, `path_opensysfile`, and `sysfile_*` APIs so Max-style paths such as `Macintosh HD:/Users/...` work.
 - C++/Max supports cumulative region selection across tracks via `select_toggle <takeId>`.
 - C++ `join` now requires two or more selected regions on the same track. Selected regions must be adjacent on the timeline; source-contiguous selections merge by metadata, otherwise the selected span is rendered into one region.
 - C++ `lift` uses the current selection set, including multitrack selections. Multiple selected regions are lifted together into a clipboard that preserves relative gaps; `drop` recreates the selected regions on the active track and advances to the clipboard range end.
@@ -198,6 +203,7 @@ The C++ core scaffold currently proves:
 - C++/Max edited edges use short automatic fades on split/lift/drop/join/record/merge boundaries to reduce clicks.
 - C++/Max exposes `slide <deltaSamples>` for selected regions. Sliding keeps selected regions on their track and clamps against tape start/end and neighboring unselected regions, matching OP-1-style slide interference limits.
 - C++/Max slide gestures use `slide_begin`/`slide_end`, so one drag becomes one undo step and does not move the playhead.
+- C++/Max exposes `reverse_region` for selected regions/takes on one track. A single selected region is rendered to one reversed committed source/take; multiple selected regions are reversed independently without joining gaps; multitrack selections are rejected; undo/redo is supported. If a newly recorded take is only selected via `selectedTakeId`, `reverse_region` uses that as a fallback.
 - C++/Max exposes reverse transport direction through `reverse <0|1>` and `direction <-1|1>`.
 - C++/Max exposes continuous transport speed through `speed <value>`.
 - C++ realtime playback uses a fractional internal playhead and interpolated mix reads for continuous varispeed.
@@ -332,20 +338,24 @@ Current result:
 ```text
 113/113 tests passed
 10/10 JS fuzz sequences passed
-44/44 C++ core smoke tests passed
+55/55 C++ core smoke tests passed
 6 golden fixture cases exported
 6/6 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
-Next implementation layer: move into user-facing storage/import/export.
+Next implementation layer: move from storage plumbing back to musical C++/Max product behavior.
 
 Immediate priority:
 
 ```text
-1. User-facing storage/import/export path.
-2. Optional fixed-step/modifier behavior for speed.
-3. Album-style stereo print/export decision.
+1. Manual Max validation for reverse_region: record, select, reverse, play, undo, redo, save, load.
+2. C++/Max grid metadata/navigation, Max grid display, and grid split selected region.
+3. C++/Max Chop as tempo/grid-locked performance playback behavior.
+4. C++/Max physical tape speed ramps and rec-arm scrub/crank-style recording.
+5. C++/Max tape style coloration and speed-dependent tape character.
+6. Loop in/out/toggle tricks, Break, Reverse trick, and Memo 1 / Memo 2.
+7. C++/Max import/export and album-style print after the musical controls above are stable.
 ```
 
 C++/Max execution plan:

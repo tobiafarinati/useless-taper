@@ -33,6 +33,7 @@ var transferMode = 0;
 var transferTargetTrack = 0;
 var transferSourceMask = 0;
 var transferPhase = 0;
+var playheadHitPixels = 7;
 var colors = {
   bg: [0.0, 0.0, 0.0, 1],
   panel: [0.08, 0.075, 0.065, 1],
@@ -47,8 +48,8 @@ var colors = {
   selectedStroke: [0.98, 0.36, 0.20, 1],
   waveform: [0.0, 0.0, 0.0, 1],
   loop: [0.58, 0.39, 0.19, 1],
-  playhead: [0.82, 0.82, 0.76, 1],
-  transferTarget: [0.96, 0.55, 0.28, 1],
+  playhead: [0.62, 0.62, 0.62, 1],
+  transferTarget: [0.98, 0.36, 0.20, 1],
   transferSource: [0.28, 0.58, 0.95, 1]
 };
 
@@ -133,6 +134,12 @@ function onclick(x, y) {
 
   if (isLoopPoint(x, y, metrics)) {
     startLoopDrag(x, metrics);
+    return;
+  }
+
+  if (isPlayheadPoint(x, y, metrics)) {
+    scrubDown = true;
+    seekFromX(x, metrics, true);
     return;
   }
 
@@ -268,6 +275,16 @@ function isLoopPoint(x, y, metrics) {
 
 function isLoopTogglePoint(x, y, metrics) {
   return x >= metrics.pad && x < metrics.timelineX - 4 && y >= metrics.pad && y <= metrics.pad + metrics.loopBarHeight;
+}
+
+function isPlayheadPoint(x, y, metrics) {
+  if (!isTimelinePoint(x, y, metrics)) {
+    return false;
+  }
+  if (playheadSample < viewStartSample || playheadSample > viewEndSample) {
+    return false;
+  }
+  return Math.abs(x - xFromSample(playheadSample, metrics)) <= playheadHitPixels;
 }
 
 function toggleLoop() {

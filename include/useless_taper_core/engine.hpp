@@ -16,6 +16,7 @@ constexpr int kUndoLevels = 7;
 constexpr int kEventQueueSize = 128;
 constexpr int kMaxRecordSegments = 512;
 constexpr int kWaveformBins = 48;
+constexpr int kProjectFormatVersion = 1;
 
 enum class ErrorCode {
   Ok,
@@ -114,6 +115,38 @@ struct StereoBuffer {
   std::vector<float> right;
 };
 
+struct ProjectSourceData {
+  int id = 0;
+  std::vector<float> left;
+  std::vector<float> right;
+};
+
+struct ProjectTakeData {
+  int id = 0;
+  int tapeId = 0;
+  int track = 0;
+  int64_t startSample = 0;
+  int64_t lengthSamples = 0;
+  int sourceId = 0;
+  int64_t sourceStartSample = 0;
+  int64_t sourceLengthSamples = 0;
+  float gain = 1.0f;
+  float pan = 0.0f;
+  int64_t fadeInSamples = 0;
+  int64_t fadeOutSamples = 0;
+  bool selected = false;
+};
+
+struct ProjectData {
+  int formatVersion = kProjectFormatVersion;
+  int sampleRate = 48000;
+  int64_t tapeLengthSamples = 48000 * 60;
+  Transport transport;
+  std::array<TrackMixer, kTracks> mixer;
+  std::vector<ProjectSourceData> sources;
+  std::vector<ProjectTakeData> takes;
+};
+
 struct AudioBlock {
   float* left = nullptr;
   float* right = nullptr;
@@ -166,6 +199,7 @@ public:
   Result mergeDropClipboardAtPlayhead(int* takeIdOut);
   Result bounceToTrack(int targetTrack, uint8_t sourceTrackMask, int64_t startSample, int64_t lengthSamples, int* takeIdOut);
   Result joinSelectedTake(int* takeIdOut);
+  Result reverseSelectedTake(int* takeIdOut);
   Result beginSlideGesture();
   Result slideSelection(int64_t deltaSamples);
   Result endSlideGesture();
@@ -180,6 +214,10 @@ public:
   [[nodiscard]] int64_t contentEndSample() const;
   [[nodiscard]] Snapshot snapshot() const;
   [[nodiscard]] UiSnapshot uiSnapshot() const;
+  [[nodiscard]] ProjectData exportProject() const;
+  [[nodiscard]] std::vector<uint8_t> exportProjectBytes() const;
+  Result restoreProject(const ProjectData& project);
+  Result restoreProjectBytes(const std::vector<uint8_t>& bytes);
 
 private:
   struct Source {
