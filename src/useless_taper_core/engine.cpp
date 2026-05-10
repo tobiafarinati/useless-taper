@@ -171,6 +171,14 @@ Result Engine::setActiveTrack(int track) {
 }
 
 Result Engine::startRecord(int track, int64_t startSample) {
+  const Result result = startRecordReplacing(track, startSample);
+  if (result.ok()) {
+    recording_.replaceExisting = false;
+  }
+  return result;
+}
+
+Result Engine::startRecordReplacing(int track, int64_t startSample) {
   if (track < 0 || track >= kTracks || startSample < 0 || startSample >= tapeLengthSamples_) {
     return {ErrorCode::InvalidArgument};
   }
@@ -186,6 +194,7 @@ Result Engine::startRecord(int track, int64_t startSample) {
   recording_.frames = 0;
   recording_.direction = transport_.direction;
   recording_.speed = transport_.actualSpeed;
+  recording_.replaceExisting = true;
   recording_.segmentCount = 1;
   recording_.segments[0] = {0, startSample, 0, transport_.direction, transport_.actualSpeed};
   transport_.isRecording = true;
@@ -428,9 +437,13 @@ Result Engine::stopRecord(int* takeIdOut) {
   int64_t committedSourceFrames = committedFrames;
 
   if (printTimelineAudio) {
-    const StereoBuffer existingAudio = renderTrack(rec.track, recordStart, committedFrames);
-    std::vector<float> printedLeft = existingAudio.left;
-    std::vector<float> printedRight = existingAudio.right;
+    std::vector<float> printedLeft(static_cast<size_t>(committedFrames), 0.0f);
+    std::vector<float> printedRight(static_cast<size_t>(committedFrames), 0.0f);
+    if (!rec.replaceExisting) {
+      const StereoBuffer existingAudio = renderTrack(rec.track, recordStart, committedFrames);
+      printedLeft = existingAudio.left;
+      printedRight = existingAudio.right;
+    }
     for (int64_t i = 0; i < rec.frames; ++i) {
       const int64_t tapeAdvance =
           static_cast<int64_t>(std::llround(static_cast<double>(i) * rec.speed)) * rec.direction;
@@ -1334,6 +1347,202 @@ Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
   return {};
 }
 
+Result Engine::bounceToTrack(int targetTrack,
+                             uint8_t sourceTrackMask,
+                             int64_t startSample,
+                             int64_t lengthSamples,
+                             int* takeIdOut) {
+  if (targetTrack < 0 || targetTrack >= kTracks || startSample < 0 || lengthSamples <= 0 || takeIdOut == nullptr) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (startSample + lengthSamples > tapeLengthSamples_) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if ((sourceTrackMask & static_cast<uint8_t>(0x0f)) == 0) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  int affectedCount = 0;
+  int preservedPieceCount = 0;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != targetTrack) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start >= startSample + lengthSamples || takeEnd <= startSample) {
+      continue;
+    }
+    ++affectedCount;
+    if (take.start < startSample) {
+      ++preservedPieceCount;
+    }
+    if (takeEnd > startSample + lengthSamples) {
+      ++preservedPieceCount;
+    }
+  }
+  if (affectedCount + preservedPieceCount + 1 > static_cast<int>(UndoDelta{}.takeChanges.size())) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  const int sourceSlot = freeSourceSlot();
+  if (sourceSlot < 0) {
+    return {ErrorCode::NoFreeSourceSlot};
+  }
+  int freeSlots = 0;
+  for (const Take& take : takes_) {
+    if (!take.active) {
+      ++freeSlots;
+    }
+  }
+  if (freeSlots + affectedCount < preservedPieceCount + 1) {
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+
+  std::array<Take, 8> affectedTakes{};
+  int affectedIndex = 0;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != targetTrack) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start < startSample + lengthSamples && takeEnd > startSample) {
+      affectedTakes[static_cast<size_t>(affectedIndex++)] = take;
+    }
+  }
+
+  const StereoBuffer rendered = [&]() {
+    StereoBuffer output;
+    output.left.resize(static_cast<size_t>(lengthSamples), 0.0f);
+    output.right.resize(static_cast<size_t>(lengthSamples), 0.0f);
+    for (int64_t i = 0; i < lengthSamples; ++i) {
+      const auto sample = readMixAtFromTracks(static_cast<double>(startSample + i), sourceTrackMask);
+      output.left[static_cast<size_t>(i)] = sample[0];
+      output.right[static_cast<size_t>(i)] = sample[1];
+    }
+    return output;
+  }();
+
+  UndoDelta delta;
+  delta.beforeTransport = transport_;
+  delta.beforeClipboard = clipboard_;
+  delta.afterClipboard = clipboard_;
+  clearTakeSelection();
+
+  const auto sourceOffsetFor = [](const Take& t, int64_t tapeOffset) {
+    if (t.length <= 0 || tapeOffset <= 0) {
+      return int64_t{0};
+    }
+    return std::max<int64_t>(0,
+                             std::min<int64_t>(t.sourceLength,
+                                               static_cast<int64_t>(std::llround(static_cast<double>(t.sourceLength) *
+                                                                                 static_cast<double>(tapeOffset) /
+                                                                                 static_cast<double>(t.length)))));
+  };
+
+  int changeIndex = 0;
+  for (int i = 0; i < affectedIndex; ++i) {
+    const Take& original = affectedTakes[static_cast<size_t>(i)];
+    Take* existing = findTake(original.id);
+    if (existing == nullptr) {
+      return {ErrorCode::TakeNotFound};
+    }
+    delta.takeChanges[static_cast<size_t>(changeIndex)] = {original.id, captureTakeState(original.id), {}};
+    existing->active = false;
+    existing->selected = false;
+    delta.takeChanges[static_cast<size_t>(changeIndex)].after = captureTakeState(original.id);
+    ++changeIndex;
+
+    const int64_t replaceEnd = startSample + lengthSamples;
+    const int64_t takeEnd = original.start + original.length;
+    const int64_t leftLength = std::max<int64_t>(0, startSample - original.start);
+    const int64_t rightLength = std::max<int64_t>(0, takeEnd - replaceEnd);
+
+    if (leftLength > 0) {
+      const int leftSlot = freeTakeSlot();
+      if (leftSlot < 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int leftId = nextTakeId_++;
+      Take& left = takes_[static_cast<size_t>(leftSlot)];
+      left = original;
+      left.id = leftId;
+      left.length = leftLength;
+      left.sourceLength = sourceOffsetFor(original, leftLength);
+      left.fadeOut = std::max(left.fadeOut, autoFadeForLength(left.length));
+      left.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {leftId, {}, captureTakeState(leftId)};
+      ++changeIndex;
+    }
+
+    if (rightLength > 0) {
+      const int64_t rightSourceOffset = sourceOffsetFor(original, replaceEnd - original.start);
+      const int rightSlot = freeTakeSlot();
+      if (rightSlot < 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int rightId = nextTakeId_++;
+      Take& right = takes_[static_cast<size_t>(rightSlot)];
+      right = original;
+      right.id = rightId;
+      right.start = replaceEnd;
+      right.length = rightLength;
+      right.sourceStart = original.sourceStart + rightSourceOffset;
+      right.sourceLength = original.sourceLength - rightSourceOffset;
+      right.fadeIn = std::max(right.fadeIn, autoFadeForLength(right.length));
+      right.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {rightId, {}, captureTakeState(rightId)};
+      ++changeIndex;
+    }
+  }
+
+  const int64_t sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());
+  sourcePoolLeft_.insert(sourcePoolLeft_.end(), rendered.left.begin(), rendered.left.end());
+  sourcePoolRight_.insert(sourcePoolRight_.end(), rendered.right.begin(), rendered.right.end());
+  Source& source = sources_[static_cast<size_t>(sourceSlot)];
+  source.active = true;
+  source.id = nextSourceId_++;
+  source.startFrame = sourceStartFrame;
+  source.lengthFrames = lengthSamples;
+  delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
+  delta.sourceChangeCount = 1;
+
+  const int takeSlot = freeTakeSlot();
+  if (takeSlot < 0) {
+    source.active = false;
+    sourcePoolLeft_.resize(static_cast<size_t>(sourceStartFrame));
+    sourcePoolRight_.resize(static_cast<size_t>(sourceStartFrame));
+    applyDeltaBefore(delta);
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+  const int bouncedTakeId = nextTakeId_++;
+  Take& bounced = takes_[static_cast<size_t>(takeSlot)];
+  bounced.active = true;
+  bounced.id = bouncedTakeId;
+  bounced.tapeId = transport_.activeTapeId;
+  bounced.track = targetTrack;
+  bounced.start = startSample;
+  bounced.length = lengthSamples;
+  bounced.sourceId = source.id;
+  bounced.sourceStart = 0;
+  bounced.sourceLength = lengthSamples;
+  bounced.fadeIn = autoFadeForLength(lengthSamples);
+  bounced.fadeOut = autoFadeForLength(lengthSamples);
+  bounced.selected = true;
+  delta.takeChanges[static_cast<size_t>(changeIndex)] = {bouncedTakeId, {}, captureTakeState(bouncedTakeId)};
+  ++changeIndex;
+  delta.takeChangeCount = changeIndex;
+
+  *takeIdOut = bouncedTakeId;
+  transport_.selectedTakeId = bouncedTakeId;
+  transport_.activeTrack = targetTrack;
+  transport_.playheadSample = startSample + lengthSamples;
+  delta.afterTransport = transport_;
+  pushUndo(delta);
+  return {};
+}
+
 Result Engine::joinSelectedTake(int* takeIdOut) {
   if (takeIdOut == nullptr) {
     return {ErrorCode::InvalidArgument};
@@ -1680,15 +1889,21 @@ std::array<float, kChannels> Engine::readAtInterpolated(int track, double timeli
 }
 
 std::array<float, kChannels> Engine::readMixAt(double timelineSample) const {
+  return readMixAtFromTracks(timelineSample, 0x0f);
+}
+
+std::array<float, kChannels> Engine::readMixAtFromTracks(double timelineSample, uint8_t sourceTrackMask) const {
   if (!std::isfinite(timelineSample) || timelineSample < 0.0) {
     return {0.0f, 0.0f};
   }
 
   std::array<float, kChannels> output{0.0f, 0.0f};
-  const bool anySolo = std::any_of(mixer_.begin(), mixer_.end(), [](const TrackMixer& track) { return track.solo; });
   for (int track = 0; track < kTracks; ++track) {
+    if ((sourceTrackMask & static_cast<uint8_t>(1u << track)) == 0) {
+      continue;
+    }
     const TrackMixer& mix = mixer_[track];
-    if (mix.mute || (anySolo && !mix.solo)) {
+    if (mix.mute) {
       continue;
     }
 
@@ -1772,6 +1987,10 @@ StereoBuffer Engine::renderMix(int64_t startSample, int64_t lengthSamples) const
   }
 
   return output;
+}
+
+int64_t Engine::contentEndSample() const {
+  return activeTapeContentEnd();
 }
 
 Snapshot Engine::snapshot() const {

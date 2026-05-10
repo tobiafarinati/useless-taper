@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <vector>
 
@@ -692,6 +693,49 @@ void testMergeDropPreservesTargetSpeedAroundPrintedSpan() {
   expectNear(engine.renderTrack(3, 44, 1).left[0], 134.0f, "merge speed right piece after printed span");
 }
 
+void testBounceToTrackUsesSelectedSourcesAndReplacesTarget() {
+  Engine engine(48000, 100);
+  const int sourceA = addSource(engine, 8, 1.0f);
+  const int sourceB = addSource(engine, 8, 10.0f);
+  const int sourceTarget = addSource(engine, 8, 100.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 8, sourceA, 0, 8, &takeId).ok(), "bounce source track 0");
+  expect(engine.createTake(1, 0, 8, sourceB, 0, 8, &takeId).ok(), "bounce source track 1");
+  expect(engine.createTake(2, 2, 4, sourceTarget, 0, 4, &takeId).ok(), "bounce target original");
+
+  int bouncedId = 0;
+  expect(engine.bounceToTrack(2, static_cast<uint8_t>((1 << 0) | (1 << 1)), 0, 8, &bouncedId).ok(), "bounce to target");
+  const auto rendered = engine.renderTrack(2, 0, 8);
+  expectNear(rendered.left[2], 1.0f + 2.0f + 10.0f + 2.0f, "bounce selected sources");
+  expectNear(rendered.left[6], 1.0f + 6.0f + 10.0f + 6.0f, "bounce selected source later");
+
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 3, "bounce replaces target with one region while preserving sources");
+  expect(snap.transport.activeTrack == 2, "bounce keeps target active");
+  expect(engine.undo().ok(), "undo bounce");
+  const auto undoRendered = engine.renderTrack(2, 0, 8);
+  expectNear(undoRendered.left[2], 100.0f, "undo bounce restores target");
+}
+
+void testResampleReplaceRecordDoesNotAddOldTarget() {
+  Engine engine(48000, 100);
+  const int sourceTarget = addSource(engine, 8, 100.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 8, sourceTarget, 0, 8, &takeId).ok(), "resample target original");
+
+  const float input[] = {1.0f, 2.0f, 3.0f, 4.0f};
+  expect(engine.startRecordReplacing(0, 2).ok(), "start replacing record");
+  expect(engine.recordInputBlock({input, input, 4}).ok(), "replacing record input");
+  int printedId = 0;
+  expect(engine.stopRecord(&printedId).ok(), "stop replacing record");
+
+  const auto rendered = engine.renderTrack(0, 0, 8);
+  expectNear(rendered.left[0], 100.0f, "replace keeps left edge");
+  expectNear(rendered.left[2], 1.0f, "replace does not add old target");
+  expectNear(rendered.left[5], 4.0f, "replace region last");
+  expectNear(rendered.left[6], 106.0f, "replace keeps right edge");
+}
+
 void testToggleTakeSelectionAccumulatesAcrossTracks() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 32, 0.0f);
@@ -964,6 +1008,8 @@ int main() {
   testMultiSelectionLiftAndDrop();
   testMergeDropRendersClipboardToActiveTrack();
   testMergeDropPreservesTargetSpeedAroundPrintedSpan();
+  testBounceToTrackUsesSelectedSourcesAndReplacesTarget();
+  testResampleReplaceRecordDoesNotAddOldTarget();
   testToggleTakeSelectionAccumulatesAcrossTracks();
   testSlideSelectionClampsAtNeighboringRegions();
   testSlideGestureUndoRestoresOriginalPosition();
@@ -977,6 +1023,6 @@ int main() {
   testUndoRedoLiftDropAndJoin();
   testRedoInvalidatedByNewDelta();
   testUiSnapshotIsRenderReadyAndBounded();
-  std::cout << "44/44 C++ core smoke tests passed\n";
+  std::cout << "46/46 C++ core smoke tests passed\n";
   return 0;
 }

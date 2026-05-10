@@ -264,7 +264,8 @@ Tape speed and direction behave like physical tape in the C++/Max instrument, wi
 - [x] C++/Max merge drop prints clipboard audio additively onto the active target track.
 - [x] C++/Max merge drop preserves target material outside the printed span without duplicated/compressed audio.
 - [x] C++/Max drop can move lifted audio across tracks by selecting a target track before Drop.
-- [ ] C++/Max bounce/resample implementation after reverse + continuous varispeed are usable.
+- [x] C++/Max bounce/resample implementation after reverse + continuous varispeed are usable.
+- [x] Manual Max validation of C++/Max Bounce and Resample audio print plus waveform rendering.
 
 Pass condition:
 

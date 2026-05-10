@@ -372,6 +372,26 @@
       },
       {
         "box": {
+          "id": "bounce",
+          "maxclass": "message",
+          "text": "bounce",
+          "patching_rect": [765.0, 85.0, 62.0, 22.0],
+          "presentation": 1,
+          "presentation_rect": [514.0, 148.0, 70.0, 26.0]
+        }
+      },
+      {
+        "box": {
+          "id": "resample",
+          "maxclass": "message",
+          "text": "resample",
+          "patching_rect": [835.0, 85.0, 74.0, 22.0],
+          "presentation": 1,
+          "presentation_rect": [592.0, 148.0, 82.0, 26.0]
+        }
+      },
+      {
+        "box": {
           "id": "route",
           "maxclass": "newobj",
           "text": "route transport loop undo clipboard take snapshot_done",
@@ -465,6 +485,8 @@
       { "patchline": { "source": ["join", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["undo", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["redo", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["bounce", 0], "destination": ["engine", 0] } },
+      { "patchline": { "source": ["resample", 0], "destination": ["engine", 0] } },
       { "patchline": { "source": ["engine", 2], "destination": ["route", 0] } },
       { "patchline": { "source": ["engine", 2], "destination": ["timeline", 0] } },
       { "patchline": { "source": ["timeline", 0], "destination": ["engine", 0] } },

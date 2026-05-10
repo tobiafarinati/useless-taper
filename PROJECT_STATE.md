@@ -183,6 +183,13 @@ The C++ core scaffold currently proves:
 - Max UI v0 timeline supports clicking a take rectangle to select it through the C++ `select` command.
 - Max UI v0 timeline draws bounded waveform silhouettes for takes from C++ snapshot peak data. Normal regions are light tape-colored waveform regions instead of blue blocks; selected regions use a red outline drawn in a final overlay pass so it stays above adjacent regions.
 - Max UI v0 timeline draws a lightweight live waveform preview while recording, fed by bounded peak data from the Max external rather than raw audio in JSUI.
+- C++/Max exposes `bounce` and `resample` as target-track transfer modes. The active track at button press becomes the destination; T1-T4 lane selectors then arm one or more source tracks, excluding the target; confirming the same button prints/records the selected internal mix.
+- C++/Max `stop` cancels Bounce/Resample while source selection or confirm is armed; during active Resample recording it commits the recorded print.
+- C++ `bounceToTrack` renders a selected source-track mask into the target track over the loop range when loop is enabled, otherwise from the playhead to recorded content end, replacing covered target material while preserving edge pieces and supporting undo.
+- C++/Max resample records the selected internal source-track mix into the active target track in realtime, replacing covered target material instead of adding the old target back into the print.
+- C++/Max resample now prints the destination forward at normal recording rate while source playback speed/direction are captured separately, so reverse and speed moves are recorded as audio content rather than remapping the printed target region.
+- Max UI v0 draws bounce/resample target/source state in the timeline lane selectors; Bounce/Resample themselves are standard Max message buttons like the other transport/edit controls.
+- Max UI v0 Bounce and Resample have been manually validated in Max: both print audible audio and render waveform regions correctly.
 - C++/Max supports cumulative region selection across tracks via `select_toggle <takeId>`.
 - C++ `join` now requires two or more selected regions on the same track. Selected regions must be adjacent on the timeline; source-contiguous selections merge by metadata, otherwise the selected span is rendered into one region.
 - C++ `lift` uses the current selection set, including multitrack selections. Multiple selected regions are lifted together into a clipboard that preserves relative gaps; `drop` recreates the selected regions on the active track and advances to the clipboard range end.
@@ -331,14 +338,14 @@ Current result:
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
-Next implementation layer: implement C++/Max bounce/resample now that reverse + varispeed recording are usable from Max.
+Next implementation layer: move into user-facing storage/import/export.
 
 Immediate priority:
 
 ```text
-1. C++/Max bounce/resample implementation.
+1. User-facing storage/import/export path.
 2. Optional fixed-step/modifier behavior for speed.
-3. User-facing storage/import/export path.
+3. Album-style stereo print/export decision.
 ```
 
 C++/Max execution plan:

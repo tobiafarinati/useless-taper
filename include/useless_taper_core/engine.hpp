@@ -150,6 +150,7 @@ public:
   Result setTransportSpeed(double speed);
   Result setActiveTrack(int track);
   Result startRecord(int track, int64_t startSample);
+  Result startRecordReplacing(int track, int64_t startSample);
   Result recordInputBlock(const ConstAudioBlock& input);
   Result stopRecord(int* takeIdOut);
   Result setLoop(int64_t startSample, int64_t endSample, bool enabled);
@@ -163,6 +164,7 @@ public:
   Result liftSelectedTake();
   Result dropClipboardAtPlayhead(int* takeIdOut);
   Result mergeDropClipboardAtPlayhead(int* takeIdOut);
+  Result bounceToTrack(int targetTrack, uint8_t sourceTrackMask, int64_t startSample, int64_t lengthSamples, int* takeIdOut);
   Result joinSelectedTake(int* takeIdOut);
   Result beginSlideGesture();
   Result slideSelection(int64_t deltaSamples);
@@ -172,8 +174,10 @@ public:
 
   [[nodiscard]] std::array<float, kChannels> readAt(int track, int64_t timelineSample) const;
   [[nodiscard]] std::array<float, kChannels> readMixAt(int64_t timelineSample) const;
+  [[nodiscard]] std::array<float, kChannels> readMixAtFromTracks(double timelineSample, uint8_t sourceTrackMask) const;
   [[nodiscard]] StereoBuffer renderTrack(int track, int64_t startSample, int64_t lengthSamples) const;
   [[nodiscard]] StereoBuffer renderMix(int64_t startSample, int64_t lengthSamples) const;
+  [[nodiscard]] int64_t contentEndSample() const;
   [[nodiscard]] Snapshot snapshot() const;
   [[nodiscard]] UiSnapshot uiSnapshot() const;
 
@@ -219,6 +223,7 @@ private:
     int64_t frames = 0;
     int direction = 1;
     double speed = 1.0;
+    bool replaceExisting = false;
     int segmentCount = 0;
     std::array<Segment, kMaxRecordSegments> segments;
   };

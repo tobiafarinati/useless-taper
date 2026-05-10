@@ -29,6 +29,10 @@ var regionDragPending = false;
 var regionDragStartX = 0;
 var regionDragStartSample = 0;
 var regionDragLastDelta = 0;
+var transferMode = 0;
+var transferTargetTrack = 0;
+var transferSourceMask = 0;
+var transferPhase = 0;
 var colors = {
   bg: [0.0, 0.0, 0.0, 1],
   panel: [0.08, 0.075, 0.065, 1],
@@ -43,7 +47,9 @@ var colors = {
   selectedStroke: [0.98, 0.36, 0.20, 1],
   waveform: [0.0, 0.0, 0.0, 1],
   loop: [0.58, 0.39, 0.19, 1],
-  playhead: [0.82, 0.82, 0.76, 1]
+  playhead: [0.82, 0.82, 0.76, 1],
+  transferTarget: [0.96, 0.55, 0.28, 1],
+  transferSource: [0.28, 0.58, 0.95, 1]
 };
 
 function transport(playhead, track, selected, playing, recording, direction, speed, count) {
@@ -106,6 +112,13 @@ function loop(enabled, start, end) {
   loopEnabled = Number(enabled) !== 0;
   loopStartSample = Math.max(0, Number(start) || 0);
   loopEndSample = Math.max(loopStartSample, Number(end) || 0);
+  mgraphics.redraw();
+}
+function transfer(mode, target, sourceMask, phase) {
+  transferMode = Number(mode) || 0;
+  transferTargetTrack = Number(target) || 0;
+  transferSourceMask = Number(sourceMask) || 0;
+  transferPhase = Number(phase) || 0;
   mgraphics.redraw();
 }
 function undo() {}
@@ -430,6 +443,8 @@ function paint() {
     var labelWidth = mgraphics.text_measure(label)[0];
     mgraphics.move_to(pad + (timelineX - pad - 4 - labelWidth) * 0.5, y + laneHeight * 0.58);
     mgraphics.show_text(label);
+
+    drawTransferTrackOutline(lane, pad, y, timelineX - pad - 4, laneHeight);
   }
 
   var selectedOutlines = [];
@@ -484,6 +499,29 @@ function paint() {
     mgraphics.stroke();
   }
 
+}
+
+function drawTransferTrackOutline(lane, x, y, w, h) {
+  if (transferMode <= 0 || transferPhase <= 0) {
+    return;
+  }
+  var isTarget = lane === transferTargetTrack;
+  var isSource = (transferSourceMask & (1 << lane)) !== 0;
+  var isSelectableSource = !isTarget && transferPhase < 3;
+  var blinkOn = Math.floor(new Date().getTime() / 260) % 2 === 0;
+
+  if (isTarget) {
+    setColor(colors.transferTarget);
+    mgraphics.set_line_width(2);
+    strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 6);
+    return;
+  }
+
+  if (isSource || (isSelectableSource && transferPhase < 3 && blinkOn)) {
+    setColor(colors.transferSource);
+    mgraphics.set_line_width(isSource ? 2 : 1.5);
+    strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 6);
+  }
 }
 
 function takeRect(item, metrics) {
