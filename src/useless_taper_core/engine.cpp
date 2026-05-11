@@ -286,7 +286,9 @@ bool readMixer(ByteReader& reader, TrackMixer* mixer) {
 } // namespace
 
 Engine::Engine(int sampleRate, int64_t tapeLengthSamples)
-    : sampleRate_(sampleRate), tapeLengthSamples_(tapeLengthSamples) {}
+    : sampleRate_(sampleRate),
+      tapeLengthSamples_(tapeLengthSamples > 0 ? tapeLengthSamples
+                                               : static_cast<int64_t>(sampleRate) * kDefaultTapeLengthSeconds) {}
 
 Result Engine::createSource(const std::vector<float>& left, const std::vector<float>& right, int* sourceIdOut) {
   if (left.empty() || left.size() != right.size() || sourceIdOut == nullptr) {
@@ -1825,6 +1827,194 @@ Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
   return {};
 }
 
+Result Engine::importAudioToTrack(const StereoBuffer& audio,
+                                  int track,
+                                  int64_t startSample,
+                                  bool replaceOverlap,
+                                  int* takeIdOut) {
+  if (track < 0 || track >= kTracks || startSample < 0 || takeIdOut == nullptr || audio.left.empty() ||
+      audio.left.size() != audio.right.size()) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  const int64_t lengthSamples = static_cast<int64_t>(audio.left.size());
+  const int64_t replaceEnd = startSample + lengthSamples;
+  if (replaceEnd > tapeLengthSamples_) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  int affectedCount = 0;
+  int preservedPieceCount = 0;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != track) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start >= replaceEnd || takeEnd <= startSample) {
+      continue;
+    }
+    if (!replaceOverlap) {
+      return {ErrorCode::OverlapDetected};
+    }
+    ++affectedCount;
+    if (take.start < startSample) {
+      ++preservedPieceCount;
+    }
+    if (takeEnd > replaceEnd) {
+      ++preservedPieceCount;
+    }
+  }
+  if (affectedCount + preservedPieceCount + 1 > static_cast<int>(UndoDelta{}.takeChanges.size())) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  const int sourceSlot = freeSourceSlot();
+  if (sourceSlot < 0) {
+    return {ErrorCode::NoFreeSourceSlot};
+  }
+  int freeSlots = 0;
+  for (const Take& take : takes_) {
+    if (!take.active) {
+      ++freeSlots;
+    }
+  }
+  if (freeSlots + affectedCount < preservedPieceCount + 1) {
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+
+  std::vector<Take> affectedTakes;
+  affectedTakes.reserve(static_cast<size_t>(affectedCount));
+  if (replaceOverlap) {
+    for (const Take& take : takes_) {
+      if (!take.active || take.tapeId != transport_.activeTapeId || take.track != track) {
+        continue;
+      }
+      const int64_t takeEnd = take.start + take.length;
+      if (take.start < replaceEnd && takeEnd > startSample) {
+        affectedTakes.push_back(take);
+      }
+    }
+  }
+
+  UndoDelta delta;
+  delta.beforeTransport = transport_;
+  delta.beforeClipboard = clipboard_;
+  delta.afterClipboard = clipboard_;
+  clearTakeSelection();
+
+  const auto sourceOffsetFor = [](const Take& t, int64_t tapeOffset) {
+    if (t.length <= 0 || tapeOffset <= 0) {
+      return int64_t{0};
+    }
+    return std::max<int64_t>(0,
+                             std::min<int64_t>(t.sourceLength,
+                                               static_cast<int64_t>(std::llround(static_cast<double>(t.sourceLength) *
+                                                                                 static_cast<double>(tapeOffset) /
+                                                                                 static_cast<double>(t.length)))));
+  };
+
+  int changeIndex = 0;
+  for (const Take& original : affectedTakes) {
+    Take* existing = findTake(original.id);
+    if (existing == nullptr) {
+      return {ErrorCode::TakeNotFound};
+    }
+    delta.takeChanges[static_cast<size_t>(changeIndex)] = {original.id, captureTakeState(original.id), {}};
+    existing->active = false;
+    existing->selected = false;
+    delta.takeChanges[static_cast<size_t>(changeIndex)].after = captureTakeState(original.id);
+    ++changeIndex;
+
+    const int64_t takeEnd = original.start + original.length;
+    const int64_t leftLength = std::max<int64_t>(0, startSample - original.start);
+    const int64_t rightLength = std::max<int64_t>(0, takeEnd - replaceEnd);
+
+    if (leftLength > 0) {
+      const int leftSlot = freeTakeSlot();
+      if (leftSlot < 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int leftId = nextTakeId_++;
+      Take& left = takes_[static_cast<size_t>(leftSlot)];
+      left = original;
+      left.id = leftId;
+      left.length = leftLength;
+      left.sourceLength = sourceOffsetFor(original, leftLength);
+      left.fadeOut = std::max(left.fadeOut, autoFadeForLength(left.length));
+      left.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {leftId, {}, captureTakeState(leftId)};
+      ++changeIndex;
+    }
+
+    if (rightLength > 0) {
+      const int64_t rightSourceOffset = sourceOffsetFor(original, replaceEnd - original.start);
+      const int rightSlot = freeTakeSlot();
+      if (rightSlot < 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int rightId = nextTakeId_++;
+      Take& right = takes_[static_cast<size_t>(rightSlot)];
+      right = original;
+      right.id = rightId;
+      right.start = replaceEnd;
+      right.length = rightLength;
+      right.sourceStart = original.sourceStart + rightSourceOffset;
+      right.sourceLength = original.sourceLength - rightSourceOffset;
+      right.fadeIn = std::max(right.fadeIn, autoFadeForLength(right.length));
+      right.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {rightId, {}, captureTakeState(rightId)};
+      ++changeIndex;
+    }
+  }
+
+  const int64_t sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());
+  sourcePoolLeft_.insert(sourcePoolLeft_.end(), audio.left.begin(), audio.left.end());
+  sourcePoolRight_.insert(sourcePoolRight_.end(), audio.right.begin(), audio.right.end());
+  Source& source = sources_[static_cast<size_t>(sourceSlot)];
+  source.active = true;
+  source.id = nextSourceId_++;
+  source.startFrame = sourceStartFrame;
+  source.lengthFrames = lengthSamples;
+  delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
+  delta.sourceChangeCount = 1;
+
+  const int takeSlot = freeTakeSlot();
+  if (takeSlot < 0) {
+    source.active = false;
+    sourcePoolLeft_.resize(static_cast<size_t>(sourceStartFrame));
+    sourcePoolRight_.resize(static_cast<size_t>(sourceStartFrame));
+    applyDeltaBefore(delta);
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+  const int importedTakeId = nextTakeId_++;
+  Take& imported = takes_[static_cast<size_t>(takeSlot)];
+  imported.active = true;
+  imported.id = importedTakeId;
+  imported.tapeId = transport_.activeTapeId;
+  imported.track = track;
+  imported.start = startSample;
+  imported.length = lengthSamples;
+  imported.sourceId = source.id;
+  imported.sourceStart = 0;
+  imported.sourceLength = lengthSamples;
+  imported.fadeIn = autoFadeForLength(lengthSamples);
+  imported.fadeOut = autoFadeForLength(lengthSamples);
+  imported.selected = true;
+  delta.takeChanges[static_cast<size_t>(changeIndex)] = {importedTakeId, {}, captureTakeState(importedTakeId)};
+  ++changeIndex;
+  delta.takeChangeCount = changeIndex;
+
+  *takeIdOut = importedTakeId;
+  transport_.selectedTakeId = importedTakeId;
+  transport_.activeTrack = track;
+  transport_.playheadSample = replaceEnd;
+  delta.afterTransport = transport_;
+  pushUndo(delta);
+  return {};
+}
+
 Result Engine::bounceToTrack(int targetTrack,
                              uint8_t sourceTrackMask,
                              int64_t startSample,
@@ -2770,6 +2960,78 @@ StereoBuffer Engine::renderMix(int64_t startSample, int64_t lengthSamples) const
   }
 
   return output;
+}
+
+Result Engine::waveformForTakeView(int takeId,
+                                   int64_t viewStartSample,
+                                   int64_t viewLengthSamples,
+                                   int binCount,
+                                   std::vector<float>* peaksOut) const {
+  if (takeId <= 0 || viewStartSample < 0 || viewLengthSamples <= 0 || binCount <= 0 || binCount > 2048 ||
+      peaksOut == nullptr) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  const Take* take = findTake(takeId);
+  if (take == nullptr || !take->active || take->tapeId != transport_.activeTapeId) {
+    return {ErrorCode::TakeNotFound};
+  }
+  const Source* source = findSource(take->sourceId);
+  if (source == nullptr) {
+    return {ErrorCode::SourceNotFound};
+  }
+
+  peaksOut->assign(static_cast<size_t>(binCount), 0.0f);
+  const int64_t viewEndSample = viewStartSample + viewLengthSamples;
+  const int64_t takeEnd = take->start + take->length;
+  if (viewEndSample <= take->start || viewStartSample >= takeEnd) {
+    return {};
+  }
+
+  const auto sourceOffsetFor = [](const Take& t, int64_t tapeOffset) {
+    if (t.length <= 0 || tapeOffset <= 0) {
+      return int64_t{0};
+    }
+    return std::max<int64_t>(0,
+                             std::min<int64_t>(t.sourceLength,
+                                               static_cast<int64_t>(std::llround(static_cast<double>(t.sourceLength) *
+                                                                                 static_cast<double>(tapeOffset) /
+                                                                                 static_cast<double>(t.length)))));
+  };
+
+  for (int bin = 0; bin < binCount; ++bin) {
+    const int64_t binStart = viewStartSample + (viewLengthSamples * bin) / binCount;
+    const int64_t rawBinEnd = viewStartSample + (viewLengthSamples * (bin + 1)) / binCount;
+    const int64_t binEnd = rawBinEnd > binStart ? rawBinEnd : binStart + 1;
+    const int64_t overlapStart = std::max<int64_t>(binStart, take->start);
+    const int64_t overlapEnd = std::min<int64_t>(binEnd, takeEnd);
+    if (overlapEnd <= overlapStart) {
+      continue;
+    }
+
+    const int64_t sourceStartOffset = sourceOffsetFor(*take, overlapStart - take->start);
+    const int64_t sourceEndOffset = std::max<int64_t>(sourceStartOffset + 1, sourceOffsetFor(*take, overlapEnd - take->start));
+    const int64_t sourceStartFrame = source->startFrame + take->sourceStart + sourceStartOffset;
+    const int64_t sourceEndFrame =
+        std::min<int64_t>(source->startFrame + take->sourceStart + take->sourceLength,
+                          source->startFrame + take->sourceStart + sourceEndOffset);
+    const int64_t span = std::max<int64_t>(1, sourceEndFrame - sourceStartFrame);
+    const int64_t stride = std::max<int64_t>(1, span / 32);
+
+    float peak = 0.0f;
+    for (int64_t frame = sourceStartFrame; frame < sourceEndFrame; frame += stride) {
+      if (frame < 0 || frame >= static_cast<int64_t>(sourcePoolLeft_.size())) {
+        continue;
+      }
+      const size_t index = static_cast<size_t>(frame);
+      const float left = std::abs(sourcePoolLeft_[index]);
+      const float right = index < sourcePoolRight_.size() ? std::abs(sourcePoolRight_[index]) : left;
+      peak = std::max(peak, std::max(left, right));
+    }
+    (*peaksOut)[static_cast<size_t>(bin)] = std::min(1.0f, peak);
+  }
+
+  return {};
 }
 
 int64_t Engine::contentEndSample() const {

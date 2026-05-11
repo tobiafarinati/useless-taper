@@ -10,8 +10,10 @@ var activeTrack = 0;
 var selectedTakeId = 0;
 var takes = [];
 var waveforms = {};
+var waveformViews = {};
+var waveformRequests = {};
 var recordingPreview = null;
-var tapeLengthSamples = 48000 * 60;
+var tapeLengthSamples = 48000 * 10 * 60;
 var viewStartSample = 0;
 var viewLengthSamples = 48000 * 10;
 var viewEndSample = viewStartSample + viewLengthSamples;
@@ -93,6 +95,23 @@ function waveform(id, count) {
   mgraphics.redraw();
 }
 
+function waveform_view(id, start, length, count) {
+  var takeId = Number(id) || 0;
+  var binCount = Math.max(0, Number(count) || 0);
+  var peaks = [];
+  for (var i = 0; i < binCount; i++) {
+    peaks.push(Math.max(0, Math.min(1, Number(arguments[4 + i]) || 0)));
+  }
+  if (takeId > 0 && binCount > 0) {
+    waveformViews[takeId] = {
+      start: Number(start) || 0,
+      length: Math.max(1, Number(length) || 1),
+      peaks: peaks
+    };
+  }
+  mgraphics.redraw();
+}
+
 function recording(track, start, length, count) {
   var binCount = Math.max(0, Number(count) || 0);
   var peaks = [];
@@ -111,6 +130,7 @@ function recording(track, start, length, count) {
 }
 
 function snapshot_done() {
+  requestVisibleWaveforms();
   mgraphics.redraw();
 }
 
@@ -209,11 +229,14 @@ function ondrag(x, y, button) {
     return;
   }
 
+  if (scrubDown) {
+    seekFromX(x, metrics, true);
+    return;
+  }
+
   if (isTimelinePoint(x, y, metrics)) {
     scrubDown = true;
     seekFromX(x, metrics, true);
-  } else if (scrubDown) {
-    endScrub();
   }
 }
 
@@ -390,6 +413,7 @@ function xFromSample(sample, metrics) {
 function panView(deltaSamples) {
   viewStartSample = clampViewStart(Math.round(viewStartSample + deltaSamples));
   viewEndSample = viewStartSample + viewLengthSamples;
+  requestVisibleWaveforms();
 }
 
 function zoomView(x, metrics, factor) {
@@ -398,6 +422,7 @@ function zoomView(x, metrics, factor) {
   viewLengthSamples = Math.round(Math.max(2048, Math.min(tapeLengthSamples, viewLengthSamples * factor)));
   viewStartSample = clampViewStart(Math.round(before - ratio * viewLengthSamples));
   viewEndSample = viewStartSample + viewLengthSamples;
+  requestVisibleWaveforms();
 }
 
 function clampViewStart(start) {
@@ -416,6 +441,29 @@ function updateRegionDrag(x, metrics) {
   if (delta !== regionDragLastDelta) {
     outlet(0, "slide", delta - regionDragLastDelta);
     regionDragLastDelta = delta;
+  }
+}
+
+function requestVisibleWaveforms() {
+  var metrics = layoutMetrics();
+  for (var i = 0; i < takes.length; i++) {
+    var item = takes[i];
+    var rect = takeRect(item, metrics);
+    var clipped = clipRectToTimeline(rect, metrics);
+    if (clipped.w <= 2 || item.length <= 0) {
+      continue;
+    }
+
+    var visibleStart = Math.max(viewStartSample, item.start);
+    var visibleEnd = Math.min(viewEndSample, item.start + item.length);
+    var visibleLength = Math.max(1, Math.round(visibleEnd - visibleStart));
+    var bins = Math.max(32, Math.min(1024, Math.ceil(clipped.w)));
+    var signature = [Math.round(visibleStart), visibleLength, bins].join(":");
+    if (waveformRequests[item.id] === signature) {
+      continue;
+    }
+    waveformRequests[item.id] = signature;
+    outlet(0, "request_waveform", item.id, Math.round(visibleStart), visibleLength, bins);
   }
 }
 
@@ -490,7 +538,8 @@ function paint() {
 
     setColor(selected ? colors.takeSelected : colors.take);
     fillRoundedRect(clipped.x, clipped.y, clipped.w, clipped.h, 5);
-    drawWaveform(item, rect, clipped, waveforms[item.id] || [], metrics, selected ? 2 : 0);
+    var waveformData = waveformForDrawing(item, clipped);
+    drawWaveform(waveformData.item, rect, clipped, waveformData.peaks, metrics, selected ? 2 : 0);
 
     if (selected) {
       selectedOutlines.push(clipped);
@@ -565,27 +614,54 @@ function drawGrid(metrics) {
   if (beatSamples <= 0 || barSamples <= 0 || wholeSamples <= 0) {
     return;
   }
+  var barPixels = (barSamples / viewLengthSamples) * metrics.timelineW;
+  var minGridPixels = 24;
+  if (barPixels < minGridPixels) {
+    var barMultipliers = [1, 2, 5, 10, 20, 50, 100, 200];
+    var multiplier = barMultipliers[barMultipliers.length - 1];
+    for (var m = 0; m < barMultipliers.length; m++) {
+      if (barPixels * barMultipliers[m] >= minGridPixels) {
+        multiplier = barMultipliers[m];
+        break;
+      }
+    }
+    drawGridStep(metrics, barSamples * multiplier, metrics.loopBarHeight, 1.3);
+    return;
+  }
+
+  drawGridStep(metrics, barSamples, metrics.loopBarHeight, 1.3);
+  if ((beatSamples / viewLengthSamples) * metrics.timelineW >= 16) {
+    drawGridStep(metrics, beatSamples, metrics.loopBarHeight * 0.68, 1);
+  }
+
   var denominators = [64, 32, 16, 8, 4, 2, 1];
-  var denominator = 1;
+  var denominator = 0;
   for (var i = 0; i < denominators.length; i++) {
     var candidate = denominators[i];
     var candidateStep = wholeSamples / candidate;
-    if ((candidateStep / viewLengthSamples) * metrics.timelineW >= 10) {
+    if ((candidateStep / viewLengthSamples) * metrics.timelineW >= 12) {
       denominator = candidate;
       break;
     }
   }
+  if (denominator <= 1) {
+    return;
+  }
   var step = wholeSamples / denominator;
+  drawGridStep(metrics, step, metrics.loopBarHeight * 0.38, 0.8);
+}
+
+function drawGridStep(metrics, step, lineHeight, lineWidth) {
+  if (step <= 0) {
+    return;
+  }
   var first = Math.ceil(viewStartSample / step) * step;
   for (var sample = first; sample <= viewEndSample; sample += step) {
-    var isBar = barSamples > 0 && Math.abs(sample / barSamples - Math.round(sample / barSamples)) < 0.0001;
-    var isBeat = beatSamples > 0 && Math.abs(sample / beatSamples - Math.round(sample / beatSamples)) < 0.0001;
     var x = xFromSample(sample, metrics);
-    var lineHeight = metrics.loopBarHeight * (isBar ? 1.0 : (isBeat ? 0.72 : 0.42));
     var y2 = metrics.pad + metrics.loopBarHeight;
     var y1 = y2 - lineHeight;
     setColor(colors.grid);
-    mgraphics.set_line_width(isBar ? 1.4 : 1);
+    mgraphics.set_line_width(lineWidth);
     mgraphics.move_to(x, y1);
     mgraphics.line_to(x, y2);
     mgraphics.stroke();
@@ -657,6 +733,35 @@ function drawWaveform(item, rect, clipped, peaks, metrics, outlineWidth) {
   if (maxPeak(peaks) < 0.015) {
     drawWaveformBaseline(clipped, outlineWidth);
   }
+}
+
+function waveformForDrawing(item, clipped) {
+  var view = waveformViews[item.id];
+  if (!view || !view.peaks || view.peaks.length <= 0 || view.length <= 0) {
+    return { item: item, peaks: waveforms[item.id] || [] };
+  }
+
+  var clippedStart = sampleFromClippedX(clipped.x);
+  var clippedEnd = sampleFromClippedX(clipped.x + clipped.w);
+  if (clippedStart < view.start - 2 || clippedEnd > view.start + view.length + 2) {
+    return { item: item, peaks: waveforms[item.id] || [] };
+  }
+  return {
+    item: {
+      id: item.id,
+      track: item.track,
+      start: view.start,
+      length: view.length,
+      selected: item.selected
+    },
+    peaks: view.peaks
+  };
+}
+
+function sampleFromClippedX(x) {
+  var metrics = layoutMetrics();
+  var ratio = Math.max(0, Math.min(1, (x - metrics.timelineX) / metrics.timelineW));
+  return viewStartSample + ratio * viewLengthSamples;
 }
 
 function drawWaveformBaseline(rect, outlineWidth) {

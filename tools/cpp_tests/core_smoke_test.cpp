@@ -1,9 +1,12 @@
 #include "useless_taper_core/engine.hpp"
+#include "useless_taper_core/audio_file.hpp"
 
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
+#include <string>
 #include <vector>
 
 using useless_taper::Engine;
@@ -14,6 +17,7 @@ using useless_taper::ConstAudioBlock;
 using useless_taper::ProjectData;
 using useless_taper::TapeGrid;
 using useless_taper::TrackMixer;
+using useless_taper::loadAudioFileAsStereo;
 
 namespace {
 
@@ -42,6 +46,40 @@ void expectBuffersNear(const useless_taper::StereoBuffer& actual,
   }
 }
 
+void writeU16(std::ofstream& out, uint16_t value) {
+  out.put(static_cast<char>(value & 0xffu));
+  out.put(static_cast<char>((value >> 8u) & 0xffu));
+}
+
+void writeU32(std::ofstream& out, uint32_t value) {
+  for (int shift = 0; shift < 32; shift += 8) {
+    out.put(static_cast<char>((value >> shift) & 0xffu));
+  }
+}
+
+void writeStereoPcm16Wav(const std::string& path, const std::vector<int16_t>& interleaved, int sampleRate) {
+  expect(interleaved.size() % 2 == 0, "wav fixture must be stereo");
+  std::ofstream out(path, std::ios::binary);
+  expect(out.good(), "open wav fixture for writing");
+  const uint32_t dataBytes = static_cast<uint32_t>(interleaved.size() * sizeof(int16_t));
+  out.write("RIFF", 4);
+  writeU32(out, 36u + dataBytes);
+  out.write("WAVE", 4);
+  out.write("fmt ", 4);
+  writeU32(out, 16);
+  writeU16(out, 1);
+  writeU16(out, 2);
+  writeU32(out, static_cast<uint32_t>(sampleRate));
+  writeU32(out, static_cast<uint32_t>(sampleRate * 2 * sizeof(int16_t)));
+  writeU16(out, static_cast<uint16_t>(2 * sizeof(int16_t)));
+  writeU16(out, 16);
+  out.write("data", 4);
+  writeU32(out, dataBytes);
+  for (const int16_t sample : interleaved) {
+    writeU16(out, static_cast<uint16_t>(sample));
+  }
+}
+
 int addSource(Engine& engine, int length, float offset = 0.0f) {
   std::vector<float> left(static_cast<size_t>(length));
   std::vector<float> right(static_cast<size_t>(length));
@@ -55,10 +93,11 @@ int addSource(Engine& engine, int length, float offset = 0.0f) {
 }
 
 void testEmptySnapshot() {
-  Engine engine(48000, 48000 * 60);
+  Engine engine;
   const auto snap = engine.snapshot();
   expect(snap.takes.empty(), "empty engine has no takes");
   expect(snap.transport.activeTrack == 0, "active track defaults to zero");
+  expect(engine.tapeLengthSamples() == 48000 * 10 * 60, "default C++ tape length is ten minutes");
   const auto ui = engine.uiSnapshot();
   expect(ui.takeCount == 0, "empty ui snapshot has no takes");
   expect(!ui.clipboardValid, "empty ui snapshot has no clipboard");
@@ -767,6 +806,108 @@ void testBounceToTrackUsesSelectedSourcesAndReplacesTarget() {
   expectNear(undoRendered.left[2], 100.0f, "undo bounce restores target");
 }
 
+void testImportAudioToTrackCreatesTakeAndReplacesOverlap() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 8, 9.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 10, 8, sourceId, 0, 8, &takeId).ok(), "import base take");
+
+  useless_taper::StereoBuffer audio;
+  audio.left = {1.0f, 2.0f, 3.0f};
+  audio.right = {4.0f, 5.0f, 6.0f};
+  int importedId = 0;
+  expect(engine.importAudioToTrack(audio, 0, 12, true, &importedId).ok(), "import audio replaces overlap");
+  expect(importedId > 0, "import returns take id");
+
+  const auto rendered = engine.renderTrack(0, 10, 8);
+  const useless_taper::StereoBuffer expected{{9.0f, 10.0f, 1.0f, 2.0f, 3.0f, 14.0f, 15.0f, 16.0f},
+                                             {-9.0f, -10.0f, 4.0f, 5.0f, 6.0f, -14.0f, -15.0f, -16.0f}};
+  expectBuffersNear(rendered, expected, "import replaces only covered span");
+  expect(engine.transport().selectedTakeId == importedId, "import selects imported take");
+  expect(engine.transport().playheadSample == 15, "import advances playhead to end");
+
+  expect(engine.undo().ok(), "undo import");
+  const auto restored = engine.renderTrack(0, 10, 8);
+  const useless_taper::StereoBuffer restoredExpected{{9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f},
+                                                    {-9.0f, -10.0f, -11.0f, -12.0f, -13.0f, -14.0f, -15.0f, -16.0f}};
+  expectBuffersNear(restored, restoredExpected, "undo import restores original audio");
+}
+
+void testImportAudioToTrackCanRefuseOverlap() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 4, 3.0f);
+  int takeId = 0;
+  expect(engine.createTake(1, 20, 4, sourceId, 0, 4, &takeId).ok(), "import refuse base take");
+
+  useless_taper::StereoBuffer audio;
+  audio.left = {1.0f, 2.0f};
+  audio.right = {1.0f, 2.0f};
+  int importedId = 0;
+  expect(engine.importAudioToTrack(audio, 1, 22, false, &importedId).code == ErrorCode::OverlapDetected,
+         "import can refuse overlap");
+  expect(importedId == 0, "failed import leaves id unset");
+  const auto rendered = engine.renderTrack(1, 20, 4);
+  const useless_taper::StereoBuffer expected{{3.0f, 4.0f, 5.0f, 6.0f}, {-3.0f, -4.0f, -5.0f, -6.0f}};
+  expectBuffersNear(rendered, expected, "failed import leaves tape unchanged");
+}
+
+void testImportAudioToTrackUsesTenMinuteDefaultTape() {
+  Engine engine;
+  useless_taper::StereoBuffer audio;
+  audio.left.resize(static_cast<size_t>(48000 * 8 * 60), 0.0f);
+  audio.right.resize(audio.left.size(), 0.0f);
+
+  int importedId = 0;
+  expect(engine.importAudioToTrack(audio, 0, 0, true, &importedId).ok(), "eight minute import fits ten minute default tape");
+
+  audio.left.resize(static_cast<size_t>(48000 * 11 * 60), 0.0f);
+  audio.right.resize(audio.left.size(), 0.0f);
+  importedId = 0;
+  expect(engine.importAudioToTrack(audio, 0, 0, true, &importedId).code == ErrorCode::InvalidArgument,
+         "eleven minute import exceeds ten minute default tape");
+}
+
+void testWaveformForTakeViewUsesVisibleRangeAndBinCount() {
+  Engine engine(48000, 100);
+  std::vector<float> left(100, 0.0f);
+  std::vector<float> right(100, 0.0f);
+  left[20] = 0.25f;
+  left[50] = 0.75f;
+  right[70] = -1.0f;
+  int sourceId = 0;
+  expect(engine.createSource(left, right, &sourceId).ok(), "waveform view source");
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 100, sourceId, 0, 100, &takeId).ok(), "waveform view take");
+
+  std::vector<float> peaks;
+  expect(engine.waveformForTakeView(takeId, 40, 40, 4, &peaks).ok(), "waveform view request");
+  expect(peaks.size() == 4, "waveform view bin count");
+  expectNear(peaks[0], 0.0f, "waveform view first empty bin");
+  expectNear(peaks[1], 0.75f, "waveform view visible middle peak");
+  expectNear(peaks[3], 1.0f, "waveform view visible right peak");
+}
+
+void testLoadAudioFileAsStereoReadsWav() {
+  const std::string path = "build/cpp_tests/import_fixture.wav";
+  writeStereoPcm16Wav(path, {0, 32767, 16384, -16384, -32768, 0, 8192, -8192}, 48000);
+
+  useless_taper::StereoBuffer audio;
+  expect(loadAudioFileAsStereo(path, 48000, &audio).ok(), "load wav through portable audio loader");
+  expect(audio.left.size() == 4, "loaded wav frame count");
+  expect(audio.right.size() == 4, "loaded wav right count");
+  expectNear(audio.left[0], 0.0f, "wav left first");
+  expectNear(audio.right[0], 32767.0f / 32768.0f, "wav right first");
+  expectNear(audio.left[1], 16384.0f / 32768.0f, "wav left second");
+  expectNear(audio.right[1], -16384.0f / 32768.0f, "wav right second");
+}
+
+void testLoadAudioFileAsStereoRejectsMissingFile() {
+  useless_taper::StereoBuffer audio;
+  expect(loadAudioFileAsStereo("build/cpp_tests/does_not_exist.wav", 48000, &audio).code == ErrorCode::InvalidArgument,
+         "missing audio file is rejected");
+  expect(audio.left.empty() && audio.right.empty(), "failed load keeps output empty");
+}
+
 void testResampleReplaceRecordDoesNotAddOldTarget() {
   Engine engine(48000, 100);
   const int sourceTarget = addSource(engine, 8, 100.0f);
@@ -1285,6 +1426,12 @@ int main() {
   testMergeDropRendersClipboardToActiveTrack();
   testMergeDropPreservesTargetSpeedAroundPrintedSpan();
   testBounceToTrackUsesSelectedSourcesAndReplacesTarget();
+  testImportAudioToTrackCreatesTakeAndReplacesOverlap();
+  testImportAudioToTrackCanRefuseOverlap();
+  testImportAudioToTrackUsesTenMinuteDefaultTape();
+  testWaveformForTakeViewUsesVisibleRangeAndBinCount();
+  testLoadAudioFileAsStereoReadsWav();
+  testLoadAudioFileAsStereoRejectsMissingFile();
   testResampleReplaceRecordDoesNotAddOldTarget();
   testToggleTakeSelectionAccumulatesAcrossTracks();
   testSlideSelectionClampsAtNeighboringRegions();
@@ -1309,6 +1456,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "57/57 C++ core smoke tests passed\n";
+  std::cout << "63/63 C++ core smoke tests passed\n";
   return 0;
 }

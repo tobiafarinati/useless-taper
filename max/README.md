@@ -125,6 +125,12 @@ save <absolute-or-Max-resolvable-path>
   writes the portable C++ project byte container to disk
 load <absolute-or-Max-resolvable-path>
   reads the portable C++ project byte container and restores through C++ validation
+import_audio <absolute-or-Max-resolvable-path>
+  decodes WAV, FLAC, or MP3 through the portable C++ audio-file loader and imports it at the active track/playhead
+import_buffer <buffer~ name>
+  legacy/dev bridge that copies mono/stereo audio from a Max buffer into the C++ core at the active track/playhead
+request_waveform <takeId> <visibleStart> <visibleLength> <binCount>
+  asks C++ for viewport-resolution peak data; the external replies with `waveform_view`
 ```
 
 Initial signal behavior:

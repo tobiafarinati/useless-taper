@@ -1,4 +1,6 @@
 #include "c74_msp.h"
+#include "ext_buffer.h"
+#include "useless_taper_core/audio_file.hpp"
 #include "useless_taper_core/engine.hpp"
 
 #include <algorithm>
@@ -6,6 +8,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
@@ -399,6 +403,52 @@ bool split_max_path(t_useless_taper* x, t_symbol* path, const char* command, sho
   return true;
 }
 
+bool native_path_from_symbol(t_useless_taper* x, t_symbol* path, const char* command, char* native_path) {
+  short max_path = 0;
+  char filename[MAX_PATH_CHARS];
+  if (!split_max_path(x, path, command, &max_path, filename) || native_path == nullptr) {
+    return false;
+  }
+  char absolute_path[MAX_PATH_CHARS];
+  absolute_path[0] = '\0';
+  const t_max_err abs_err = path_toabsolutesystempath(max_path, filename, absolute_path);
+  if (abs_err != 0 || absolute_path[0] == '\0') {
+    object_error(reinterpret_cast<t_object*>(x), "%s failed: cannot resolve %s (err %d)", command, path->s_name, static_cast<int>(abs_err));
+    return false;
+  }
+  const short conform_err = path_nameconform(absolute_path, native_path, PATH_STYLE_NATIVE, PATH_TYPE_ABSOLUTE);
+  if (conform_err != 0 || native_path[0] == '\0') {
+    object_error(reinterpret_cast<t_object*>(x),
+                 "%s failed: cannot conform %s (err %d)",
+                 command,
+                 absolute_path,
+                 static_cast<int>(conform_err));
+    return false;
+  }
+  return true;
+}
+
+std::string fallback_native_path_from_max_colon_path(const char* path) {
+  if (path == nullptr) {
+    return {};
+  }
+  const char* separator = std::strstr(path, ":/");
+  if (separator == nullptr) {
+    return {};
+  }
+
+  const std::string volume(path, static_cast<size_t>(separator - path));
+  const std::string suffix(separator + 1);
+  if (suffix.rfind("/Users/", 0) == 0 || suffix.rfind("/Applications/", 0) == 0 || suffix.rfind("/Library/", 0) == 0 ||
+      suffix.rfind("/System/", 0) == 0 || suffix.rfind("/private/", 0) == 0 || suffix.rfind("/Volumes/", 0) == 0) {
+    return suffix;
+  }
+  if (!volume.empty()) {
+    return std::string("/Volumes/") + volume + suffix;
+  }
+  return {};
+}
+
 void useless_taper_save(t_useless_taper* x, t_symbol* path) {
   short max_path = 0;
   char filename[MAX_PATH_CHARS];
@@ -480,6 +530,143 @@ void useless_taper_load(t_useless_taper* x, t_symbol* path) {
   clear_transfer_state(x);
   object_post(reinterpret_cast<t_object*>(x), "loaded %zu bytes from %s", bytes.size(), path->s_name);
   useless_taper_snapshot(x);
+}
+
+void useless_taper_import_buffer(t_useless_taper* x, t_symbol* buffer_name) {
+  if (buffer_name == nullptr || buffer_name == gensym("")) {
+    object_error(reinterpret_cast<t_object*>(x), "import_buffer failed: missing buffer name");
+    return;
+  }
+  if (x->state->engine.transport().isRecording || x->state->resample_recording) {
+    object_error(reinterpret_cast<t_object*>(x), "import_buffer failed: stop recording first");
+    return;
+  }
+
+  t_buffer_ref* ref = buffer_ref_new(reinterpret_cast<t_object*>(x), buffer_name);
+  if (ref == nullptr || !buffer_ref_exists(ref)) {
+    if (ref != nullptr) {
+      object_free(ref);
+    }
+    object_error(reinterpret_cast<t_object*>(x), "import_buffer failed: buffer~ %s not found", buffer_name->s_name);
+    return;
+  }
+
+  t_buffer_obj* buffer = buffer_ref_getobject(ref);
+  float* samples = buffer_locksamples(buffer);
+  const long source_frames = static_cast<long>(buffer_getframecount(buffer));
+  const long channels = static_cast<long>(buffer_getchannelcount(buffer));
+  const double buffer_sample_rate = static_cast<double>(buffer_getsamplerate(buffer));
+  const double engine_sample_rate = static_cast<double>(x->state->engine.sampleRate());
+  if (samples == nullptr || source_frames <= 0 || channels <= 0) {
+    if (samples != nullptr) {
+      buffer_unlocksamples(buffer);
+    }
+    object_free(ref);
+    object_error(reinterpret_cast<t_object*>(x), "import_buffer failed: buffer~ %s has no audio", buffer_name->s_name);
+    return;
+  }
+
+  const double source_rate = buffer_sample_rate > 0.0 ? buffer_sample_rate : engine_sample_rate;
+  const int64_t output_frames =
+      std::max<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(source_frames) * engine_sample_rate / source_rate)));
+  useless_taper::StereoBuffer audio;
+  audio.left.resize(static_cast<size_t>(output_frames), 0.0f);
+  audio.right.resize(static_cast<size_t>(output_frames), 0.0f);
+
+  for (int64_t frame = 0; frame < output_frames; ++frame) {
+    const double source_position = static_cast<double>(frame) * source_rate / engine_sample_rate;
+    const long frame0 = std::max<long>(0, std::min<long>(source_frames - 1, static_cast<long>(std::floor(source_position))));
+    const long frame1 = std::max<long>(0, std::min<long>(source_frames - 1, frame0 + 1));
+    const float frac = static_cast<float>(source_position - std::floor(source_position));
+    const long base0 = frame0 * channels;
+    const long base1 = frame1 * channels;
+    const float left0 = samples[base0];
+    const float left1 = samples[base1];
+    const float right0 = channels > 1 ? samples[base0 + 1] : left0;
+    const float right1 = channels > 1 ? samples[base1 + 1] : left1;
+    audio.left[static_cast<size_t>(frame)] = left0 + (left1 - left0) * frac;
+    audio.right[static_cast<size_t>(frame)] = right0 + (right1 - right0) * frac;
+  }
+
+  buffer_unlocksamples(buffer);
+  object_free(ref);
+
+  int take_id = 0;
+  const auto transport = x->state->engine.transport();
+  const auto result =
+      x->state->engine.importAudioToTrack(audio, transport.activeTrack, transport.playheadSample, true, &take_id);
+  post_result(x, result, "import_buffer");
+  if (result.ok()) {
+    object_post(reinterpret_cast<t_object*>(x),
+                "imported buffer~ %s as take %d on T%d",
+                buffer_name->s_name,
+                take_id,
+                transport.activeTrack + 1);
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_import_audio(t_useless_taper* x, t_symbol* path) {
+  if (x->state->engine.transport().isRecording || x->state->resample_recording) {
+    object_error(reinterpret_cast<t_object*>(x), "import_audio failed: stop recording first");
+    return;
+  }
+
+  char native_path[MAX_PATH_CHARS];
+  native_path[0] = '\0';
+  if (!native_path_from_symbol(x, path, "import_audio", native_path)) {
+    return;
+  }
+
+  useless_taper::StereoBuffer audio;
+  std::string decode_path = native_path;
+  auto load_result = useless_taper::loadAudioFileAsStereo(decode_path, x->state->engine.sampleRate(), &audio);
+  if (!load_result.ok()) {
+    const std::string fallback_path = fallback_native_path_from_max_colon_path(path != nullptr ? path->s_name : nullptr);
+    if (!fallback_path.empty() && fallback_path != decode_path) {
+      decode_path = fallback_path;
+      load_result = useless_taper::loadAudioFileAsStereo(decode_path, x->state->engine.sampleRate(), &audio);
+    }
+  }
+  post_result(x, load_result, "import_audio decode");
+  if (!load_result.ok()) {
+    object_error(reinterpret_cast<t_object*>(x), "import_audio failed: unsupported or unreadable audio file %s", decode_path.c_str());
+    return;
+  }
+
+  int take_id = 0;
+  const auto transport = x->state->engine.transport();
+  const auto import_result =
+      x->state->engine.importAudioToTrack(audio, transport.activeTrack, transport.playheadSample, true, &take_id);
+  post_result(x, import_result, "import_audio");
+  if (import_result.ok()) {
+    object_post(reinterpret_cast<t_object*>(x),
+                "imported %lld frames as take %d on T%d",
+                static_cast<long long>(audio.left.size()),
+                take_id,
+                transport.activeTrack + 1);
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_request_waveform(t_useless_taper* x, long take_id, long start_sample, long length_samples, long bin_count) {
+  const int bins = static_cast<int>(std::max<long>(1, std::min<long>(2048, bin_count)));
+  std::vector<float> peaks;
+  const auto result =
+      x->state->engine.waveformForTakeView(static_cast<int>(take_id), start_sample, length_samples, bins, &peaks);
+  if (!result.ok()) {
+    return;
+  }
+
+  std::vector<t_atom> atoms(static_cast<size_t>(4 + bins));
+  atom_setlong(&atoms[0], take_id);
+  atom_setlong(&atoms[1], start_sample);
+  atom_setlong(&atoms[2], length_samples);
+  atom_setlong(&atoms[3], bins);
+  for (int i = 0; i < bins; ++i) {
+    atom_setfloat(&atoms[static_cast<size_t>(4 + i)], peaks[static_cast<size_t>(i)]);
+  }
+  outlet_anything(x->snapshot_outlet, gensym("waveform_view"), static_cast<short>(atoms.size()), atoms.data());
 }
 
 void begin_transfer_prepare(t_useless_taper* x, State::TransferMode mode) {
@@ -993,6 +1180,9 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record_stop), "record_stop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_save), "save", A_SYM, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_load), "load", A_SYM, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_import_audio), "import_audio", A_SYM, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_import_buffer), "import_buffer", A_SYM, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_request_waveform), "request_waveform", A_LONG, A_LONG, A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_bounce), "bounce", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_resample), "resample", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_split), "split", 0);

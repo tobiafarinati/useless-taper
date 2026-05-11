@@ -24,10 +24,12 @@ include_directories(
   "${MAX_SDK_PATH}/source/max-sdk-base/c74support/max-includes"
   "${MAX_SDK_PATH}/source/max-sdk-base/c74support/msp-includes"
   "${CMAKE_CURRENT_LIST_DIR}/../include"
+  "${CMAKE_CURRENT_LIST_DIR}/../vendor/miniaudio"
 )
 
 add_library(max MODULE
   "${CMAKE_CURRENT_LIST_DIR}/externals/useless_taper_tilde.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/audio_file.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine.cpp"
 )
 

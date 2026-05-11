@@ -1245,6 +1245,73 @@
       },
       {
         "box": {
+          "id": "import-button",
+          "maxclass": "button",
+          "patching_rect": [
+            985,
+            120,
+            24,
+            24
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            242,
+            470,
+            24,
+            24
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "import-label",
+          "maxclass": "comment",
+          "text": "Import",
+          "patching_rect": [
+            1015,
+            122,
+            58,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            272,
+            472,
+            68,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "import-dialog",
+          "maxclass": "newobj",
+          "text": "opendialog",
+          "patching_rect": [
+            985,
+            150,
+            90,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
+          "id": "import-replace",
+          "maxclass": "newobj",
+          "text": "prepend import_audio",
+          "patching_rect": [
+            985,
+            180,
+            112,
+            22
+          ],
+          "presentation": 0
+        }
+      },
+      {
+        "box": {
           "id": "route",
           "maxclass": "newobj",
           "text": "route transport loop undo clipboard take snapshot_done",
@@ -2215,6 +2282,42 @@
         "patchline": {
           "source": [
             "load-prepend",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "import-button",
+            0
+          ],
+          "destination": [
+            "import-dialog",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "import-dialog",
+            0
+          ],
+          "destination": [
+            "import-replace",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "import-replace",
             0
           ],
           "destination": [

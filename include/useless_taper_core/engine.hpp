@@ -15,9 +15,10 @@ constexpr int kMaxSources = 512;
 constexpr int kUndoLevels = 7;
 constexpr int kEventQueueSize = 128;
 constexpr int kMaxRecordSegments = 512;
-constexpr int kWaveformBins = 48;
+constexpr int kWaveformBins = 512;
 constexpr int kMaxUndoTakeChanges = kMaxTakes;
 constexpr int kProjectFormatVersion = 1;
+constexpr int64_t kDefaultTapeLengthSeconds = 10 * 60;
 
 enum class GridMode {
   Off = 0,
@@ -156,7 +157,7 @@ struct ProjectTakeData {
 struct ProjectData {
   int formatVersion = kProjectFormatVersion;
   int sampleRate = 48000;
-  int64_t tapeLengthSamples = 48000 * 60;
+  int64_t tapeLengthSamples = 48000 * kDefaultTapeLengthSeconds;
   Transport transport;
   std::array<TrackMixer, kTracks> mixer;
   std::array<TapeGrid, kMaxTapes> grids;
@@ -178,7 +179,7 @@ struct ConstAudioBlock {
 
 class Engine {
 public:
-  explicit Engine(int sampleRate = 48000, int64_t tapeLengthSamples = 48000 * 60);
+  explicit Engine(int sampleRate = 48000, int64_t tapeLengthSamples = 0);
 
   [[nodiscard]] int sampleRate() const { return sampleRate_; }
   [[nodiscard]] int64_t tapeLengthSamples() const { return tapeLengthSamples_; }
@@ -220,6 +221,11 @@ public:
   Result liftSelectedTake();
   Result dropClipboardAtPlayhead(int* takeIdOut);
   Result mergeDropClipboardAtPlayhead(int* takeIdOut);
+  Result importAudioToTrack(const StereoBuffer& audio,
+                            int track,
+                            int64_t startSample,
+                            bool replaceOverlap,
+                            int* takeIdOut);
   Result bounceToTrack(int targetTrack, uint8_t sourceTrackMask, int64_t startSample, int64_t lengthSamples, int* takeIdOut);
   Result joinSelectedTake(int* takeIdOut);
   Result reverseSelectedTake(int* takeIdOut);
@@ -234,6 +240,11 @@ public:
   [[nodiscard]] std::array<float, kChannels> readMixAtFromTracks(double timelineSample, uint8_t sourceTrackMask) const;
   [[nodiscard]] StereoBuffer renderTrack(int track, int64_t startSample, int64_t lengthSamples) const;
   [[nodiscard]] StereoBuffer renderMix(int64_t startSample, int64_t lengthSamples) const;
+  Result waveformForTakeView(int takeId,
+                             int64_t viewStartSample,
+                             int64_t viewLengthSamples,
+                             int binCount,
+                             std::vector<float>* peaksOut) const;
   [[nodiscard]] int64_t contentEndSample() const;
   [[nodiscard]] Snapshot snapshot() const;
   [[nodiscard]] UiSnapshot uiSnapshot() const;

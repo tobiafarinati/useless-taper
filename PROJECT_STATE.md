@@ -218,6 +218,18 @@ The C++ core scaffold currently proves:
 - Max timeline clips offscreen regions/loop bars to the visible viewport, centers T1-T4 labels in their boxes, and uses a left/right loop switch where on is right.
 - Max UI v0 shows selected takes, active track, and clipboard-valid feedback from engine snapshots.
 - Max UI v0 draws the C++ loop range in a thin top timeline bar; the left toggle enables/disables loop, dragging empty bar creates a range, dragging loop body moves it, and dragging range edges resizes it.
+- Max UI v0 `reverse_region` has been manually validated in Max: record, select, reverse, play, undo, redo, save, and load.
+- Max UI v0 grid workflow has been manually validated in Max: grid visibility, bar navigation, division selector, grid split, undo, and reverse after grid split.
+- C++ exposes `importAudioToTrack` for user-facing audio import: it creates a source/take at the target track and playhead, can replace covered material while preserving edge pieces, selects the imported take, advances the playhead, and supports undo.
+- C++ has a portable `loadAudioFileAsStereo` file loader backed by vendored `miniaudio`; it decodes WAV, FLAC, and MP3 to stereo float audio at the engine sample rate.
+- Max external exposes `import_audio <path>` as the product import path. Max resolves the chosen file path, then C++ decodes and imports the audio. `import_buffer <buffer~ name>` remains only as a legacy/dev bridge.
+- Max UI v0 has an Import button that opens an audio file and sends `import_audio <path>` to the C++ external.
+- C++/Max default tape length is 10 minutes. This supports full-track imports such as 7-minute source files while still rejecting material beyond the current tape length.
+- C++ snapshot waveform peaks now use 512 bounded bins per take, giving long imported files a much more detailed timeline silhouette without moving waveform ownership into JSUI.
+- C++/Max exposes viewport-aware waveform detail through `request_waveform <takeId> <visibleStart> <visibleLength> <binCount>` and `waveform_view` responses. The timeline asks C++ for peak data matching the current visible range and pixel width, so zooming in requests higher-resolution waveform data instead of stretching the snapshot peaks.
+- Max timeline grid rendering is zoom-adaptive: when the full 10-minute tape is visible it draws coarse bar multiples, and finer beats/subdivisions appear only as zoom increases.
+- Max audio import, high-resolution waveform rendering, and zoom-adaptive grid behavior have been manually validated.
+- Max timeline playhead scrubbing now keeps seeking with clamped x coordinates while dragging outside the timeline bounds, so fast drags toward the left edge land precisely at the viewport start instead of stopping slightly short.
 - The active Max package lives inside the repo at `max/`; `~/Documents/Max 9/Packages/UselessTaper` is only a symlink to that folder.
 - After changing C++ external methods/messages, Max must be quit with `Cmd+Q` before testing or it may keep the old in-memory class.
 - `tools/build_max_external.sh` builds the Max external and symlinks it into `max/externals` for local Max loading.
@@ -340,24 +352,22 @@ Current result:
 ```text
 113/113 tests passed
 10/10 JS fuzz sequences passed
-57/57 C++ core smoke tests passed
+63/63 C++ core smoke tests passed
 6 golden fixture cases exported
 6/6 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
-Next implementation layer: move from storage plumbing back to musical C++/Max product behavior.
+Next implementation layer: file workflow and product usability before adding more performance tricks.
 
 Immediate priority:
 
 ```text
-1. Manual Max validation for reverse_region: record, select, reverse, play, undo, redo, save, load.
-2. Manual Max validation for grid visibility, bar navigation, division selector, grid split, undo, and reverse-after-grid-split.
-3. C++/Max Chop as tempo/grid-locked performance playback behavior.
-4. C++/Max physical tape speed ramps and rec-arm scrub/crank-style recording.
-5. C++/Max two-style tape coloration: clean Studio and aged Vintage, with Vintage generation-loss behavior to define.
-6. Loop in/out/toggle tricks, Break, Reverse trick, and Memo 1 / Memo 2.
-7. C++/Max import/export and album-style print after the musical controls above are stable.
+1. C++/Max user-facing export for track stems and stereo mix.
+2. Save/load UX polish: clear controls, sensible default paths, and readable status/errors.
+3. Tape slot UI and timeline usability pass around selection, active track, clipboard, loop, zoom, and pan.
+4. Packaging/install validation for opening the Max package without fragile dev setup.
+5. Later: Chop, Break, Reverse trick, Memo 1 / Memo 2, tape physics, and tape coloration.
 ```
 
 Exploratory future concepts are tracked in the roadmap, not as active implementation tasks:

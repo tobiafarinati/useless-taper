@@ -8,12 +8,16 @@ mkdir -p "$build_dir"
 
 c++ -std=c++17 -Wall -Wextra -Werror \
   -I"$root_dir/include" \
+  -I"$root_dir/vendor/miniaudio" \
+  "$root_dir/src/useless_taper_core/audio_file.cpp" \
   "$root_dir/src/useless_taper_core/engine.cpp" \
   "$root_dir/tools/cpp_tests/core_smoke_test.cpp" \
   -o "$build_dir/core_smoke_test"
 
 c++ -std=c++17 -Wall -Wextra -Werror \
   -I"$root_dir/include" \
+  -I"$root_dir/vendor/miniaudio" \
+  "$root_dir/src/useless_taper_core/audio_file.cpp" \
   "$root_dir/src/useless_taper_core/engine.cpp" \
   "$root_dir/tools/cpp_tests/golden_fixture_parity_test.cpp" \
   -o "$build_dir/golden_fixture_parity_test"

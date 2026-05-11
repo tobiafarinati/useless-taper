@@ -12,7 +12,7 @@ These are the active priorities for the C++/Max product path. The pure JS engine
    - [x] Max UI button for reverse selected region.
    - [x] Multiple selected regions reverse independently without implicit join.
    - [x] Newly recorded selected take can be reversed via `selectedTakeId` fallback.
-   - [ ] Manual Max validation: record, select, reverse, play, undo, redo, save, load.
+   - [x] Manual Max validation: record, select, reverse, play, undo, redo, save, load.
 
 2. Grid as a first-class performance/editing surface.
    - [x] C++ active tape grid metadata and beat/bar navigation, using the JS oracle behavior as reference.
@@ -20,21 +20,40 @@ These are the active priorities for the C++/Max product path. The pure JS engine
    - [x] Max timeline grid rendering at usable zoom levels.
    - [x] C++/Max split selected region by grid, cutting only at grid-division markers without moving audio.
    - [x] Grid split is one undo gesture and reverse of many grid-split regions is covered by C++ regression tests.
-   - [ ] Manual Max validation for grid visibility, grid navigation, and grid split.
+   - [x] Manual Max validation for grid visibility, grid navigation, division selector, grid split, undo, and reverse-after-grid-split.
 
-3. Chop tied to the grid.
+3. File workflow and product usability.
+   - [x] C++ portable project byte save/restore.
+   - [x] Max save/load v0 through portable C++ project bytes.
+   - [x] User-facing import audio into C++/Max through portable C++ `import_audio <path>` and the Max UI Import button.
+   - [x] C++/Max default tape length extended to 10 minutes for longer audio imports.
+   - [x] C++ waveform snapshot detail increased to 512 bounded peak bins per take.
+   - [x] C++/Max viewport-aware waveform requests return peak bins for the visible take range, so waveform detail increases as the timeline zooms in.
+   - [x] Max timeline grid density adapts to zoom level so full-tape views show coarse bar multiples and zoomed views reveal finer beats/subdivisions.
+   - [x] Manual Max validation for audio import, high-resolution waveform rendering, and zoom-adaptive grid behavior.
+   - [ ] User-facing export track stems from C++/Max.
+   - [ ] User-facing stereo mix/export.
+   - [ ] Save/load UX polish: clear controls, sensible default paths, and readable error/status feedback.
+   - [ ] Packaging/install validation for opening the Max package without fragile dev setup.
+
+4. Tape slot and timeline usability.
+   - [ ] Expose usable tape slot selection for the existing multi-tape core.
+   - [ ] Expose tape name/style state where it helps the workflow.
+   - [ ] Review active track, selection, clipboard, loop, zoom, and pan feedback in the Max UI.
+
+5. Chop tied to the grid.
    - [ ] Define C++/Max chop transport state and repeat length from active tape grid.
    - [ ] Implement Chop as performance playback behavior first, not destructive editing.
    - [ ] Max UI control for Chop with visible active state.
    - [ ] Manual Max validation while playing, looping, reversed, and at non-1x speed.
 
-4. Physical tape behavior.
+6. Physical tape behavior.
    - [ ] C++/Max tape physics ramp for speed start/stop/reverse changes.
    - [ ] Decide default ramp feel and whether physics is always on or mode-switchable.
    - [ ] Rec-arm mode: record armed while tape moves manually by scrub/crank-like control.
    - [ ] Manual Max validation of recording and playback with physics enabled.
 
-5. Tape sound and generation behavior.
+7. Tape sound and generation behavior.
    - [x] Product decision: only two tape styles are needed for now, `studio_4_track` and `vintage_4_track`.
    - [ ] Define `studio_4_track` as clean/stable/low-coloration tape.
    - [ ] Define `vintage_4_track` as aged tape with stronger coloration and optional generation-loss behavior.
@@ -44,21 +63,13 @@ These are the active priorities for the C++/Max product path. The pure JS engine
    - [ ] Max UI tape style selector with only Studio and Vintage.
    - [ ] Manual Max validation that save/load preserves style and that style is audible but does not corrupt source audio.
 
-6. Loop and performance tricks.
+8. Loop and performance tricks.
    - [ ] Loop in trick.
    - [ ] Loop out trick.
    - [ ] Loop toggle trick.
    - [ ] Break trick distinct from Stop, preserving timing behavior where appropriate.
    - [ ] Reverse trick while rolling, separate from destructive region reverse.
    - [ ] Memo 1 / Memo 2 capture and recall for transport, loop, mixer, tape trick state, active track, and selected tape.
-
-7. File workflow after the musical controls above are stable.
-   - [x] C++ portable project byte save/restore.
-   - [x] Max save/load v0 through portable C++ project bytes.
-   - [ ] User-facing import audio into C++/Max.
-   - [ ] User-facing export track stems from C++/Max.
-   - [ ] User-facing stereo mix/export.
-   - [ ] Album-style print/export decision.
 
 ## Phase 0: Specification
 
