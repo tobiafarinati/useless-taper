@@ -38,30 +38,35 @@ These are the active priorities for the C++/Max product path. The pure JS engine
 
 4. Tape slot and timeline usability.
    - [ ] Expose usable tape slot selection for the existing multi-tape core.
-   - [ ] Expose tape name/style state where it helps the workflow.
+   - [ ] Expose tape name state where it helps the workflow.
    - [ ] Review active track, selection, clipboard, loop, zoom, and pan feedback in the Max UI.
 
-5. Chop tied to the grid.
+5. Analog tape modules.
+   - [x] Product decision: no separate Studio/Vintage modes for now. The base machine stays clean, and analog behavior is exposed as independent on/off modules.
+   - [x] Product decision: no tape presets and no main-UI per-parameter controls for analog behavior.
+   - [x] Create analog tape module design doc grounded in physical tape references and licensing constraints.
+   - [x] Refine analog module design around physical decomposition, monitor/record/generation paths, and tape-as-moving-matter before coloration.
+   - [x] Add OP-1 Field reference notes as workflow/product comparison without adopting its style-mode structure.
+   - [x] Add implementation architecture for saved state, calibration, runtime, source analog metadata, path context, head-position hook, deterministic print rendering, and tests.
+   - [ ] Add persistent C++/Max module state and UI toggles for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear.
+   - [ ] Add source analog metadata for generation, deterministic seed, recorded speed, and printed analog flags.
+   - [ ] Add `TapePathContext` and central head-position hook before DSP modules.
+   - [ ] Implement C++/Max Transport Physics as actual tape speed slew for play/stop/reverse/varispeed.
+   - [ ] Implement C++/Max Wow/Flutter as deterministic head-position/read-time modulation, not a chorus insert.
+   - [ ] Implement C++/Max Color as a documented reduced tape record/playback path.
+   - [ ] Implement C++/Max Generation Loss as print-stage behavior for committed operations.
+   - [ ] Implement C++/Max Noise/Wear after the core tape path is believable.
+   - [ ] Manual Max validation that module state saves/loads and each toggle has the intended audible/behavioral scope.
+
+6. Chop tied to the grid.
    - [ ] Define C++/Max chop transport state and repeat length from active tape grid.
    - [ ] Implement Chop as performance playback behavior first, not destructive editing.
    - [ ] Max UI control for Chop with visible active state.
    - [ ] Manual Max validation while playing, looping, reversed, and at non-1x speed.
 
-6. Physical tape behavior.
-   - [ ] C++/Max tape physics ramp for speed start/stop/reverse changes.
-   - [ ] Decide default ramp feel and whether physics is always on or mode-switchable.
+7. Manual tape control.
    - [ ] Rec-arm mode: record armed while tape moves manually by scrub/crank-like control.
-   - [ ] Manual Max validation of recording and playback with physics enabled.
-
-7. Tape sound and generation behavior.
-   - [x] Product decision: only two tape styles are needed for now, `studio_4_track` and `vintage_4_track`.
-   - [ ] Define `studio_4_track` as clean/stable/low-coloration tape.
-   - [ ] Define `vintage_4_track` as aged tape with stronger coloration and optional generation-loss behavior.
-   - [ ] Decide tape style parameters: saturation, noise, bandwidth, wow/flutter, stereo width, transient softness.
-   - [ ] C++ output-stage tape coloration for the two tape styles, not destructive source rewriting.
-   - [ ] Tape-style quality/color changes with speed.
-   - [ ] Max UI tape style selector with only Studio and Vintage.
-   - [ ] Manual Max validation that save/load preserves style and that style is audible but does not corrupt source audio.
+   - [ ] Manual Max validation of recording and playback with manual tape movement.
 
 8. Loop and performance tricks.
    - [ ] Loop in trick.
@@ -406,13 +411,17 @@ The tape behaves as a 4-track machine.
 - [ ] Implement Memo 1 recall.
 - [ ] Implement Memo 2 recall.
 
-## Phase 11.5: Tape Sound, Sync, And Performance Polish
+## Phase 11.5: Analog Tape Modules, Sync, And Performance Polish
 
-- [ ] Tape style audio coloration for `studio_4_track` and `vintage_4_track`.
-- [ ] Decide which parameters belong to each tape style: saturation, noise, bandwidth, wow/flutter, stereo width, transient softness.
-- [ ] Implement tape style processing as optional/output-stage coloration, not as destructive source rewriting.
-- [ ] Explore Generation Loss as a Vintage print-stage behavior for overdub, bounce, resample, merge drop, and album print.
-- [ ] Define generation-loss parameters: tape wear, feedback/decay, saturation, noise, and high-cut.
+- [x] Product decision: analog behavior is exposed as independent toggles, not as separate Studio/Vintage modes.
+- [x] Product decision: no tape presets and no main-UI per-parameter analog controls.
+- [x] Create analog tape module design doc: `docs/04-projects/useless_taper_analog_tape_modules.md`.
+- [ ] Add persistent C++/Max module state and UI toggles for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear.
+- [ ] Implement Transport Physics as actual speed slew for play/stop/reverse/varispeed changes.
+- [ ] Implement Wow/Flutter as deterministic tape-head position modulation.
+- [ ] Implement Color as a reduced physical record/playback tape path derived from documented references.
+- [ ] Implement Generation Loss as print-stage behavior for overdub, bounce, resample, merge drop, and album print.
+- [ ] Implement Noise/Wear as deterministic hiss/modulation noise/dropout behavior.
 - [ ] Metronome/count-in audio generation.
 - [ ] Count-in alignment tests against record start.
 - [ ] External host transport sync: play, stop, continue, song-position style updates where Max/host allows.
