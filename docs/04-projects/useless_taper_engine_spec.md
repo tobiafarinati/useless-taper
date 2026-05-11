@@ -137,9 +137,12 @@ Tape styles:
 ```text
 studio_4_track
 vintage_4_track
-porta_4_track
-disk_mini
 ```
+
+Decision: Useless Taper only needs two tape identities for now:
+
+- `studio_4_track`: clean, stable, low-coloration studio tape.
+- `vintage_4_track`: more colored/aged tape; later this can own generation-loss behavior for overdub, bounce, resample, merge drop, and album print.
 
 ### Take Table
 

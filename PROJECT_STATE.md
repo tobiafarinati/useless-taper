@@ -355,9 +355,24 @@ Immediate priority:
 2. Manual Max validation for grid visibility, bar navigation, division selector, grid split, undo, and reverse-after-grid-split.
 3. C++/Max Chop as tempo/grid-locked performance playback behavior.
 4. C++/Max physical tape speed ramps and rec-arm scrub/crank-style recording.
-5. C++/Max tape style coloration and speed-dependent tape character.
+5. C++/Max two-style tape coloration: clean Studio and aged Vintage, with Vintage generation-loss behavior to define.
 6. Loop in/out/toggle tricks, Break, Reverse trick, and Memo 1 / Memo 2.
 7. C++/Max import/export and album-style print after the musical controls above are stable.
+```
+
+Exploratory future concepts are tracked in the roadmap, not as active implementation tasks:
+
+- Drift Head / Loose Heads: small per-track head drift, phase drift, and micro-speed differences with Live and Print forms.
+- Dual Tape Mode: T1+T2 as Machine A and T3+T4 as Machine B, with independent playhead/speed/reverse/loop, sync/drift, and A/B print operations.
+- Fragment Head / Micro-Splice Head: alternate tape head that reads tiny fragments around the playhead, with Live and Print forms.
+- Generation Loss: Vintage print-stage wear/decay/saturation/noise/high-cut for overdub, bounce, resample, merge drop, and album print.
+- Product-mode framing to explore: Machine, Drift, Dual, Fragment.
+
+Design constraint for these ideas:
+
+```text
+Every non-standard tape process should be performable live and printable as committed tape material.
+They must remain tape-machine/head/transport/print behaviors, not DAW insert effects or independent clip systems.
 ```
 
 C++/Max execution plan:

@@ -34,11 +34,14 @@ These are the active priorities for the C++/Max product path. The pure JS engine
    - [ ] Rec-arm mode: record armed while tape moves manually by scrub/crank-like control.
    - [ ] Manual Max validation of recording and playback with physics enabled.
 
-5. Tape sound and Teenage Engineering-style tape character.
+5. Tape sound and generation behavior.
+   - [x] Product decision: only two tape styles are needed for now, `studio_4_track` and `vintage_4_track`.
+   - [ ] Define `studio_4_track` as clean/stable/low-coloration tape.
+   - [ ] Define `vintage_4_track` as aged tape with stronger coloration and optional generation-loss behavior.
    - [ ] Decide tape style parameters: saturation, noise, bandwidth, wow/flutter, stereo width, transient softness.
-   - [ ] C++ output-stage tape coloration per tape style, not destructive source rewriting.
+   - [ ] C++ output-stage tape coloration for the two tape styles, not destructive source rewriting.
    - [ ] Tape-style quality/color changes with speed.
-   - [ ] Max UI tape style selector.
+   - [ ] Max UI tape style selector with only Studio and Vintage.
    - [ ] Manual Max validation that save/load preserves style and that style is audible but does not corrupt source audio.
 
 6. Loop and performance tricks.
@@ -394,14 +397,60 @@ The tape behaves as a 4-track machine.
 
 ## Phase 11.5: Tape Sound, Sync, And Performance Polish
 
-- [ ] Tape style audio coloration for each tape style.
+- [ ] Tape style audio coloration for `studio_4_track` and `vintage_4_track`.
 - [ ] Decide which parameters belong to each tape style: saturation, noise, bandwidth, wow/flutter, stereo width, transient softness.
 - [ ] Implement tape style processing as optional/output-stage coloration, not as destructive source rewriting.
+- [ ] Explore Generation Loss as a Vintage print-stage behavior for overdub, bounce, resample, merge drop, and album print.
+- [ ] Define generation-loss parameters: tape wear, feedback/decay, saturation, noise, and high-cut.
 - [ ] Metronome/count-in audio generation.
 - [ ] Count-in alignment tests against record start.
 - [ ] External host transport sync: play, stop, continue, song-position style updates where Max/host allows.
 - [ ] External MIDI/control mapping for play, stop, reverse, loop toggle, previous/next bar, and tape tricks.
 - [ ] Define clock ownership rules: internal tape transport vs host-synced tape transport.
+
+## Future Concept Sketches: Alternate Tape Machines And Heads
+
+Status: exploratory. These are not active implementation tasks yet. They should be researched and designed before any code work. The shared rule is that they must remain tape-machine, head, transport, or print behaviors, not DAW insert effects or independent Ableton-style clips.
+
+Design rule:
+
+```text
+Every non-standard tape process should be performable live and printable as committed tape material.
+```
+
+### Drift Head / Loose Heads
+
+- [ ] Explore track/head drift as physical instability inside the existing four-track machine.
+- [ ] Preserve one global tape identity while allowing small per-track read offsets, slow phase drift, and micro-speed differences.
+- [ ] Define parameters: Drift Amount, Head Spread, Drift Rate, Speed Spread, Stable Seed, Live/Print.
+- [ ] Design Live Drift as nondestructive playback behavior.
+- [ ] Design Drift Print as a committed render/record pass onto tape material.
+- [ ] Avoid exposing this as generic async code or four unrelated independent loopers.
+
+### Dual Tape Mode
+
+- [ ] Explore Dual Tape Mode as the mature version of async: T1+T2 become Machine A, T3+T4 become Machine B.
+- [ ] Define independent A/B playheads, speed, reverse, and loop state.
+- [ ] Define A/B operations: Sync B to A, Drift B from A, Print A to B, Print B to A.
+- [ ] Design timeline UI for two machines: grouped T1-T2 and T3-T4, primary/secondary playheads, and clear active-machine feedback.
+- [ ] Decide how undo, save/load, bounce/resample, and selection behave in Dual mode.
+- [ ] Avoid making all four tracks fully independent unless a physical-machine explanation exists.
+
+### Fragment Head / Micro-Splice Head
+
+- [ ] Explore Fragment Head as an alternate tape head that reads micro-fragments around the playhead.
+- [ ] Frame this as automatic micro-splicing/tiny tape-loop behavior, not a generic granular plugin.
+- [ ] Define minimal parameters: Amount, Size, Scatter, Freeze, Reverse, Print.
+- [ ] Design Fragment Live as nondestructive playback behavior on a track or machine.
+- [ ] Design Fragment Print as committed tape material rendered into a new take.
+- [ ] Decide whether Fragment belongs per track, per active machine, or as a print source mode.
+
+### Product-Level Mode Framing
+
+- [ ] Explore top-level mode framing: Machine, Drift, Dual, Fragment.
+- [ ] Keep Machine as the default tape-recorder workflow.
+- [ ] Treat Drift as instability controls, Dual as two physical tape machines, and Fragment as a special alternate head.
+- [ ] Keep these modes out of the main UI until their interaction model is clear.
 
 ## Do Not Build Yet
 
@@ -410,6 +459,9 @@ The tape behaves as a 4-track machine.
 - Complex waveform editing.
 - Generic DAW-style clip arranger.
 - Arbitrary sample shifting without take metadata.
+- Per-region effects or clip inspectors.
+- Four fully independent timelines without a physical tape-machine model.
+- Generic granular insert effects detached from the tape/head/print model.
 
 ## Phase 12: C++ / Max Product Path
 

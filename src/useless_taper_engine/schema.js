@@ -15,8 +15,6 @@ const MAX_FADE_SAMPLES = 1024;
 const TapeStyles = Object.freeze({
   STUDIO: "studio_4_track",
   VINTAGE: "vintage_4_track",
-  PORTA: "porta_4_track",
-  DISK_MINI: "disk_mini",
 });
 
 const SelectionModes = Object.freeze({

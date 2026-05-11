@@ -1350,11 +1350,11 @@ test("selectTape clears clipboard and does not create undo checkpoint", () => {
 test("renameTape setTapeStyle and setTapeGrid persist per tape", () => {
   const engine = makeEngine();
   engine.renameTape(1, "sketch");
-  engine.setTapeStyle(1, "porta_4_track");
+  engine.setTapeStyle(1, "vintage_4_track");
   engine.setTapeGrid(1, { bpm: 96, beatsPerBar: 3, grid: "bar" });
   let tape = engine.snapshot().tapes[1];
   assert.strictEqual(tape.name, "sketch");
-  assert.strictEqual(tape.style, "porta_4_track");
+  assert.strictEqual(tape.style, "vintage_4_track");
   assert.deepStrictEqual([tape.grid.bpm, tape.grid.beatsPerBar, tape.grid.grid], [96, 3, "bar"]);
   assert.throws(() => engine.renameTape(1, "  "), (err) => err.code === ErrorCodes.INVALID_COMMAND);
   assert.throws(() => engine.setTapeStyle(1, "bad"), (err) => err.code === ErrorCodes.INVALID_COMMAND);
