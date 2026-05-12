@@ -119,6 +119,12 @@ lift
 drop
 join
 reverse_region
+normalize_region [targetPeak]
+gain_region <gain>
+track_level <track> <level>
+track_pan <track> <pan>
+track_mute <track> <0|1>
+track_solo <track> <0|1>
 undo
 redo
 save <absolute-or-Max-resolvable-path>

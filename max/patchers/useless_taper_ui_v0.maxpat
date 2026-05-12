@@ -1314,7 +1314,7 @@
         "box": {
           "id": "route",
           "maxclass": "newobj",
-          "text": "route transport loop undo clipboard take snapshot_done",
+          "text": "route transport loop undo clipboard mixer take snapshot_done",
           "patching_rect": [
             345,
             180,
@@ -1565,6 +1565,958 @@
             442,
             80,
             20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "normalize-region",
+          "maxclass": "message",
+          "text": "normalize_region 1.",
+          "patching_rect": [
+            695,
+            120,
+            120,
+            22
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            636,
+            184,
+            136,
+            26
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "section-mixer",
+          "maxclass": "comment",
+          "text": "mixer",
+          "patching_rect": [
+            360,
+            650,
+            70,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            390,
+            442,
+            80,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "mixer-t1-label",
+          "maxclass": "comment",
+          "text": "T1",
+          "patching_rect": [
+            360,
+            680,
+            32,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            390,
+            468,
+            28,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track1-level-dial",
+          "maxclass": "live.dial",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "float"
+          ],
+          "patching_rect": [
+            392,
+            675,
+            44,
+            44
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            418,
+            462,
+            44,
+            44
+          ],
+          "parameter_enable": 1,
+          "triangle": 1,
+          "varname": "t1_level",
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_exponent": 1,
+              "parameter_initial": [
+                1
+              ],
+              "parameter_initial_enable": 1,
+              "parameter_longname": "t1 level",
+              "parameter_mmax": 2,
+              "parameter_mmin": 0,
+              "parameter_shortname": "T1 lvl",
+              "parameter_speedlim": 0,
+              "parameter_steps": 0,
+              "parameter_type": 0,
+              "parameter_unitstyle": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "track1-level-label",
+          "maxclass": "comment",
+          "text": "lvl",
+          "patching_rect": [
+            392,
+            720,
+            34,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            424,
+            508,
+            34,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track1-level-msg",
+          "maxclass": "message",
+          "text": "track_level 0 $1",
+          "patching_rect": [
+            392,
+            745,
+            96,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track1-pan-dial",
+          "maxclass": "live.dial",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "float"
+          ],
+          "patching_rect": [
+            442,
+            675,
+            44,
+            44
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            466,
+            462,
+            44,
+            44
+          ],
+          "parameter_enable": 1,
+          "triangle": 1,
+          "varname": "t1_pan",
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_exponent": 1,
+              "parameter_initial": [
+                0
+              ],
+              "parameter_initial_enable": 1,
+              "parameter_longname": "t1 pan",
+              "parameter_mmax": 1,
+              "parameter_mmin": -1,
+              "parameter_shortname": "T1 pan",
+              "parameter_speedlim": 0,
+              "parameter_steps": 0,
+              "parameter_type": 0,
+              "parameter_unitstyle": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "track1-pan-label",
+          "maxclass": "comment",
+          "text": "pan",
+          "patching_rect": [
+            442,
+            720,
+            34,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            472,
+            508,
+            34,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track1-pan-msg",
+          "maxclass": "message",
+          "text": "track_pan 0 $1",
+          "patching_rect": [
+            442,
+            775,
+            90,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track1-mute-toggle",
+          "maxclass": "toggle",
+          "patching_rect": [
+            492,
+            683,
+            24,
+            24
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            510,
+            472,
+            24,
+            24
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track1-mute-label",
+          "maxclass": "comment",
+          "text": "M",
+          "patching_rect": [
+            492,
+            720,
+            24,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            514,
+            508,
+            20,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track1-mute-msg",
+          "maxclass": "message",
+          "text": "track_mute 0 $1",
+          "patching_rect": [
+            492,
+            805,
+            92,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "mixer-t2-label",
+          "maxclass": "comment",
+          "text": "T2",
+          "patching_rect": [
+            515,
+            680,
+            32,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            525,
+            468,
+            28,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track2-level-dial",
+          "maxclass": "live.dial",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "float"
+          ],
+          "patching_rect": [
+            547,
+            675,
+            44,
+            44
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            553,
+            462,
+            44,
+            44
+          ],
+          "parameter_enable": 1,
+          "triangle": 1,
+          "varname": "t2_level",
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_exponent": 1,
+              "parameter_initial": [
+                1
+              ],
+              "parameter_initial_enable": 1,
+              "parameter_longname": "t2 level",
+              "parameter_mmax": 2,
+              "parameter_mmin": 0,
+              "parameter_shortname": "T2 lvl",
+              "parameter_speedlim": 0,
+              "parameter_steps": 0,
+              "parameter_type": 0,
+              "parameter_unitstyle": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "track2-level-label",
+          "maxclass": "comment",
+          "text": "lvl",
+          "patching_rect": [
+            547,
+            720,
+            34,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            559,
+            508,
+            34,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track2-level-msg",
+          "maxclass": "message",
+          "text": "track_level 1 $1",
+          "patching_rect": [
+            547,
+            745,
+            96,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track2-pan-dial",
+          "maxclass": "live.dial",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "float"
+          ],
+          "patching_rect": [
+            597,
+            675,
+            44,
+            44
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            601,
+            462,
+            44,
+            44
+          ],
+          "parameter_enable": 1,
+          "triangle": 1,
+          "varname": "t2_pan",
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_exponent": 1,
+              "parameter_initial": [
+                0
+              ],
+              "parameter_initial_enable": 1,
+              "parameter_longname": "t2 pan",
+              "parameter_mmax": 1,
+              "parameter_mmin": -1,
+              "parameter_shortname": "T2 pan",
+              "parameter_speedlim": 0,
+              "parameter_steps": 0,
+              "parameter_type": 0,
+              "parameter_unitstyle": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "track2-pan-label",
+          "maxclass": "comment",
+          "text": "pan",
+          "patching_rect": [
+            597,
+            720,
+            34,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            607,
+            508,
+            34,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track2-pan-msg",
+          "maxclass": "message",
+          "text": "track_pan 1 $1",
+          "patching_rect": [
+            597,
+            775,
+            90,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track2-mute-toggle",
+          "maxclass": "toggle",
+          "patching_rect": [
+            647,
+            683,
+            24,
+            24
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            645,
+            472,
+            24,
+            24
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track2-mute-label",
+          "maxclass": "comment",
+          "text": "M",
+          "patching_rect": [
+            647,
+            720,
+            24,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            649,
+            508,
+            20,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track2-mute-msg",
+          "maxclass": "message",
+          "text": "track_mute 1 $1",
+          "patching_rect": [
+            647,
+            805,
+            92,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "mixer-t3-label",
+          "maxclass": "comment",
+          "text": "T3",
+          "patching_rect": [
+            670,
+            680,
+            32,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            660,
+            468,
+            28,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track3-level-dial",
+          "maxclass": "live.dial",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "float"
+          ],
+          "patching_rect": [
+            702,
+            675,
+            44,
+            44
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            688,
+            462,
+            44,
+            44
+          ],
+          "parameter_enable": 1,
+          "triangle": 1,
+          "varname": "t3_level",
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_exponent": 1,
+              "parameter_initial": [
+                1
+              ],
+              "parameter_initial_enable": 1,
+              "parameter_longname": "t3 level",
+              "parameter_mmax": 2,
+              "parameter_mmin": 0,
+              "parameter_shortname": "T3 lvl",
+              "parameter_speedlim": 0,
+              "parameter_steps": 0,
+              "parameter_type": 0,
+              "parameter_unitstyle": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "track3-level-label",
+          "maxclass": "comment",
+          "text": "lvl",
+          "patching_rect": [
+            702,
+            720,
+            34,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            694,
+            508,
+            34,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track3-level-msg",
+          "maxclass": "message",
+          "text": "track_level 2 $1",
+          "patching_rect": [
+            702,
+            745,
+            96,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track3-pan-dial",
+          "maxclass": "live.dial",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "float"
+          ],
+          "patching_rect": [
+            752,
+            675,
+            44,
+            44
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            736,
+            462,
+            44,
+            44
+          ],
+          "parameter_enable": 1,
+          "triangle": 1,
+          "varname": "t3_pan",
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_exponent": 1,
+              "parameter_initial": [
+                0
+              ],
+              "parameter_initial_enable": 1,
+              "parameter_longname": "t3 pan",
+              "parameter_mmax": 1,
+              "parameter_mmin": -1,
+              "parameter_shortname": "T3 pan",
+              "parameter_speedlim": 0,
+              "parameter_steps": 0,
+              "parameter_type": 0,
+              "parameter_unitstyle": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "track3-pan-label",
+          "maxclass": "comment",
+          "text": "pan",
+          "patching_rect": [
+            752,
+            720,
+            34,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            742,
+            508,
+            34,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track3-pan-msg",
+          "maxclass": "message",
+          "text": "track_pan 2 $1",
+          "patching_rect": [
+            752,
+            775,
+            90,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track3-mute-toggle",
+          "maxclass": "toggle",
+          "patching_rect": [
+            802,
+            683,
+            24,
+            24
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            780,
+            472,
+            24,
+            24
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track3-mute-label",
+          "maxclass": "comment",
+          "text": "M",
+          "patching_rect": [
+            802,
+            720,
+            24,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            784,
+            508,
+            20,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track3-mute-msg",
+          "maxclass": "message",
+          "text": "track_mute 2 $1",
+          "patching_rect": [
+            802,
+            805,
+            92,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "mixer-t4-label",
+          "maxclass": "comment",
+          "text": "T4",
+          "patching_rect": [
+            825,
+            680,
+            32,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            795,
+            468,
+            28,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track4-level-dial",
+          "maxclass": "live.dial",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "float"
+          ],
+          "patching_rect": [
+            857,
+            675,
+            44,
+            44
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            823,
+            462,
+            44,
+            44
+          ],
+          "parameter_enable": 1,
+          "triangle": 1,
+          "varname": "t4_level",
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_exponent": 1,
+              "parameter_initial": [
+                1
+              ],
+              "parameter_initial_enable": 1,
+              "parameter_longname": "t4 level",
+              "parameter_mmax": 2,
+              "parameter_mmin": 0,
+              "parameter_shortname": "T4 lvl",
+              "parameter_speedlim": 0,
+              "parameter_steps": 0,
+              "parameter_type": 0,
+              "parameter_unitstyle": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "track4-level-label",
+          "maxclass": "comment",
+          "text": "lvl",
+          "patching_rect": [
+            857,
+            720,
+            34,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            829,
+            508,
+            34,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track4-level-msg",
+          "maxclass": "message",
+          "text": "track_level 3 $1",
+          "patching_rect": [
+            857,
+            745,
+            96,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track4-pan-dial",
+          "maxclass": "live.dial",
+          "numinlets": 1,
+          "numoutlets": 2,
+          "outlettype": [
+            "",
+            "float"
+          ],
+          "patching_rect": [
+            907,
+            675,
+            44,
+            44
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            871,
+            462,
+            44,
+            44
+          ],
+          "parameter_enable": 1,
+          "triangle": 1,
+          "varname": "t4_pan",
+          "saved_attribute_attributes": {
+            "valueof": {
+              "parameter_exponent": 1,
+              "parameter_initial": [
+                0
+              ],
+              "parameter_initial_enable": 1,
+              "parameter_longname": "t4 pan",
+              "parameter_mmax": 1,
+              "parameter_mmin": -1,
+              "parameter_shortname": "T4 pan",
+              "parameter_speedlim": 0,
+              "parameter_steps": 0,
+              "parameter_type": 0,
+              "parameter_unitstyle": 1
+            }
+          }
+        }
+      },
+      {
+        "box": {
+          "id": "track4-pan-label",
+          "maxclass": "comment",
+          "text": "pan",
+          "patching_rect": [
+            907,
+            720,
+            34,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            877,
+            508,
+            34,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track4-pan-msg",
+          "maxclass": "message",
+          "text": "track_pan 3 $1",
+          "patching_rect": [
+            907,
+            775,
+            90,
+            22
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track4-mute-toggle",
+          "maxclass": "toggle",
+          "patching_rect": [
+            957,
+            683,
+            24,
+            24
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            915,
+            472,
+            24,
+            24
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track4-mute-label",
+          "maxclass": "comment",
+          "text": "M",
+          "patching_rect": [
+            957,
+            720,
+            24,
+            20
+          ],
+          "presentation": 1,
+          "presentation_rect": [
+            919,
+            508,
+            20,
+            20
+          ]
+        }
+      },
+      {
+        "box": {
+          "id": "track4-mute-msg",
+          "maxclass": "message",
+          "text": "track_mute 3 $1",
+          "patching_rect": [
+            957,
+            805,
+            92,
+            22
           ]
         }
       }
@@ -2414,11 +3366,311 @@
         "patchline": {
           "source": [
             "route",
-            4
+            5
           ],
           "destination": [
             "take-view",
             1
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "normalize-region",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track1-level-dial",
+            0
+          ],
+          "destination": [
+            "track1-level-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track1-level-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track1-pan-dial",
+            0
+          ],
+          "destination": [
+            "track1-pan-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track1-pan-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track1-mute-toggle",
+            0
+          ],
+          "destination": [
+            "track1-mute-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track1-mute-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track2-level-dial",
+            0
+          ],
+          "destination": [
+            "track2-level-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track2-level-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track2-pan-dial",
+            0
+          ],
+          "destination": [
+            "track2-pan-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track2-pan-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track2-mute-toggle",
+            0
+          ],
+          "destination": [
+            "track2-mute-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track2-mute-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track3-level-dial",
+            0
+          ],
+          "destination": [
+            "track3-level-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track3-level-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track3-pan-dial",
+            0
+          ],
+          "destination": [
+            "track3-pan-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track3-pan-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track3-mute-toggle",
+            0
+          ],
+          "destination": [
+            "track3-mute-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track3-mute-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track4-level-dial",
+            0
+          ],
+          "destination": [
+            "track4-level-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track4-level-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track4-pan-dial",
+            0
+          ],
+          "destination": [
+            "track4-pan-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track4-pan-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track4-mute-toggle",
+            0
+          ],
+          "destination": [
+            "track4-mute-msg",
+            0
+          ]
+        }
+      },
+      {
+        "patchline": {
+          "source": [
+            "track4-mute-msg",
+            0
+          ],
+          "destination": [
+            "engine",
+            0
           ]
         }
       }

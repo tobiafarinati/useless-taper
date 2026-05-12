@@ -205,6 +205,9 @@ The C++ core scaffold currently proves:
 - C++/Max exposes `slide <deltaSamples>` for selected regions. Sliding keeps selected regions on their track and clamps against tape start/end and neighboring unselected regions, matching OP-1-style slide interference limits.
 - C++/Max slide gestures use `slide_begin`/`slide_end`, so one drag becomes one undo step and does not move the playhead.
 - C++/Max exposes `reverse_region` for selected regions/takes on one track. A single selected region is rendered to one reversed committed source/take; multiple selected regions are reversed independently without joining gaps; multitrack selections are rejected; undo/redo is supported. If a newly recorded take is only selected via `selectedTakeId`, `reverse_region` uses that as a fallback.
+- C++ exposes product-ready selected-region gain and normalize operations. `applyGainToSelectedTake` and `normalizeSelectedTake` render the selected single-track span into committed audio, preserve surrounding edge pieces, select the new rendered take, reject multitrack/silent invalid cases, and support undo/redo.
+- C++ exposes direct track mixer setters for level, pan, mute, and solo. Track level rejects negative/non-finite values, pan clamps to `[-1, 1]`, and mix rendering applies the resulting mixer state.
+- Max external exposes `normalize_region`, `gain_region`, `track_level`, `track_pan`, `track_mute`, and `track_solo`. Max UI v0 has one Normalize command for the selected region plus per-track level/pan encoders and mute toggles.
 - C++/Max exposes reverse transport direction through `reverse <0|1>` and `direction <-1|1>`.
 - C++/Max exposes continuous transport speed through `speed <value>`.
 - C++/Max exposes per-tape grid metadata through `grid <bpm> <beatsPerBar> <mode>`, bar movement through `jump_grid <steps> 2`, and selected-region grid splitting through `split_grid <denominator>` for musical divisions up to `1/64`. Grid split is one undo step.

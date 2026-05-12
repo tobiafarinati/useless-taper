@@ -863,6 +863,65 @@ void useless_taper_reverse_region(t_useless_taper* x) {
   }
 }
 
+void useless_taper_normalize_region(t_useless_taper* x, double target_peak) {
+  int take_id = 0;
+  float applied_gain = 0.0f;
+  float peak = 0.0f;
+  const double target = target_peak > 0.0 ? target_peak : 1.0;
+  const auto result =
+      x->state->engine.normalizeSelectedTake(static_cast<float>(target), &take_id, &applied_gain, &peak);
+  post_result(x, result, "normalize_region");
+  if (result.ok()) {
+    object_post(reinterpret_cast<t_object*>(x),
+                "normalized take %d peak %.4f gain %.4f",
+                take_id,
+                static_cast<double>(peak),
+                static_cast<double>(applied_gain));
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_gain_region(t_useless_taper* x, double gain) {
+  int take_id = 0;
+  const auto result = x->state->engine.applyGainToSelectedTake(static_cast<float>(gain), &take_id);
+  post_result(x, result, "gain_region");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_track_level(t_useless_taper* x, long track, double level) {
+  const auto result = x->state->engine.setTrackLevel(static_cast<int>(track), static_cast<float>(level));
+  post_result(x, result, "track_level");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_track_pan(t_useless_taper* x, long track, double pan) {
+  const auto result = x->state->engine.setTrackPan(static_cast<int>(track), static_cast<float>(pan));
+  post_result(x, result, "track_pan");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_track_mute(t_useless_taper* x, long track, long mute) {
+  const auto result = x->state->engine.setTrackMute(static_cast<int>(track), mute != 0);
+  post_result(x, result, "track_mute");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_track_solo(t_useless_taper* x, long track, long solo) {
+  const auto result = x->state->engine.setTrackSolo(static_cast<int>(track), solo != 0);
+  post_result(x, result, "track_solo");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
 void useless_taper_slide_begin(t_useless_taper* x) {
   post_result(x, x->state->engine.beginSlideGesture(), "slide_begin");
 }
@@ -970,6 +1029,16 @@ void useless_taper_snapshot(t_useless_taper* x) {
   atom_setlong(&atoms[0], snap.clipboardValid ? 1 : 0);
   atom_setlong(&atoms[1], static_cast<long>(snap.clipboardLengthSamples));
   outlet_anything(x->snapshot_outlet, gensym("clipboard"), 2, atoms);
+
+  for (int track = 0; track < useless_taper::kTracks; ++track) {
+    const auto& mixer = snap.mixer[static_cast<size_t>(track)];
+    atom_setlong(&atoms[0], track);
+    atom_setfloat(&atoms[1], mixer.level);
+    atom_setfloat(&atoms[2], mixer.pan);
+    atom_setlong(&atoms[3], mixer.mute ? 1 : 0);
+    atom_setlong(&atoms[4], mixer.solo ? 1 : 0);
+    outlet_anything(x->snapshot_outlet, gensym("mixer"), 5, atoms);
+  }
 
   emit_transfer_state(x);
 
@@ -1194,6 +1263,12 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_merge_drop), "merge_drop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_join), "join", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_reverse_region), "reverse_region", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_normalize_region), "normalize_region", A_DEFFLOAT, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_gain_region), "gain_region", A_FLOAT, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_track_level), "track_level", A_LONG, A_FLOAT, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_track_pan), "track_pan", A_LONG, A_FLOAT, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_track_mute), "track_mute", A_LONG, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_track_solo), "track_solo", A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_slide_begin), "slide_begin", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_slide), "slide", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_slide_end), "slide_end", 0);

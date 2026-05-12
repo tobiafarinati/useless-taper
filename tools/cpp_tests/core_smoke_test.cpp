@@ -1170,6 +1170,89 @@ void testReverseSelectedTakeRejectsMultitrackSelection() {
   expectBuffersNear(engine.renderMix(0, 8), before, "reverse multitrack keeps audio");
 }
 
+void testTrackMixerConvenienceSettersValidateAndRender() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 8, 10.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 4, sourceId, 0, 4, &takeId).ok(), "mixer setters take");
+
+  expect(engine.setTrackLevel(0, 0.5f).ok(), "set track level");
+  expect(engine.setTrackPan(0, 1.5f).ok(), "set track pan clamps");
+  const auto panned = engine.renderMix(0, 1);
+  expectNear(panned.left[0], 0.0f, "track pan hard right left");
+  expectNear(panned.right[0], -5.0f, "track pan hard right right");
+
+  expect(engine.setTrackMute(0, true).ok(), "set track mute");
+  expectNear(engine.renderMix(0, 1).right[0], 0.0f, "muted track is silent");
+  expect(engine.setTrackMute(0, false).ok(), "unset track mute");
+  expect(engine.setTrackSolo(1, true).ok(), "set other track solo");
+  expectNear(engine.renderMix(0, 1).right[0], 0.0f, "non-soloed track is silent");
+
+  TrackMixer invalid;
+  invalid.level = -1.0f;
+  expect(engine.setTrackMixer(0, invalid).code == ErrorCode::InvalidArgument, "reject negative mixer level");
+  expect(engine.setTrackLevel(0, -0.1f).code == ErrorCode::InvalidArgument, "reject negative track level");
+}
+
+void testApplyGainToSelectedTakeRendersUndoRedo() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 16, 0.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 10, 8, sourceId, 0, 8, &takeId).ok(), "gain selected base take");
+  expect(engine.selectTake(takeId).ok(), "gain selected select");
+
+  int gainedId = 0;
+  expect(engine.applyGainToSelectedTake(2.0f, &gainedId).ok(), "apply selected gain");
+  expect(gainedId > takeId, "gain creates rendered take");
+  const auto gained = engine.renderTrack(0, 10, 8);
+  expectNear(gained.left[0], 0.0f, "gain selected first");
+  expectNear(gained.left[7], 14.0f, "gain selected last");
+  expectNear(gained.right[7], -14.0f, "gain selected right");
+  expect(engine.snapshot().takes.size() == 1, "gain selected leaves one take");
+
+  expect(engine.undo().ok(), "undo selected gain");
+  const auto undone = engine.renderTrack(0, 10, 8);
+  expectNear(undone.left[7], 7.0f, "undo selected gain restores audio");
+  expect(engine.redo().ok(), "redo selected gain");
+  expectNear(engine.renderTrack(0, 10, 8).left[7], 14.0f, "redo selected gain reapplies audio");
+}
+
+void testNormalizeSelectedTakeRendersTargetPeak() {
+  Engine engine(48000, 100);
+  std::vector<float> left{0.1f, -0.25f, 0.5f, -0.2f};
+  std::vector<float> right{-0.2f, 0.3f, -0.4f, 0.1f};
+  int sourceId = 0;
+  expect(engine.createSource(left, right, &sourceId).ok(), "normalize source");
+  int takeId = 0;
+  expect(engine.createTake(0, 4, 4, sourceId, 0, 4, &takeId).ok(), "normalize take");
+  expect(engine.selectTake(takeId).ok(), "normalize select");
+
+  int normalizedId = 0;
+  float appliedGain = 0.0f;
+  float peak = 0.0f;
+  expect(engine.normalizeSelectedTake(1.0f, &normalizedId, &appliedGain, &peak).ok(), "normalize selected take");
+  expectNear(peak, 0.5f, "normalize reports peak");
+  expectNear(appliedGain, 2.0f, "normalize reports gain");
+  const auto normalized = engine.renderTrack(0, 4, 4);
+  expectNear(normalized.left[2], 1.0f, "normalize reaches target peak");
+  expectNear(normalized.right[2], -0.8f, "normalize scales right channel");
+  expect(engine.undo().ok(), "undo normalize");
+  expectNear(engine.renderTrack(0, 4, 4).left[2], 0.5f, "undo normalize restores audio");
+}
+
+void testNormalizeSelectedTakeRejectsSilence() {
+  Engine engine(48000, 100);
+  std::vector<float> silence(4, 0.0f);
+  int sourceId = 0;
+  expect(engine.createSource(silence, silence, &sourceId).ok(), "silent normalize source");
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 4, sourceId, 0, 4, &takeId).ok(), "silent normalize take");
+  expect(engine.selectTake(takeId).ok(), "silent normalize select");
+  int normalizedId = 0;
+  expect(engine.normalizeSelectedTake(1.0f, &normalizedId).code == ErrorCode::InvalidState, "normalize rejects silence");
+  expect(engine.snapshot().takes.size() == 1, "failed normalize keeps take");
+}
+
 void testUndoRedoRecordFirstTake() {
   Engine engine(48000, 48000 * 60);
   const float input[] = {1.0f, 2.0f, 3.0f};
@@ -1444,6 +1527,10 @@ int main() {
   testReverseSelectedTakesKeepsRegionsSeparate();
   testReverseManyGridSplitRegionsDoesNotOverflow();
   testReverseSelectedTakeRejectsMultitrackSelection();
+  testTrackMixerConvenienceSettersValidateAndRender();
+  testApplyGainToSelectedTakeRendersUndoRedo();
+  testNormalizeSelectedTakeRendersTargetPeak();
+  testNormalizeSelectedTakeRejectsSilence();
   testUndoRedoRecordFirstTake();
   testUndoRedoOverdub();
   testLoopRecordWrapCommitsAccumulatedPasses();
@@ -1456,6 +1543,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "63/63 C++ core smoke tests passed\n";
+  std::cout << "67/67 C++ core smoke tests passed\n";
   return 0;
 }

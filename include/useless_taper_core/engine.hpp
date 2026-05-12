@@ -206,6 +206,10 @@ public:
   Result stopRecord(int* takeIdOut);
   Result setLoop(int64_t startSample, int64_t endSample, bool enabled);
   Result setTrackMixer(int track, const TrackMixer& mixer);
+  Result setTrackLevel(int track, float level);
+  Result setTrackPan(int track, float pan);
+  Result setTrackMute(int track, bool mute);
+  Result setTrackSolo(int track, bool solo);
   Result setTapeGrid(int tapeId, const TapeGrid& grid);
   [[nodiscard]] int64_t gridStepSamples(GridMode mode = GridMode::Off) const;
   [[nodiscard]] int64_t gridDivisionStepSamples(int denominator) const;
@@ -229,6 +233,8 @@ public:
   Result bounceToTrack(int targetTrack, uint8_t sourceTrackMask, int64_t startSample, int64_t lengthSamples, int* takeIdOut);
   Result joinSelectedTake(int* takeIdOut);
   Result reverseSelectedTake(int* takeIdOut);
+  Result applyGainToSelectedTake(float gain, int* takeIdOut);
+  Result normalizeSelectedTake(float targetPeak, int* takeIdOut, float* appliedGainOut = nullptr, float* peakOut = nullptr);
   Result beginSlideGesture();
   Result slideSelection(int64_t deltaSamples);
   Result endSlideGesture();

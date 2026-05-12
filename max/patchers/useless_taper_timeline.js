@@ -39,6 +39,12 @@ var transferMode = 0;
 var transferTargetTrack = 0;
 var transferSourceMask = 0;
 var transferPhase = 0;
+var trackMixers = [
+  { level: 1, pan: 0, mute: false, solo: false },
+  { level: 1, pan: 0, mute: false, solo: false },
+  { level: 1, pan: 0, mute: false, solo: false },
+  { level: 1, pan: 0, mute: false, solo: false }
+];
 var playheadHitPixels = 7;
 var colors = {
   bg: [0.0, 0.0, 0.0, 1],
@@ -50,6 +56,7 @@ var colors = {
   cream: [0.80, 0.80, 0.72, 1],
   take: [0.73, 0.74, 0.67, 1],
   takeSelected: [0.73, 0.74, 0.67, 1],
+  takeMuted: [0.635, 0.639, 0.647, 1],
   takeStroke: [0.73, 0.74, 0.67, 0],
   selectedStroke: [0.98, 0.36, 0.20, 1],
   waveform: [0.0, 0.0, 0.0, 1],
@@ -156,6 +163,16 @@ function transfer(mode, target, sourceMask, phase) {
 }
 function undo() {}
 function clipboard() {}
+function mixer(track, level, pan, mute, solo) {
+  var index = Math.max(0, Math.min(3, Math.floor(Number(track) || 0)));
+  trackMixers[index] = {
+    level: Math.max(0, Number(level) || 0),
+    pan: Math.max(-1, Math.min(1, Number(pan) || 0)),
+    mute: Number(mute) !== 0,
+    solo: Number(solo) !== 0
+  };
+  mgraphics.redraw();
+}
 
 function onclick(x, y) {
   var metrics = layoutMetrics();
@@ -527,6 +544,13 @@ function paint() {
   }
 
   var selectedOutlines = [];
+  var anySolo = false;
+  for (var soloIndex = 0; soloIndex < trackMixers.length; soloIndex++) {
+    if (trackMixers[soloIndex].solo) {
+      anySolo = true;
+      break;
+    }
+  }
   for (var j = 0; j < takes.length; j++) {
     var item = takes[j];
     var rect = takeRect(item, metrics);
@@ -535,8 +559,10 @@ function paint() {
       continue;
     }
     var selected = item.selected || item.id === selectedTakeId;
+    var trackMixer = trackMixers[Math.max(0, Math.min(3, item.track))] || {};
+    var muted = trackMixer.mute || (anySolo && !trackMixer.solo);
 
-    setColor(selected ? colors.takeSelected : colors.take);
+    setColor(muted ? colors.takeMuted : selected ? colors.takeSelected : colors.take);
     fillRoundedRect(clipped.x, clipped.y, clipped.w, clipped.h, 5);
     var waveformData = waveformForDrawing(item, clipped);
     drawWaveform(waveformData.item, rect, clipped, waveformData.peaks, metrics, selected ? 2 : 0);
