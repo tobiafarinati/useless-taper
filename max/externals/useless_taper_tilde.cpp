@@ -1063,15 +1063,16 @@ void useless_taper_snapshot(t_useless_taper* x) {
     outlet_anything(x->snapshot_outlet, gensym("waveform"), 2 + take.waveformBinCount, atoms);
   }
 
-  if (x->state->record_preview_valid.load(std::memory_order_relaxed) != 0 && snap.transport.isRecording) {
-    atom_setlong(&atoms[0], x->state->record_preview_track.load(std::memory_order_relaxed));
-    atom_setlong(&atoms[1], static_cast<long>(x->state->record_preview_start.load(std::memory_order_relaxed)));
-    atom_setlong(&atoms[2], static_cast<long>(x->state->record_preview_length.load(std::memory_order_relaxed)));
-    atom_setlong(&atoms[3], useless_taper::kWaveformBins);
-    for (int bin = 0; bin < useless_taper::kWaveformBins; ++bin) {
-      atom_setfloat(&atoms[4 + bin], x->state->record_preview_waveform[static_cast<size_t>(bin)].load(std::memory_order_relaxed));
+  if (snap.recordingPreviewValid && snap.transport.isRecording) {
+    const int bin_count = std::min(snap.recordingPreviewWaveformBinCount, useless_taper::kWaveformBins);
+    atom_setlong(&atoms[0], snap.recordingPreviewTrack);
+    atom_setlong(&atoms[1], static_cast<long>(snap.recordingPreviewStartSample));
+    atom_setlong(&atoms[2], static_cast<long>(snap.recordingPreviewLengthSamples));
+    atom_setlong(&atoms[3], bin_count);
+    for (int bin = 0; bin < bin_count; ++bin) {
+      atom_setfloat(&atoms[4 + bin], snap.recordingPreviewWaveform[static_cast<size_t>(bin)]);
     }
-    outlet_anything(x->snapshot_outlet, gensym("recording"), 4 + useless_taper::kWaveformBins, atoms);
+    outlet_anything(x->snapshot_outlet, gensym("recording"), 4 + bin_count, atoms);
   }
 
   outlet_anything(x->snapshot_outlet, gensym("snapshot_done"), 0, nullptr);

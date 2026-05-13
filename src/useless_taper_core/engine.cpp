@@ -630,6 +630,10 @@ Result Engine::stopRecord(int* takeIdOut) {
     delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
     delta.sourceChangeCount = 1;
 
+    if (Take* take = findTake(takeId)) {
+      take->selected = true;
+      delta.takeChanges[static_cast<size_t>(delta.takeChangeCount - 1)].after = captureTakeState(takeId);
+    }
     transport_.selectedTakeId = takeId;
     transport_.activeTrack = rec.track;
     delta.afterTransport = transport_;
@@ -910,6 +914,9 @@ Result Engine::stopRecord(int* takeIdOut) {
       take->fadeIn = std::max(take->fadeIn, fade);
       take->fadeOut = std::max(take->fadeOut, fade);
     }
+  }
+  if (Take* take = findTake(*takeIdOut)) {
+    take->selected = true;
   }
 
   transport_.selectedTakeId = *takeIdOut;
@@ -3435,6 +3442,16 @@ UiSnapshot Engine::uiSnapshot() const {
     }
     return a.id < b.id;
   });
+
+  if (recording_.active && recording_.frames > 0) {
+    snap.recordingPreviewValid = true;
+    snap.recordingPreviewTrack = recording_.track;
+    snap.recordingPreviewStartSample = recording_.startSample;
+    snap.recordingPreviewLengthSamples =
+        std::max<int64_t>(1, std::abs(transport_.playheadSample - recording_.startSample) + 1);
+    snap.recordingPreviewWaveform = waveformForSourceRange(recording_.sourceStartFrame, recording_.frames);
+    snap.recordingPreviewWaveformBinCount = kWaveformBins;
+  }
 
   return snap;
 }

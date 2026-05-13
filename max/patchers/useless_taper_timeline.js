@@ -32,6 +32,7 @@ var loopDragBaseStart = 0;
 var loopDragBaseEnd = 0;
 var regionDragActive = false;
 var regionDragPending = false;
+var regionDragPendingToggleOff = false;
 var regionDragStartX = 0;
 var regionDragStartSample = 0;
 var regionDragLastDelta = 0;
@@ -192,8 +193,10 @@ function onclick(x, y) {
     return;
   }
 
-  var takeId = takeAtPoint(x, y, metrics);
-  if (takeId > 0) {
+  var take = takeAtPoint(x, y, metrics);
+  if (take) {
+    var takeId = take.id;
+    var alreadySelected = take.selected || takeId === selectedTakeId;
     selectedTakeId = takeId;
     for (var i = 0; i < takes.length; i++) {
       if (takes[i].id === takeId) {
@@ -201,8 +204,11 @@ function onclick(x, y) {
         break;
       }
     }
-    outlet(0, "select_toggle", takeId);
+    if (!alreadySelected) {
+      outlet(0, "select_toggle", takeId);
+    }
     regionDragPending = true;
+    regionDragPendingToggleOff = alreadySelected;
     regionDragActive = false;
     regionDragStartX = x;
     regionDragStartSample = sampleFromX(x, metrics);
@@ -285,11 +291,17 @@ function onwheel(x, y, scrollx, scrolly) {
 
 function endRegionDrag() {
   var wasActive = regionDragActive;
+  var shouldToggleOff = regionDragPending && !regionDragActive && regionDragPendingToggleOff && selectedTakeId > 0;
   regionDragActive = false;
   regionDragPending = false;
+  regionDragPendingToggleOff = false;
   regionDragLastDelta = 0;
   if (wasActive) {
     outlet(0, "slide_end");
+  } else if (shouldToggleOff) {
+    outlet(0, "select_toggle", selectedTakeId);
+    selectedTakeId = 0;
+    mgraphics.redraw();
   }
 }
 
@@ -353,10 +365,10 @@ function takeAtPoint(x, y, metrics) {
   for (var i = takes.length - 1; i >= 0; i--) {
     var rect = takeRect(takes[i], metrics);
     if (x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h) {
-      return takes[i].id;
+      return takes[i];
     }
   }
-  return 0;
+  return null;
 }
 
 function seekFromX(x, metrics, scrub) {
