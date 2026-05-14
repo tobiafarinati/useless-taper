@@ -1,7 +1,7 @@
 #include "c74_msp.h"
 #include "ext_buffer.h"
 #include "useless_taper_core/audio_file.hpp"
-#include "useless_taper_core/engine.hpp"
+#include "useless_taper_core/engine_controller.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +15,7 @@
 namespace {
 
 using namespace c74::max;
-using useless_taper::Engine;
+using Engine = useless_taper::EngineController;
 using useless_taper::ErrorCode;
 using useless_taper::GridMode;
 using useless_taper::TapeGrid;
@@ -26,6 +26,25 @@ struct t_useless_taper {
   t_pxobject ob;
   State* state;
   void* snapshot_outlet;
+  void* ui_clock;
+};
+
+struct RecordPreviewState {
+  std::array<std::atomic<float>, useless_taper::kWaveformBins> waveform{};
+  std::atomic<int> cursor{0};
+  std::atomic<int> valid{0};
+  std::atomic<int> track{0};
+  std::atomic<int64_t> start{0};
+  std::atomic<int64_t> length{0};
+  std::atomic<int64_t> frames{0};
+};
+
+struct ResampleRuntimeState {
+  bool active = false;
+  uint8_t sourceMask = 0;
+  double position = 0.0;
+  int direction = 1;
+  double speed = 1.0;
 };
 
 struct State {
@@ -35,18 +54,8 @@ struct State {
   std::vector<float> output_left;
   std::vector<float> output_right;
   float record_peak = 0.0f;
-  std::array<std::atomic<float>, useless_taper::kWaveformBins> record_preview_waveform{};
-  std::atomic<int> record_preview_cursor{0};
-  std::atomic<int> record_preview_valid{0};
-  std::atomic<int> record_preview_track{0};
-  std::atomic<int64_t> record_preview_start{0};
-  std::atomic<int64_t> record_preview_length{0};
-  std::atomic<int64_t> record_preview_frames{0};
-  bool resample_recording = false;
-  uint8_t resample_source_mask = 0;
-  double resample_position = 0.0;
-  int resample_direction = 1;
-  double resample_speed = 1.0;
+  RecordPreviewState record_preview;
+  ResampleRuntimeState resample;
   bool scrub_active = false;
   bool scrub_initialized = false;
   double scrub_position = 0.0;
@@ -62,10 +71,32 @@ struct State {
 
 t_class* s_useless_taper_class = nullptr;
 
+void useless_taper_snapshot(t_useless_taper* x);
+void useless_taper_ui_tick(t_useless_taper* x);
+
 void post_result(t_useless_taper* x, const useless_taper::Result& result, const char* command) {
   if (!result.ok()) {
     object_error(reinterpret_cast<t_object*>(x), "%s failed: %s", command, useless_taper::errorCodeName(result.code));
   }
+}
+
+bool post_result_and_snapshot(t_useless_taper* x, const useless_taper::Result& result, const char* command) {
+  post_result(x, result, command);
+  if (!result.ok()) {
+    return false;
+  }
+  useless_taper_snapshot(x);
+  return true;
+}
+
+template <typename OnSuccess>
+bool post_result_then(t_useless_taper* x, const useless_taper::Result& result, const char* command, OnSuccess&& onSuccess) {
+  post_result(x, result, command);
+  if (!result.ok()) {
+    return false;
+  }
+  onSuccess();
+  return true;
 }
 
 void ensure_block_buffers(t_useless_taper* x, long frames) {
@@ -78,7 +109,10 @@ void ensure_block_buffers(t_useless_taper* x, long frames) {
   }
 }
 
-void useless_taper_snapshot(t_useless_taper* x);
+void reset_record_preview(t_useless_taper* x, int track, int64_t start);
+int64_t record_preview_playhead(const t_useless_taper* x, int track);
+void begin_transfer_prepare(t_useless_taper* x, useless_taper::TransferMode mode);
+bool try_commit_record(t_useless_taper* x, const char* command);
 
 int transfer_mode_number(useless_taper::TransferMode mode) {
   switch (mode) {
@@ -92,14 +126,97 @@ int transfer_mode_number(useless_taper::TransferMode mode) {
   return 0;
 }
 
+const char* transfer_command_name(useless_taper::TransferMode mode) {
+  return mode == useless_taper::TransferMode::Bounce ? "bounce" : "resample";
+}
+
 void emit_transfer_state(t_useless_taper* x) {
   const auto& transfer = x->state->engine.transfer();
-  t_atom atoms[4];
+  t_atom atoms[6];
   atom_setlong(&atoms[0], transfer_mode_number(transfer.mode));
   atom_setlong(&atoms[1], transfer.targetTrack);
   atom_setlong(&atoms[2], transfer.sourceTrackMask);
-  atom_setlong(&atoms[3], transfer.phase);
-  outlet_anything(x->snapshot_outlet, gensym("transfer"), 4, atoms);
+  atom_setlong(&atoms[3], static_cast<long>(transfer.phase));
+  atom_setlong(&atoms[4], transfer.sourceTracksSelectable() ? 1 : 0);
+  atom_setlong(&atoms[5], transfer.active() ? 1 : 0);
+  outlet_anything(x->snapshot_outlet, gensym("transfer"), 6, atoms);
+}
+
+void emit_transport_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) {
+  t_atom atoms[8];
+  atom_setlong(&atoms[0], static_cast<long>(snap.transport.playheadSample));
+  atom_setlong(&atoms[1], snap.transport.activeTrack);
+  atom_setlong(&atoms[2], snap.transport.selectedTakeId);
+  atom_setlong(&atoms[3], snap.transport.isPlaying ? 1 : 0);
+  atom_setlong(&atoms[4], snap.transport.isRecording ? 1 : 0);
+  atom_setlong(&atoms[5], snap.transport.direction);
+  atom_setfloat(&atoms[6], snap.transport.actualSpeed);
+  atom_setlong(&atoms[7], snap.takeCount);
+  outlet_anything(x->snapshot_outlet, gensym("transport"), 8, atoms);
+}
+
+void emit_dual_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) {
+  t_atom atoms[10];
+  atom_setlong(&atoms[0], snap.dualTape.enabled ? 1 : 0);
+  atom_setsym(&atoms[1], gensym(snap.dualTape.activeMachineId == 'B' ? "B" : "A"));
+  outlet_anything(x->snapshot_outlet, gensym("dual"), 2, atoms);
+  for (const auto& machine : snap.dualTape.machines) {
+    atom_setsym(&atoms[0], gensym(machine.id == 'A' ? "A" : "B"));
+    atom_setlong(&atoms[1], static_cast<long>(machine.playheadSample));
+    atom_setlong(&atoms[2], machine.isPlaying ? 1 : 0);
+    atom_setlong(&atoms[3], machine.direction);
+    atom_setfloat(&atoms[4], machine.speed);
+    atom_setlong(&atoms[5], machine.loopEnabled ? 1 : 0);
+    atom_setlong(&atoms[6], static_cast<long>(machine.loopStartSample));
+    atom_setlong(&atoms[7], static_cast<long>(machine.loopEndSample));
+    atom_setlong(&atoms[8], machine.tracks[0]);
+    atom_setlong(&atoms[9], machine.tracks[1]);
+    outlet_anything(x->snapshot_outlet, gensym("machine"), 10, atoms);
+  }
+}
+
+void emit_loop_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) {
+  t_atom atoms[3];
+  atom_setlong(&atoms[0], snap.transport.loopEnabled ? 1 : 0);
+  atom_setlong(&atoms[1], static_cast<long>(snap.transport.loopStartSample));
+  atom_setlong(&atoms[2], static_cast<long>(snap.transport.loopEndSample));
+  outlet_anything(x->snapshot_outlet, gensym("loop"), 3, atoms);
+}
+
+void emit_recording_preview_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) {
+  if (!snap.recordingPreview.valid || !snap.transport.isRecording) {
+    return;
+  }
+  t_atom atoms[4 + useless_taper::kWaveformBins];
+  const int binCount = std::min(snap.recordingPreview.waveformBinCount, useless_taper::kWaveformBins);
+  atom_setlong(&atoms[0], snap.recordingPreview.track);
+  atom_setlong(&atoms[1], static_cast<long>(snap.recordingPreview.startSample));
+  atom_setlong(&atoms[2], static_cast<long>(snap.recordingPreview.lengthSamples));
+  atom_setlong(&atoms[3], binCount);
+  for (int bin = 0; bin < binCount; ++bin) {
+    atom_setfloat(&atoms[4 + bin], snap.recordingPreview.waveform[static_cast<size_t>(bin)]);
+  }
+  outlet_anything(x->snapshot_outlet, gensym("recording"), 4 + binCount, atoms);
+}
+
+bool realtime_ui_active(const t_useless_taper* x) {
+  if (x == nullptr || x->state == nullptr) {
+    return false;
+  }
+  const auto& transport = x->state->engine.transport();
+  if (transport.isPlaying || transport.isRecording || x->state->scrub_active || x->state->resample.active) {
+    return true;
+  }
+  const auto& dual = x->state->engine.dualTape();
+  return dual.enabled && (dual.machines[0].isPlaying || dual.machines[1].isPlaying);
+}
+
+void emit_realtime_ui_state(t_useless_taper* x) {
+  const auto snap = x->state->engine.liveUiSnapshot();
+  emit_transport_state(x, snap);
+  emit_dual_state(x, snap);
+  emit_loop_state(x, snap);
+  emit_recording_preview_state(x, snap);
 }
 
 void clear_transfer_state(t_useless_taper* x) {
@@ -107,9 +224,152 @@ void clear_transfer_state(t_useless_taper* x) {
   emit_transfer_state(x);
 }
 
+void clear_resample_runtime(State* state) {
+  state->resample = {};
+}
+
+void clear_record_runtime(State* state) {
+  state->record_peak = 0.0f;
+  clear_resample_runtime(state);
+  state->record_preview.valid.store(0, std::memory_order_relaxed);
+}
+
+bool is_record_busy(const State* state) {
+  return state->engine.transport().isRecording || state->resample.active;
+}
+
+void restore_resample_transport(t_useless_taper* x, bool wasResampling, int direction, double speed) {
+  if (!wasResampling) {
+    return;
+  }
+  static_cast<void>(x->state->engine.setTransportDirection(direction));
+  static_cast<void>(x->state->engine.setTransportSpeed(speed));
+}
+
+void begin_resample_runtime(t_useless_taper* x,
+                            int targetTrack,
+                            int64_t startSample,
+                            uint8_t sourceMask,
+                            const useless_taper::Transport& transport) {
+  x->state->resample.sourceMask = sourceMask;
+  x->state->resample.position = static_cast<double>(startSample);
+  x->state->resample.direction = transport.direction;
+  x->state->resample.speed = transport.actualSpeed;
+  (void)targetTrack;
+}
+
+double advance_resample_position(const t_useless_taper* x,
+                                 const useless_taper::Transport& transport,
+                                 double position) {
+  const double next = position + x->state->resample.speed * static_cast<double>(x->state->resample.direction);
+  if (transport.loopEnabled && transport.loopEndSample > transport.loopStartSample) {
+    const double loopStart = static_cast<double>(transport.loopStartSample);
+    const double loopEnd = static_cast<double>(transport.loopEndSample);
+    const double loopLength = loopEnd - loopStart;
+    position = next;
+    while (position >= loopEnd) {
+      position -= loopLength;
+    }
+    while (position < loopStart) {
+      position += loopLength;
+    }
+    return position;
+  }
+  return std::max(0.0, std::min(next, static_cast<double>(x->state->engine.tapeLengthSamples())));
+}
+
+void update_record_preview_runtime(t_useless_taper* x, long sampleframes) {
+  static_cast<void>(x->state->record_preview.frames.fetch_add(static_cast<int64_t>(sampleframes), std::memory_order_relaxed));
+  const int64_t start = x->state->record_preview.start.load(std::memory_order_relaxed);
+  const int preview_track = x->state->record_preview.track.load(std::memory_order_relaxed);
+  const int64_t playhead = record_preview_playhead(x, preview_track);
+  x->state->record_preview.length.store(std::max<int64_t>(1, std::abs(playhead - start) + 1), std::memory_order_relaxed);
+
+  float blockPeak = 0.0f;
+  for (long i = 0; i < sampleframes; ++i) {
+    blockPeak = std::max(blockPeak,
+                         std::max(std::abs(x->state->input_left[static_cast<size_t>(i)]),
+                                  std::abs(x->state->input_right[static_cast<size_t>(i)])));
+  }
+
+  const int cursor = x->state->record_preview.cursor.fetch_add(1, std::memory_order_relaxed);
+  const int bin = cursor % useless_taper::kWaveformBins;
+  x->state->record_preview.waveform[static_cast<size_t>(bin)].store(std::min(1.0f, blockPeak), std::memory_order_relaxed);
+  if (cursor < useless_taper::kWaveformBins) {
+    for (int fill = bin + 1; fill < useless_taper::kWaveformBins; ++fill) {
+      x->state->record_preview.waveform[static_cast<size_t>(fill)].store(std::min(1.0f, blockPeak),
+                                                                         std::memory_order_relaxed);
+    }
+  }
+  x->state->record_preview.valid.store(1, std::memory_order_relaxed);
+}
+
+float transfer_probe_peak(const State* state) {
+  const auto& transfer = state->engine.transfer();
+  float probePeak = 0.0f;
+  for (int i = 0; i < 64; ++i) {
+    const auto sample = state->engine.readMixAtFromTracks(static_cast<double>(state->engine.transferStartSample() + i),
+                                                          transfer.sourceTrackMask);
+    probePeak = std::max(probePeak, std::max(std::abs(sample[0]), std::abs(sample[1])));
+  }
+  return probePeak;
+}
+
+bool prepare_transfer_confirmation(t_useless_taper* x, useless_taper::TransferMode mode, const char* name) {
+  const auto& transfer = x->state->engine.transfer();
+  if (x->state->resample.active && transfer.mode == mode) {
+    static_cast<void>(try_commit_record(x, name));
+    return false;
+  }
+  if (x->state->engine.transport().isRecording) {
+    object_error(reinterpret_cast<t_object*>(x), "%s failed: already recording", name);
+    return false;
+  }
+  if (transfer.mode != mode || transfer.phase == useless_taper::TransferPhase::Inactive) {
+    begin_transfer_prepare(x, mode);
+    return false;
+  }
+  if (transfer.sourceTrackMask == 0) {
+    object_error(reinterpret_cast<t_object*>(x), "%s failed: choose at least one source track", name);
+    return false;
+  }
+  static_cast<void>(x->state->engine.completeTransferSelection());
+  emit_transfer_state(x);
+  return true;
+}
+
+void start_resample_recording_runtime(t_useless_taper* x,
+                                      const useless_taper::Transport& transport,
+                                      int targetTrack,
+                                      uint8_t sourceTrackMask,
+                                      int64_t startSample,
+                                      float probePeak) {
+  static_cast<void>(x->state->engine.stop());
+  static_cast<void>(x->state->engine.seek(startSample));
+  begin_resample_runtime(x, targetTrack, startSample, sourceTrackMask, transport);
+  static_cast<void>(x->state->engine.setTransportDirection(1));
+  static_cast<void>(x->state->engine.setTransportSpeed(1.0));
+
+  const auto result = x->state->engine.startRecordReplacing(targetTrack, startSample);
+  if (result.ok()) {
+    x->state->resample.active = true;
+    x->state->record_peak = 0.0f;
+    reset_record_preview(x, targetTrack, startSample);
+    emit_transfer_state(x);
+    object_post(reinterpret_cast<t_object*>(x),
+                "resample started target T%d sources 0x%X at %lld source peak %.4f",
+                targetTrack + 1,
+                sourceTrackMask,
+                static_cast<long long>(startSample),
+                probePeak);
+  }
+  post_result(x, result, "resample");
+}
+
 bool cancel_transfer_prepare(t_useless_taper* x) {
   const auto& transfer = x->state->engine.transfer();
-  if (transfer.mode == useless_taper::TransferMode::None || transfer.phase <= 0 || transfer.phase >= 3) {
+  if (transfer.mode == useless_taper::TransferMode::None || transfer.phase == useless_taper::TransferPhase::Inactive ||
+      transfer.phase == useless_taper::TransferPhase::RecordingResample) {
     return false;
   }
   clear_transfer_state(x);
@@ -119,13 +379,14 @@ bool cancel_transfer_prepare(t_useless_taper* x) {
 }
 
 void reset_record_preview(t_useless_taper* x, int track, int64_t start) {
-  x->state->record_preview_valid.store(0, std::memory_order_relaxed);
-  x->state->record_preview_track.store(track, std::memory_order_relaxed);
-  x->state->record_preview_start.store(start, std::memory_order_relaxed);
-  x->state->record_preview_length.store(0, std::memory_order_relaxed);
-  x->state->record_preview_frames.store(0, std::memory_order_relaxed);
-  x->state->record_preview_cursor.store(0, std::memory_order_relaxed);
-  for (auto& peak : x->state->record_preview_waveform) {
+  auto& preview = x->state->record_preview;
+  preview.valid.store(0, std::memory_order_relaxed);
+  preview.track.store(track, std::memory_order_relaxed);
+  preview.start.store(start, std::memory_order_relaxed);
+  preview.length.store(0, std::memory_order_relaxed);
+  preview.frames.store(0, std::memory_order_relaxed);
+  preview.cursor.store(0, std::memory_order_relaxed);
+  for (auto& peak : preview.waveform) {
     peak.store(0.0f, std::memory_order_relaxed);
   }
 }
@@ -204,23 +465,17 @@ char machine_id_from_symbol(t_symbol* machine) {
 
 bool try_commit_record(t_useless_taper* x, const char* command) {
   int take_id = 0;
-  const bool was_resampling = x->state->resample_recording;
-  const int final_resample_direction = x->state->resample_direction;
-  const double final_resample_speed = x->state->resample_speed;
+  const bool was_resampling = x->state->resample.active;
+  const int final_resample_direction = x->state->resample.direction;
+  const double final_resample_speed = x->state->resample.speed;
   const auto result = x->state->engine.stopRecord(&take_id);
   if (result.code == ErrorCode::InvalidState) {
     return false;
   }
   if (result.code == ErrorCode::ZeroLengthTake) {
     static_cast<void>(x->state->engine.seek(0));
-    x->state->record_peak = 0.0f;
-    x->state->resample_recording = false;
-    x->state->resample_source_mask = 0;
-    x->state->record_preview_valid.store(0, std::memory_order_relaxed);
-    if (was_resampling) {
-      static_cast<void>(x->state->engine.setTransportDirection(final_resample_direction));
-      static_cast<void>(x->state->engine.setTransportSpeed(final_resample_speed));
-    }
+    clear_record_runtime(x->state);
+    restore_resample_transport(x, was_resampling, final_resample_direction, final_resample_speed);
     object_post(reinterpret_cast<t_object*>(x), "record canceled: no audio captured");
     clear_transfer_state(x);
     useless_taper_snapshot(x);
@@ -228,15 +483,11 @@ bool try_commit_record(t_useless_taper* x, const char* command) {
   }
   post_result(x, result, command);
   if (take_id > 0) {
-    x->state->resample_recording = false;
-    x->state->resample_source_mask = 0;
-    x->state->record_preview_valid.store(0, std::memory_order_relaxed);
-    if (was_resampling) {
-      static_cast<void>(x->state->engine.setTransportDirection(final_resample_direction));
-      static_cast<void>(x->state->engine.setTransportSpeed(final_resample_speed));
-    }
+    const float recordedPeak = x->state->record_peak;
+    clear_record_runtime(x->state);
+    restore_resample_transport(x, was_resampling, final_resample_direction, final_resample_speed);
     post_result(x, x->state->engine.seek(0), "record rewind");
-    object_post(reinterpret_cast<t_object*>(x), "recorded take %d peak %.4f", take_id, x->state->record_peak);
+    object_post(reinterpret_cast<t_object*>(x), "recorded take %d peak %.4f", take_id, recordedPeak);
     clear_transfer_state(x);
     useless_taper_snapshot(x);
   }
@@ -273,20 +524,14 @@ void useless_taper_stop(t_useless_taper* x) {
   }
   if (x->state->engine.dualTape().enabled) {
     const auto result = x->state->engine.stop();
-    post_result(x, result, "stop");
-    if (result.ok()) {
-      useless_taper_snapshot(x);
-    }
+    static_cast<void>(post_result_and_snapshot(x, result, "stop"));
     return;
   }
   const auto transport = x->state->engine.transport();
   const auto& dualTape = x->state->engine.dualTape();
   if (dualTape.enabled) {
     const auto result = x->state->engine.stop();
-    post_result(x, result, "stop");
-    if (result.ok()) {
-      useless_taper_snapshot(x);
-    }
+    static_cast<void>(post_result_and_snapshot(x, result, "stop"));
     return;
   }
   if (transport.isPlaying) {
@@ -301,22 +546,19 @@ void useless_taper_stop(t_useless_taper* x) {
 }
 
 void useless_taper_reverse(t_useless_taper* x, long enabled) {
-  if (x->state->resample_recording) {
-    x->state->resample_direction = enabled != 0 ? -1 : 1;
+  if (x->state->resample.active) {
+    x->state->resample.direction = enabled != 0 ? -1 : 1;
     useless_taper_snapshot(x);
     return;
   }
   const auto result = x->state->engine.setTransportDirection(enabled != 0 ? -1 : 1);
-  post_result(x, result, "reverse");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "reverse"));
 }
 
 void useless_taper_direction(t_useless_taper* x, long direction) {
-  if (x->state->resample_recording) {
+  if (x->state->resample.active) {
     if (direction == -1 || direction == 1) {
-      x->state->resample_direction = static_cast<int>(direction);
+      x->state->resample.direction = static_cast<int>(direction);
       useless_taper_snapshot(x);
     } else {
       object_error(reinterpret_cast<t_object*>(x), "direction failed: %s", useless_taper::errorCodeName(ErrorCode::InvalidArgument));
@@ -324,28 +566,22 @@ void useless_taper_direction(t_useless_taper* x, long direction) {
     return;
   }
   const auto result = x->state->engine.setTransportDirection(static_cast<int>(direction));
-  post_result(x, result, "direction");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "direction"));
 }
 
 void useless_taper_speed(t_useless_taper* x, double speed) {
   const double transport_speed = speed == 0.0 ? 1.0 : speed;
-  if (x->state->resample_recording) {
+  if (x->state->resample.active) {
     if (!std::isfinite(transport_speed) || transport_speed <= 0.0 || transport_speed > 8.0) {
       object_error(reinterpret_cast<t_object*>(x), "speed failed: %s", useless_taper::errorCodeName(ErrorCode::InvalidArgument));
       return;
     }
-    x->state->resample_speed = transport_speed;
+    x->state->resample.speed = transport_speed;
     useless_taper_snapshot(x);
     return;
   }
   const auto result = x->state->engine.setTransportSpeed(transport_speed);
-  post_result(x, result, "speed");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "speed"));
 }
 
 void useless_taper_seek(t_useless_taper* x, long sample) {
@@ -370,79 +606,54 @@ void useless_taper_scrub_end(t_useless_taper* x) {
 
 void useless_taper_loop(t_useless_taper* x, long enabled, long start, long end) {
   const auto result = x->state->engine.setLoop(start, end, enabled != 0);
-  post_result(x, result, "loop");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "loop"));
 }
 
 void useless_taper_loop_toggle(t_useless_taper* x) {
   const auto result = x->state->engine.toggleLoop();
-  post_result(x, result, "loop_toggle");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "loop_toggle"));
 }
 
 void useless_taper_loop_edit_begin(t_useless_taper* x, long mode, long sample) {
   const auto result = x->state->engine.beginLoopEdit(static_cast<int>(mode), sample);
-  post_result(x, result, "loop_edit_begin");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "loop_edit_begin"));
 }
 
 void useless_taper_loop_edit_update(t_useless_taper* x, long sample) {
   const auto result = x->state->engine.updateLoopEdit(sample);
-  post_result(x, result, "loop_edit_update");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "loop_edit_update"));
 }
 
 void useless_taper_loop_edit_end(t_useless_taper* x) {
   const auto result = x->state->engine.endLoopEdit();
-  post_result(x, result, "loop_edit_end");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "loop_edit_end"));
 }
 
 void useless_taper_dual(t_useless_taper* x, long enabled) {
   const auto result = x->state->engine.setDualMode(enabled != 0);
-  post_result(x, result, "dual");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "dual"));
 }
 
 void useless_taper_machine_play(t_useless_taper* x, t_symbol* machine_symbol, long playing) {
   const char machine = machine_id_from_symbol(machine_symbol);
   const auto result = playing != 0 ? x->state->engine.setMachinePlay(machine, true) : x->state->engine.stopMachine(machine);
-  post_result(x, result, "machine_play");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "machine_play"));
 }
 
 void useless_taper_machine_seek(t_useless_taper* x, t_symbol* machine_symbol, long sample) {
   const char machine = machine_id_from_symbol(machine_symbol);
   const auto result = x->state->engine.seekMachine(machine, sample);
-  post_result(x, result, "machine_seek");
-  if (result.ok()) {
+  static_cast<void>(post_result_then(x, result, "machine_seek", [=]() {
     const uint8_t sourceMask = machine == 'A' ? 0x03 : machine == 'B' ? 0x0c : 0x0f;
     set_scrub_target(x, static_cast<double>(sample), sourceMask);
     useless_taper_snapshot(x);
-  }
+  }));
 }
 
 void useless_taper_machine_speed(t_useless_taper* x, t_symbol* machine_symbol, double speed) {
   const char machine = machine_id_from_symbol(machine_symbol);
   const auto result = x->state->engine.setMachineSpeed(machine, speed == 0.0 ? 1.0 : speed);
-  post_result(x, result, "machine_speed");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "machine_speed"));
 }
 
 void useless_taper_machine_direction(t_useless_taper* x, t_symbol* machine_symbol, long direction) {
@@ -600,7 +811,7 @@ void useless_taper_save(t_useless_taper* x, t_symbol* path) {
   if (!split_max_path(x, path, "save", &max_path, filename)) {
     return;
   }
-  if (x->state->engine.transport().isRecording || x->state->resample_recording) {
+  if (is_record_busy(x->state)) {
     object_error(reinterpret_cast<t_object*>(x), "save failed: stop recording first");
     return;
   }
@@ -634,7 +845,7 @@ void useless_taper_load(t_useless_taper* x, t_symbol* path) {
   if (!split_max_path(x, path, "load", &max_path, filename)) {
     return;
   }
-  if (x->state->engine.transport().isRecording || x->state->resample_recording) {
+  if (is_record_busy(x->state)) {
     object_error(reinterpret_cast<t_object*>(x), "load failed: stop recording first");
     return;
   }
@@ -666,10 +877,7 @@ void useless_taper_load(t_useless_taper* x, t_symbol* path) {
   if (!result.ok()) {
     return;
   }
-  x->state->record_peak = 0.0f;
-  x->state->resample_recording = false;
-  x->state->resample_source_mask = 0;
-  x->state->record_preview_valid.store(0, std::memory_order_relaxed);
+  clear_record_runtime(x->state);
   x->state->scrub_active = false;
   x->state->scrub_initialized = false;
   clear_transfer_state(x);
@@ -682,7 +890,7 @@ void useless_taper_import_buffer(t_useless_taper* x, t_symbol* buffer_name) {
     object_error(reinterpret_cast<t_object*>(x), "import_buffer failed: missing buffer name");
     return;
   }
-  if (x->state->engine.transport().isRecording || x->state->resample_recording) {
+  if (is_record_busy(x->state)) {
     object_error(reinterpret_cast<t_object*>(x), "import_buffer failed: stop recording first");
     return;
   }
@@ -752,7 +960,7 @@ void useless_taper_import_buffer(t_useless_taper* x, t_symbol* buffer_name) {
 }
 
 void useless_taper_import_audio(t_useless_taper* x, t_symbol* path) {
-  if (x->state->engine.transport().isRecording || x->state->resample_recording) {
+  if (is_record_busy(x->state)) {
     object_error(reinterpret_cast<t_object*>(x), "import_audio failed: stop recording first");
     return;
   }
@@ -816,7 +1024,7 @@ void useless_taper_request_waveform(t_useless_taper* x, long take_id, long start
 
 void begin_transfer_prepare(t_useless_taper* x, useless_taper::TransferMode mode) {
   const auto result = x->state->engine.beginTransfer(mode);
-  post_result(x, result, mode == useless_taper::TransferMode::Bounce ? "bounce" : "resample");
+  post_result(x, result, transfer_command_name(mode));
   if (result.ok()) {
     emit_transfer_state(x);
   }
@@ -829,74 +1037,30 @@ void confirm_bounce(t_useless_taper* x) {
   }
   int take_id = 0;
   const auto result = x->state->engine.completeBounceTransfer(&take_id);
-  post_result(x, result, "bounce");
-  if (result.ok()) {
+  static_cast<void>(post_result_then(x, result, "bounce", [&]() {
     object_post(reinterpret_cast<t_object*>(x), "bounced take %d", take_id);
     emit_transfer_state(x);
     useless_taper_snapshot(x);
-  }
+  }));
 }
 
 void confirm_resample(t_useless_taper* x) {
   const auto transport = x->state->engine.transport();
   const auto& transfer = x->state->engine.transfer();
-  float probePeak = 0.0f;
-  for (int i = 0; i < 64; ++i) {
-    const auto sample =
-        x->state->engine.readMixAtFromTracks(static_cast<double>(x->state->engine.transferStartSample() + i),
-                                            transfer.sourceTrackMask);
-    probePeak = std::max(probePeak, std::max(std::abs(sample[0]), std::abs(sample[1])));
-  }
+  const float probePeak = transfer_probe_peak(x->state);
   int64_t startSample = 0;
   const auto transferResult = x->state->engine.startResampleTransfer(&startSample);
   post_result(x, transferResult, "resample");
   if (!transferResult.ok()) {
     return;
   }
-  static_cast<void>(x->state->engine.stop());
-  static_cast<void>(x->state->engine.seek(startSample));
-  x->state->resample_direction = transport.direction;
-  x->state->resample_speed = transport.actualSpeed;
-  static_cast<void>(x->state->engine.setTransportDirection(1));
-  static_cast<void>(x->state->engine.setTransportSpeed(1.0));
-  const auto result = x->state->engine.startRecordReplacing(transfer.targetTrack, startSample);
-  if (result.ok()) {
-    x->state->resample_recording = true;
-    x->state->resample_source_mask = transfer.sourceTrackMask;
-    x->state->resample_position = static_cast<double>(startSample);
-    x->state->record_peak = 0.0f;
-    reset_record_preview(x, transfer.targetTrack, startSample);
-    emit_transfer_state(x);
-    object_post(reinterpret_cast<t_object*>(x),
-                "resample started target T%d sources 0x%X at %lld source peak %.4f",
-                transfer.targetTrack + 1,
-                transfer.sourceTrackMask,
-                static_cast<long long>(startSample),
-                probePeak);
-  }
-  post_result(x, result, "resample");
+  start_resample_recording_runtime(x, transport, transfer.targetTrack, transfer.sourceTrackMask, startSample, probePeak);
 }
 
 void handle_transfer_button(t_useless_taper* x, useless_taper::TransferMode mode, const char* name) {
-  const auto& transfer = x->state->engine.transfer();
-  if (x->state->resample_recording && transfer.mode == mode) {
-    static_cast<void>(try_commit_record(x, name));
+  if (!prepare_transfer_confirmation(x, mode, name)) {
     return;
   }
-  if (x->state->engine.transport().isRecording) {
-    object_error(reinterpret_cast<t_object*>(x), "%s failed: already recording", name);
-    return;
-  }
-  if (transfer.mode != mode || transfer.phase == 0) {
-    begin_transfer_prepare(x, mode);
-    return;
-  }
-  if (transfer.sourceTrackMask == 0) {
-    object_error(reinterpret_cast<t_object*>(x), "%s failed: choose at least one source track", name);
-    return;
-  }
-  static_cast<void>(x->state->engine.completeTransferSelection());
-  emit_transfer_state(x);
   if (mode == useless_taper::TransferMode::Bounce) {
     confirm_bounce(x);
   } else if (mode == useless_taper::TransferMode::Resample) {
@@ -916,10 +1080,7 @@ void useless_taper_split(t_useless_taper* x) {
   int left_id = 0;
   int right_id = 0;
   const auto result = x->state->engine.splitSelectedAtPlayhead(&left_id, &right_id);
-  post_result(x, result, "split");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "split"));
 }
 
 void useless_taper_grid(t_useless_taper* x, double bpm, long beats_per_bar, long mode) {
@@ -930,19 +1091,13 @@ void useless_taper_grid(t_useless_taper* x, double bpm, long beats_per_bar, long
   grid.mode = grid_mode_from_long(mode);
   const int tapeId = x->state->engine.transport().activeTapeId;
   const auto result = x->state->engine.setTapeGrid(tapeId, grid);
-  post_result(x, result, "grid");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "grid"));
 }
 
 void useless_taper_jump_grid(t_useless_taper* x, long steps, long mode) {
   (void)mode;
   const auto result = x->state->engine.jumpByGridDivision(static_cast<int>(steps), x->state->current_grid_division);
-  post_result(x, result, "jump_grid");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "jump_grid"));
 }
 
 void useless_taper_grid_division(t_useless_taper* x, long denominator) {
@@ -952,55 +1107,39 @@ void useless_taper_grid_division(t_useless_taper* x, long denominator) {
 void useless_taper_split_grid(t_useless_taper* x, long denominator) {
   x->state->current_grid_division = grid_division_from_long(denominator);
   const auto result = x->state->engine.splitSelectedByGridDivision(x->state->current_grid_division);
-  post_result(x, result, "split_grid");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "split_grid"));
 }
 
 void useless_taper_lift(t_useless_taper* x) {
   const auto result = x->state->engine.liftSelectedTake();
-  post_result(x, result, "lift");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "lift"));
 }
 
 void useless_taper_drop(t_useless_taper* x) {
   int take_id = 0;
   const auto result = x->state->engine.dropClipboardAtPlayhead(&take_id);
-  post_result(x, result, "drop");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "drop"));
 }
 
 void useless_taper_merge_drop(t_useless_taper* x) {
   int take_id = 0;
   const auto result = x->state->engine.mergeDropClipboardAtPlayhead(&take_id);
-  post_result(x, result, "merge_drop");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "merge_drop"));
 }
 
 void useless_taper_join(t_useless_taper* x) {
   int take_id = 0;
   const auto result = x->state->engine.joinSelectedTake(&take_id);
-  post_result(x, result, "join");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "join"));
 }
 
 void useless_taper_reverse_region(t_useless_taper* x) {
   int take_id = 0;
   const auto result = x->state->engine.reverseSelectedTake(&take_id);
-  post_result(x, result, "reverse_region");
-  if (result.ok()) {
+  static_cast<void>(post_result_then(x, result, "reverse_region", [&]() {
     object_post(reinterpret_cast<t_object*>(x), "reversed take %d", take_id);
     useless_taper_snapshot(x);
-  }
+  }));
 }
 
 void useless_taper_normalize_region(t_useless_taper* x, double target_peak) {
@@ -1010,56 +1149,40 @@ void useless_taper_normalize_region(t_useless_taper* x, double target_peak) {
   const double target = target_peak > 0.0 ? target_peak : 1.0;
   const auto result =
       x->state->engine.normalizeSelectedTake(static_cast<float>(target), &take_id, &applied_gain, &peak);
-  post_result(x, result, "normalize_region");
-  if (result.ok()) {
+  static_cast<void>(post_result_then(x, result, "normalize_region", [&]() {
     object_post(reinterpret_cast<t_object*>(x),
                 "normalized take %d peak %.4f gain %.4f",
                 take_id,
                 static_cast<double>(peak),
                 static_cast<double>(applied_gain));
     useless_taper_snapshot(x);
-  }
+  }));
 }
 
 void useless_taper_gain_region(t_useless_taper* x, double gain) {
   int take_id = 0;
   const auto result = x->state->engine.applyGainToSelectedTake(static_cast<float>(gain), &take_id);
-  post_result(x, result, "gain_region");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "gain_region"));
 }
 
 void useless_taper_track_level(t_useless_taper* x, long track, double level) {
   const auto result = x->state->engine.setTrackLevel(static_cast<int>(track), static_cast<float>(level));
-  post_result(x, result, "track_level");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "track_level"));
 }
 
 void useless_taper_track_pan(t_useless_taper* x, long track, double pan) {
   const auto result = x->state->engine.setTrackPan(static_cast<int>(track), static_cast<float>(pan));
-  post_result(x, result, "track_pan");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "track_pan"));
 }
 
 void useless_taper_track_mute(t_useless_taper* x, long track, long mute) {
   const auto result = x->state->engine.setTrackMute(static_cast<int>(track), mute != 0);
-  post_result(x, result, "track_mute");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "track_mute"));
 }
 
 void useless_taper_track_solo(t_useless_taper* x, long track, long solo) {
   const auto result = x->state->engine.setTrackSolo(static_cast<int>(track), solo != 0);
-  post_result(x, result, "track_solo");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "track_solo"));
 }
 
 void useless_taper_slide_begin(t_useless_taper* x) {
@@ -1073,10 +1196,7 @@ void useless_taper_slide(t_useless_taper* x, long delta) {
     useless_taper_snapshot(x);
     return;
   }
-  post_result(x, result, "slide");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "slide"));
 }
 
 void useless_taper_slide_end(t_useless_taper* x) {
@@ -1085,56 +1205,39 @@ void useless_taper_slide_end(t_useless_taper* x) {
 
 void useless_taper_undo(t_useless_taper* x) {
   const auto result = x->state->engine.undo();
-  post_result(x, result, "undo");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "undo"));
 }
 
 void useless_taper_redo(t_useless_taper* x) {
   const auto result = x->state->engine.redo();
-  post_result(x, result, "redo");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "redo"));
 }
 
 void useless_taper_select(t_useless_taper* x, long take_id) {
   const auto result = x->state->engine.selectTake(static_cast<int>(take_id));
-  post_result(x, result, "select");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "select"));
 }
 
 void useless_taper_select_toggle(t_useless_taper* x, long take_id) {
   const auto result = x->state->engine.toggleTakeSelection(static_cast<int>(take_id));
-  post_result(x, result, "select_toggle");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "select_toggle"));
 }
 
 void useless_taper_take_click(t_useless_taper* x, long take_id) {
   const auto result = x->state->engine.clickTake(static_cast<int>(take_id));
-  post_result(x, result, "take_click");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "take_click"));
 }
 
 void useless_taper_take_release(t_useless_taper* x, long take_id, long dragged) {
   const auto result = x->state->engine.releaseTakeClick(static_cast<int>(take_id), dragged != 0);
-  post_result(x, result, "take_release");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  static_cast<void>(post_result_and_snapshot(x, result, "take_release"));
 }
 
 void useless_taper_track(t_useless_taper* x, long track) {
   const int trackIndex = static_cast<int>(track);
   const auto& transfer = x->state->engine.transfer();
-  if (transfer.mode != useless_taper::TransferMode::None && transfer.phase > 0 && transfer.phase < 3) {
+  if (transfer.mode != useless_taper::TransferMode::None && transfer.phase != useless_taper::TransferPhase::Inactive &&
+      transfer.phase != useless_taper::TransferPhase::RecordingResample) {
     if (trackIndex < 0 || trackIndex >= useless_taper::kTracks) {
       object_error(reinterpret_cast<t_object*>(x), "source track failed: invalid track");
       return;
@@ -1153,32 +1256,12 @@ void useless_taper_track(t_useless_taper* x, long track) {
 }
 
 void useless_taper_snapshot(t_useless_taper* x) {
-  const auto snap = x->state->engine.uiSnapshot();
+  const auto snap = x->state->engine.liveUiSnapshot();
 
   t_atom atoms[4 + useless_taper::kWaveformBins];
-  atom_setlong(&atoms[0], static_cast<long>(snap.transport.playheadSample));
-  atom_setlong(&atoms[1], snap.transport.activeTrack);
-  atom_setlong(&atoms[2], snap.transport.selectedTakeId);
-  atom_setlong(&atoms[3], snap.transport.isPlaying ? 1 : 0);
-  atom_setlong(&atoms[4], snap.transport.isRecording ? 1 : 0);
-  atom_setlong(&atoms[5], snap.transport.direction);
-  atom_setfloat(&atoms[6], snap.transport.actualSpeed);
-  atom_setlong(&atoms[7], snap.takeCount);
-  outlet_anything(x->snapshot_outlet, gensym("transport"), 8, atoms);
-
-  atom_setlong(&atoms[0], snap.dualTape.enabled ? 1 : 0);
-  outlet_anything(x->snapshot_outlet, gensym("dual"), 1, atoms);
-  for (const auto& machine : snap.dualTape.machines) {
-    atom_setsym(&atoms[0], gensym(machine.id == 'A' ? "A" : "B"));
-    atom_setlong(&atoms[1], static_cast<long>(machine.playheadSample));
-    atom_setlong(&atoms[2], machine.isPlaying ? 1 : 0);
-    atom_setlong(&atoms[3], machine.direction);
-    atom_setfloat(&atoms[4], machine.speed);
-    atom_setlong(&atoms[5], machine.loopEnabled ? 1 : 0);
-    atom_setlong(&atoms[6], static_cast<long>(machine.loopStartSample));
-    atom_setlong(&atoms[7], static_cast<long>(machine.loopEndSample));
-    outlet_anything(x->snapshot_outlet, gensym("machine"), 8, atoms);
-  }
+  outlet_anything(x->snapshot_outlet, gensym("snapshot_begin"), 0, nullptr);
+  emit_transport_state(x, snap);
+  emit_dual_state(x, snap);
 
   atom_setfloat(&atoms[0], snap.grid.bpm);
   atom_setlong(&atoms[1], snap.grid.beatsPerBar);
@@ -1186,10 +1269,7 @@ void useless_taper_snapshot(t_useless_taper* x) {
   atom_setlong(&atoms[3], static_cast<long>(snap.grid.mode));
   outlet_anything(x->snapshot_outlet, gensym("grid"), 4, atoms);
 
-  atom_setlong(&atoms[0], snap.transport.loopEnabled ? 1 : 0);
-  atom_setlong(&atoms[1], static_cast<long>(snap.transport.loopStartSample));
-  atom_setlong(&atoms[2], static_cast<long>(snap.transport.loopEndSample));
-  outlet_anything(x->snapshot_outlet, gensym("loop"), 3, atoms);
+  emit_loop_state(x, snap);
 
   atom_setlong(&atoms[0], snap.canUndo ? 1 : 0);
   atom_setlong(&atoms[1], snap.canRedo ? 1 : 0);
@@ -1232,19 +1312,18 @@ void useless_taper_snapshot(t_useless_taper* x) {
     outlet_anything(x->snapshot_outlet, gensym("waveform"), 2 + take.waveformBinCount, atoms);
   }
 
-  if (snap.recordingPreviewValid && snap.transport.isRecording) {
-    const int bin_count = std::min(snap.recordingPreviewWaveformBinCount, useless_taper::kWaveformBins);
-    atom_setlong(&atoms[0], snap.recordingPreviewTrack);
-    atom_setlong(&atoms[1], static_cast<long>(snap.recordingPreviewStartSample));
-    atom_setlong(&atoms[2], static_cast<long>(snap.recordingPreviewLengthSamples));
-    atom_setlong(&atoms[3], bin_count);
-    for (int bin = 0; bin < bin_count; ++bin) {
-      atom_setfloat(&atoms[4 + bin], snap.recordingPreviewWaveform[static_cast<size_t>(bin)]);
-    }
-    outlet_anything(x->snapshot_outlet, gensym("recording"), 4 + bin_count, atoms);
-  }
+  emit_recording_preview_state(x, snap);
 
   outlet_anything(x->snapshot_outlet, gensym("snapshot_done"), 0, nullptr);
+}
+
+void useless_taper_ui_tick(t_useless_taper* x) {
+  if (realtime_ui_active(x)) {
+    emit_realtime_ui_state(x);
+  }
+  if (x != nullptr && x->ui_clock != nullptr) {
+    clock_fdelay(x->ui_clock, 33.0);
+  }
 }
 
 void useless_taper_perform64(t_useless_taper* x,
@@ -1263,31 +1342,16 @@ void useless_taper_perform64(t_useless_taper* x,
   ensure_block_buffers(x, sampleframes);
 
   if (x->state->engine.transport().isRecording &&
-      (x->state->resample_recording || (numins > 0 && ins != nullptr && ins[0] != nullptr))) {
+      (x->state->resample.active || (numins > 0 && ins != nullptr && ins[0] != nullptr))) {
     const auto transport = x->state->engine.transport();
     double resample_position =
-        x->state->resample_recording ? x->state->resample_position : static_cast<double>(transport.playheadSample);
+        x->state->resample.active ? x->state->resample.position : static_cast<double>(transport.playheadSample);
     for (long i = 0; i < sampleframes; ++i) {
-      if (x->state->resample_recording) {
-        const auto sample = x->state->engine.readMixAtFromTracks(resample_position, x->state->resample_source_mask);
+      if (x->state->resample.active) {
+        const auto sample = x->state->engine.readMixAtFromTracks(resample_position, x->state->resample.sourceMask);
         x->state->input_left[static_cast<size_t>(i)] = sample[0];
         x->state->input_right[static_cast<size_t>(i)] = sample[1];
-        const double next =
-            resample_position + x->state->resample_speed * static_cast<double>(x->state->resample_direction);
-        if (transport.loopEnabled && transport.loopEndSample > transport.loopStartSample) {
-          const double loopStart = static_cast<double>(transport.loopStartSample);
-          const double loopEnd = static_cast<double>(transport.loopEndSample);
-          const double loopLength = loopEnd - loopStart;
-          resample_position = next;
-          while (resample_position >= loopEnd) {
-            resample_position -= loopLength;
-          }
-          while (resample_position < loopStart) {
-            resample_position += loopLength;
-          }
-        } else {
-          resample_position = std::max(0.0, std::min(next, static_cast<double>(x->state->engine.tapeLengthSamples())));
-        }
+        resample_position = advance_resample_position(x, transport, resample_position);
       } else {
         x->state->input_left[static_cast<size_t>(i)] = static_cast<float>(ins[0][i]);
         x->state->input_right[static_cast<size_t>(i)] =
@@ -1301,37 +1365,18 @@ void useless_taper_perform64(t_useless_taper* x,
     static_cast<void>(x->state->engine.recordInputBlock({x->state->input_left.data(),
                                                          x->state->input_right.data(),
                                                          static_cast<int64_t>(sampleframes)}));
-    if (x->state->resample_recording) {
-      x->state->resample_position = resample_position;
+    if (x->state->resample.active) {
+      x->state->resample.position = resample_position;
     }
-    static_cast<void>(x->state->record_preview_frames.fetch_add(static_cast<int64_t>(sampleframes), std::memory_order_relaxed));
-    const int64_t start = x->state->record_preview_start.load(std::memory_order_relaxed);
-    const int preview_track = x->state->record_preview_track.load(std::memory_order_relaxed);
-    const int64_t playhead = record_preview_playhead(x, preview_track);
-    x->state->record_preview_length.store(std::max<int64_t>(1, std::abs(playhead - start) + 1), std::memory_order_relaxed);
-    float blockPeak = 0.0f;
-    for (long i = 0; i < sampleframes; ++i) {
-      blockPeak = std::max(blockPeak,
-                           std::max(std::abs(x->state->input_left[static_cast<size_t>(i)]),
-                                    std::abs(x->state->input_right[static_cast<size_t>(i)])));
-    }
-    const int cursor = x->state->record_preview_cursor.fetch_add(1, std::memory_order_relaxed);
-    const int bin = cursor % useless_taper::kWaveformBins;
-    x->state->record_preview_waveform[static_cast<size_t>(bin)].store(std::min(1.0f, blockPeak), std::memory_order_relaxed);
-    if (cursor < useless_taper::kWaveformBins) {
-      for (int fill = bin + 1; fill < useless_taper::kWaveformBins; ++fill) {
-        x->state->record_preview_waveform[static_cast<size_t>(fill)].store(std::min(1.0f, blockPeak), std::memory_order_relaxed);
-      }
-    }
-    x->state->record_preview_valid.store(1, std::memory_order_relaxed);
-    if (x->state->resample_recording) {
+    update_record_preview_runtime(x, sampleframes);
+    if (x->state->resample.active) {
       std::copy(x->state->input_left.begin(), x->state->input_left.begin() + sampleframes, x->state->output_left.begin());
       std::copy(x->state->input_right.begin(), x->state->input_right.begin() + sampleframes, x->state->output_right.begin());
     }
   }
 
   const bool scrub_active = x->state->scrub_active;
-  if (x->state->resample_recording) {
+  if (x->state->resample.active) {
     // Resample monitoring was written above from the selected internal source tracks.
   } else if (scrub_active) {
     std::fill(x->state->output_left.begin(), x->state->output_left.begin() + sampleframes, 0.0f);
@@ -1373,6 +1418,10 @@ void useless_taper_dsp64(t_useless_taper* x, t_object* dsp64, short*, double, lo
 }
 
 void useless_taper_free(t_useless_taper* x) {
+  if (x->ui_clock != nullptr) {
+    object_free(x->ui_clock);
+    x->ui_clock = nullptr;
+  }
   dsp_free(reinterpret_cast<t_pxobject*>(x));
   delete x->state;
   x->state = nullptr;
@@ -1386,11 +1435,14 @@ void* useless_taper_new(t_symbol*, long, t_atom*) {
 
   x->state = nullptr;
   x->snapshot_outlet = nullptr;
+  x->ui_clock = nullptr;
   dsp_setup(reinterpret_cast<t_pxobject*>(x), 2);
   x->snapshot_outlet = outlet_new(x, nullptr);
   outlet_new(x, "signal");
   outlet_new(x, "signal");
   x->state = new State();
+  x->ui_clock = clock_new(x, reinterpret_cast<method>(useless_taper_ui_tick));
+  clock_fdelay(x->ui_clock, 33.0);
   return x;
 }
 

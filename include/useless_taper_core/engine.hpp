@@ -1,219 +1,14 @@
 #pragma once
 
+#include "useless_taper_core/engine_constants.hpp"
+#include "useless_taper_core/engine_snapshot_types.hpp"
+#include "useless_taper_core/engine_types.hpp"
+#include "useless_taper_core/project_data.hpp"
+
 #include <array>
-#include <cstdint>
-#include <string>
 #include <vector>
 
 namespace useless_taper {
-
-constexpr int kTracks = 4;
-constexpr int kChannels = 2;
-constexpr int kMaxTapes = 8;
-constexpr int kMaxTakes = 512;
-constexpr int kMaxSources = 512;
-constexpr int kUndoLevels = 7;
-constexpr int kEventQueueSize = 128;
-constexpr int kMaxRecordSegments = 512;
-constexpr int kWaveformBins = 512;
-constexpr int kMaxUndoTakeChanges = kMaxTakes;
-constexpr int kProjectFormatVersion = 2;
-constexpr int64_t kDefaultTapeLengthSeconds = 10 * 60;
-
-enum class GridMode {
-  Off = 0,
-  Beat = 1,
-  Bar = 2,
-};
-
-enum class TransferMode {
-  None = 0,
-  Bounce = 1,
-  Resample = 2,
-};
-
-enum class ErrorCode {
-  Ok,
-  InvalidArgument,
-  InvalidState,
-  NoFreeSourceSlot,
-  NoFreeTakeSlot,
-  SourceNotFound,
-  TakeNotFound,
-  SourceRangeInvalid,
-  OverlapDetected,
-  ZeroLengthTake,
-  InvalidSplit,
-  ClipboardEmpty,
-  JoinNotPossible,
-  UndoEmpty,
-  RedoEmpty,
-};
-
-struct Result {
-  ErrorCode code = ErrorCode::Ok;
-
-  [[nodiscard]] bool ok() const { return code == ErrorCode::Ok; }
-};
-
-struct Transport {
-  bool isPlaying = false;
-  bool isRecording = false;
-  bool isArmed = false;
-  int direction = 1;
-  double desiredSpeed = 1.0;
-  double targetSpeed = 1.0;
-  double actualSpeed = 1.0;
-  bool physicsEnabled = false;
-  int64_t playheadSample = 0;
-  int activeTrack = 0;
-  int activeTapeId = 0;
-  int selectedTakeId = 0;
-  bool loopEnabled = false;
-  int64_t loopStartSample = 0;
-  int64_t loopEndSample = 0;
-};
-
-struct TrackMixer {
-  float level = 1.0f;
-  float pan = 0.0f;
-  bool mute = false;
-  bool solo = false;
-};
-
-struct TapeGrid {
-  double bpm = 120.0;
-  int beatsPerBar = 4;
-  int beatUnit = 4;
-  GridMode mode = GridMode::Off;
-};
-
-struct DualMachineState {
-  char id = 'A';
-  std::array<int, 2> tracks{0, 1};
-  int64_t playheadSample = 0;
-  bool isPlaying = false;
-  int direction = 1;
-  int localDirection = 1;
-  double speed = 1.0;
-  bool loopEnabled = false;
-  int64_t loopStartSample = 0;
-  int64_t loopEndSample = 0;
-};
-
-struct DualTapeState {
-  bool enabled = false;
-  int globalDirection = 1;
-  char activeMachineId = 'A';
-  std::array<DualMachineState, 2> machines{DualMachineState{'A', {0, 1}}, DualMachineState{'B', {2, 3}}};
-};
-
-struct TransferState {
-  TransferMode mode = TransferMode::None;
-  int targetTrack = 0;
-  uint8_t sourceTrackMask = 0;
-  int phase = 0;
-};
-
-struct TakeSnapshot {
-  int id = 0;
-  int tapeId = 0;
-  int track = 0;
-  int64_t startSample = 0;
-  int64_t lengthSamples = 0;
-  int sourceId = 0;
-  int64_t sourceStartSample = 0;
-  int64_t sourceLengthSamples = 0;
-  float gain = 1.0f;
-  float pan = 0.0f;
-  int64_t fadeInSamples = 0;
-  int64_t fadeOutSamples = 0;
-  bool selected = false;
-  std::array<float, kWaveformBins> waveform{};
-  int waveformBinCount = kWaveformBins;
-};
-
-struct Snapshot {
-  Transport transport;
-  DualTapeState dualTape;
-  TransferState transfer;
-  std::array<TrackMixer, kTracks> mixer;
-  TapeGrid grid;
-  std::vector<TakeSnapshot> takes;
-  bool canUndo = false;
-  bool canRedo = false;
-};
-
-struct UiSnapshot {
-  Transport transport;
-  DualTapeState dualTape;
-  TransferState transfer;
-  std::array<TrackMixer, kTracks> mixer;
-  TapeGrid grid;
-  std::array<TakeSnapshot, kMaxTakes> takes;
-  int takeCount = 0;
-  bool recordingPreviewValid = false;
-  int recordingPreviewTrack = 0;
-  int64_t recordingPreviewStartSample = 0;
-  int64_t recordingPreviewLengthSamples = 0;
-  std::array<float, kWaveformBins> recordingPreviewWaveform{};
-  int recordingPreviewWaveformBinCount = kWaveformBins;
-  bool clipboardValid = false;
-  int64_t clipboardLengthSamples = 0;
-  bool canUndo = false;
-  bool canRedo = false;
-};
-
-struct StereoBuffer {
-  std::vector<float> left;
-  std::vector<float> right;
-};
-
-struct ProjectSourceData {
-  int id = 0;
-  std::vector<float> left;
-  std::vector<float> right;
-};
-
-struct ProjectTakeData {
-  int id = 0;
-  int tapeId = 0;
-  int track = 0;
-  int64_t startSample = 0;
-  int64_t lengthSamples = 0;
-  int sourceId = 0;
-  int64_t sourceStartSample = 0;
-  int64_t sourceLengthSamples = 0;
-  float gain = 1.0f;
-  float pan = 0.0f;
-  int64_t fadeInSamples = 0;
-  int64_t fadeOutSamples = 0;
-  bool selected = false;
-};
-
-struct ProjectData {
-  int formatVersion = kProjectFormatVersion;
-  int sampleRate = 48000;
-  int64_t tapeLengthSamples = 48000 * kDefaultTapeLengthSeconds;
-  Transport transport;
-  DualTapeState dualTape;
-  std::array<TrackMixer, kTracks> mixer;
-  std::array<TapeGrid, kMaxTapes> grids;
-  std::vector<ProjectSourceData> sources;
-  std::vector<ProjectTakeData> takes;
-};
-
-struct AudioBlock {
-  float* left = nullptr;
-  float* right = nullptr;
-  int64_t frames = 0;
-};
-
-struct ConstAudioBlock {
-  const float* left = nullptr;
-  const float* right = nullptr;
-  int64_t frames = 0;
-};
 
 class Engine {
 public:
@@ -445,20 +240,33 @@ private:
     Machine,
   };
 
+  enum class LoopEditMode {
+    Create = 0,
+    Move = 1,
+    ResizeStart = 2,
+    ResizeEnd = 3,
+  };
+
   struct LoopEditState {
     bool active = false;
     LoopEditTarget target = LoopEditTarget::Main;
     char machineId = 'A';
-    int mode = 0;
+    LoopEditMode mode = LoopEditMode::Create;
     int64_t anchorSample = 0;
     int64_t baseStart = 0;
     int64_t baseEnd = 0;
   };
 
+  enum class PendingTakeClickAction {
+    None = 0,
+    ToggleOffOnRelease = 1,
+  };
+
   struct PendingTakeClick {
-    bool active = false;
     int takeId = 0;
-    bool togglesOff = false;
+    PendingTakeClickAction action = PendingTakeClickAction::None;
+
+    [[nodiscard]] bool active() const { return action != PendingTakeClickAction::None; }
   };
 
   [[nodiscard]] const Source* findSource(int sourceId) const;

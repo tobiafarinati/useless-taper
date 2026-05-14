@@ -31,6 +31,14 @@ add_library(max MODULE
   "${CMAKE_CURRENT_LIST_DIR}/externals/useless_taper_tilde.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/audio_file.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine_controller.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine_transport.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine_loop.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine_edit.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine_record.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine_snapshot_builder.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine_transfer.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/project_serializer.cpp"
 )
 
 target_compile_options(max PRIVATE

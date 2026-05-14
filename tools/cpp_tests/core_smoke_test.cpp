@@ -1,4 +1,5 @@
 #include "useless_taper_core/engine.hpp"
+#include "useless_taper_core/engine_controller.hpp"
 #include "useless_taper_core/audio_file.hpp"
 
 #include <cassert>
@@ -596,11 +597,11 @@ void testReverseRecordPreviewWaveformMatchesCommittedOrientation() {
          "reverse preview input");
 
   const auto preview = engine.uiSnapshot();
-  expect(preview.recordingPreviewValid, "reverse preview valid");
-  expect(preview.recordingPreviewStartSample == 488, "reverse preview starts at live head edge");
-  expect(preview.recordingPreviewLengthSamples == 513, "reverse preview spans live head through start");
-  expectNear(preview.recordingPreviewWaveform[0], 1.0f, "reverse preview first bin is final source end");
-  expectNear(preview.recordingPreviewWaveform[static_cast<size_t>(useless_taper::kWaveformBins - 1)], 0.0f,
+  expect(preview.recordingPreview.valid, "reverse preview valid");
+  expect(preview.recordingPreview.startSample == 488, "reverse preview starts at live head edge");
+  expect(preview.recordingPreview.lengthSamples == 513, "reverse preview spans live head through start");
+  expectNear(preview.recordingPreview.waveform[0], 1.0f, "reverse preview first bin is final source end");
+  expectNear(preview.recordingPreview.waveform[static_cast<size_t>(useless_taper::kWaveformBins - 1)], 0.0f,
              "reverse preview last bin is final source start");
 
   int takeId = 0;
@@ -948,6 +949,72 @@ void testDropMiddleSplitsCoveredTake() {
   expect(snap.takes[2].startSample == 7 && snap.takes[2].lengthSamples == 3, "drop middle split right");
 }
 
+void testDropPreservesSourceMappingOnSplitRemainders() {
+  Engine engine(48000, 48000 * 60);
+  const int targetSource = addSource(engine, 64, 100.0f);
+  const int clipSource = addSource(engine, 16, 200.0f);
+  int targetId = 0;
+  int clipId = 0;
+  expect(engine.createTake(0, 0, 20, targetSource, 0, 40, &targetId).ok(), "drop mapping target varispeed");
+  expect(engine.createTake(0, 40, 6, clipSource, 0, 6, &clipId).ok(), "drop mapping clip");
+  expect(engine.selectTake(clipId).ok(), "drop mapping select clip");
+  expect(engine.liftSelectedTake().ok(), "drop mapping lift clip");
+  expect(engine.seek(8).ok(), "drop mapping seek");
+  int droppedId = 0;
+  expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "drop mapping drop");
+
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 3, "drop mapping keeps left drop right");
+  expect(snap.takes[0].startSample == 0 && snap.takes[0].lengthSamples == 8 &&
+             snap.takes[0].sourceStartSample == 0 && snap.takes[0].sourceLengthSamples == 16,
+         "drop mapping left metadata");
+  expect(snap.takes[1].id == droppedId && snap.takes[1].startSample == 8 && snap.takes[1].lengthSamples == 6,
+         "drop mapping inserted metadata");
+  expect(snap.takes[2].startSample == 14 && snap.takes[2].lengthSamples == 6 &&
+             snap.takes[2].sourceStartSample == 28 && snap.takes[2].sourceLengthSamples == 12,
+         "drop mapping right metadata");
+
+  expectNear(engine.renderTrack(0, 6, 1).left[0], 112.0f, "drop mapping left audio");
+  expectNear(engine.renderTrack(0, 10, 1).left[0], 202.0f, "drop mapping inserted audio");
+  expectNear(engine.renderTrack(0, 16, 1).left[0], 132.0f, "drop mapping right audio");
+}
+
+void testMultiEntryDropPreservesSourceMappingAcrossGaps() {
+  Engine engine(48000, 48000 * 60);
+  const int targetSource = addSource(engine, 80, 100.0f);
+  const int clipSource = addSource(engine, 32, 200.0f);
+  int targetId = 0;
+  int clipA = 0;
+  int clipB = 0;
+  expect(engine.createTake(0, 0, 24, targetSource, 0, 48, &targetId).ok(), "multi drop mapping target");
+  expect(engine.createTake(0, 40, 4, clipSource, 0, 4, &clipA).ok(), "multi drop mapping clip a");
+  expect(engine.createTake(0, 48, 4, clipSource, 8, 4, &clipB).ok(), "multi drop mapping clip b");
+  expect(engine.toggleTakeSelection(clipA).ok(), "multi drop mapping select a");
+  expect(engine.toggleTakeSelection(clipB).ok(), "multi drop mapping select b");
+  expect(engine.liftSelectedTake().ok(), "multi drop mapping lift");
+  expect(engine.seek(4).ok(), "multi drop mapping seek");
+  int droppedId = 0;
+  expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "multi drop mapping drop");
+
+  const auto snap = engine.snapshot();
+  expect(snap.takes.size() == 3, "multi drop mapping replaces whole clipboard span");
+  expect(snap.takes[0].startSample == 0 && snap.takes[0].lengthSamples == 4 &&
+             snap.takes[0].sourceStartSample == 0 && snap.takes[0].sourceLengthSamples == 8,
+         "multi drop mapping left metadata");
+  expect(snap.takes[1].id == droppedId && snap.takes[1].startSample == 4 && snap.takes[1].lengthSamples == 12 &&
+             snap.takes[1].sourceStartSample == 0 && snap.takes[1].sourceLengthSamples == 12,
+         "multi drop mapping flattened clipboard metadata");
+  expect(snap.takes[2].startSample == 16 && snap.takes[2].lengthSamples == 8 &&
+             snap.takes[2].sourceStartSample == 32 && snap.takes[2].sourceLengthSamples == 16,
+         "multi drop mapping right metadata");
+
+  expectNear(engine.renderTrack(0, 2, 1).left[0], 104.0f, "multi drop mapping left audio");
+  expectNear(engine.renderTrack(0, 6, 1).left[0], 202.0f, "multi drop mapping first dropped audio");
+  expectNear(engine.renderTrack(0, 10, 1).left[0], 0.0f, "multi drop mapping gap is cleared");
+  expectNear(engine.renderTrack(0, 14, 1).left[0], 210.0f, "multi drop mapping second dropped audio");
+  expectNear(engine.renderTrack(0, 22, 1).left[0], 144.0f, "multi drop mapping right audio");
+}
+
 void testAutoFadesOnEditedEdges() {
   Engine engine(48000, 48000 * 60);
   std::vector<float> left(256, 1.0f);
@@ -1006,9 +1073,10 @@ void testMultiSelectionLiftAndDrop() {
   int droppedId = 0;
   expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "multi drop selected range");
   const auto snap = engine.snapshot();
-  expect(snap.takes.size() == 2, "multi drop creates two takes");
-  expect(snap.takes[0].track == 2 && snap.takes[0].startSample == 20, "multi drop first position");
-  expect(snap.takes[1].track == 2 && snap.takes[1].startSample == 28, "multi drop preserves gap");
+  expect(snap.takes.size() == 1, "multi drop creates one flattened take");
+  expect(snap.takes[0].track == 2 && snap.takes[0].startSample == 20 && snap.takes[0].lengthSamples == 12,
+         "multi drop flattened position");
+  expectNear(engine.renderTrack(2, 26, 1).left[0], 0.0f, "multi drop preserves gap as silence");
   expect(engine.transport().playheadSample == 32, "multi drop advances to range end");
 }
 
@@ -1733,13 +1801,15 @@ void testTransferStateLivesInEngine() {
   expect(ui.transfer.mode == useless_taper::TransferMode::Bounce, "transfer snapshot mode");
   expect(ui.transfer.targetTrack == 2, "transfer snapshot target");
   expect(ui.transfer.sourceTrackMask == static_cast<uint8_t>((1 << 0) | (1 << 1)), "transfer snapshot mask");
-  expect(ui.transfer.phase == 2, "transfer snapshot phase when sources chosen");
+  expect(ui.transfer.phase == useless_taper::TransferPhase::Ready, "transfer snapshot phase when sources chosen");
   expect(engine.transferStartSample() == 3, "transfer uses engine playhead for start");
 
   int bouncedId = 0;
   expect(engine.completeBounceTransfer(&bouncedId).ok(), "transfer bounce complete");
   ui = engine.uiSnapshot();
-  expect(ui.transfer.mode == useless_taper::TransferMode::None && ui.transfer.phase == 0, "transfer clears after bounce");
+  expect(ui.transfer.mode == useless_taper::TransferMode::None &&
+             ui.transfer.phase == useless_taper::TransferPhase::Inactive,
+         "transfer clears after bounce");
   expect(bouncedId > 0, "transfer bounce returns take id");
 
   expect(engine.beginTransfer(useless_taper::TransferMode::Resample).ok(), "transfer begin resample");
@@ -1747,7 +1817,9 @@ void testTransferStateLivesInEngine() {
   int64_t startSample = -1;
   expect(engine.startResampleTransfer(&startSample).ok(), "transfer start resample");
   ui = engine.uiSnapshot();
-  expect(ui.transfer.mode == useless_taper::TransferMode::Resample && ui.transfer.phase == 3, "transfer enters resample armed phase");
+  expect(ui.transfer.mode == useless_taper::TransferMode::Resample &&
+             ui.transfer.phase == useless_taper::TransferPhase::RecordingResample,
+         "transfer enters resample armed phase");
   expect(startSample == engine.transferStartSample(), "transfer resample start matches engine range");
   engine.finishTransfer();
 }
@@ -1775,6 +1847,114 @@ void testUiSnapshotIsRenderReadyAndBounded() {
   expect(engine.undo().ok(), "ui snapshot undo");
   ui = engine.uiSnapshot();
   expect(!ui.canUndo && ui.canRedo, "ui snapshot undo/redo flags");
+}
+
+void testUiSnapshotTransferFlagsTrackUiPhases() {
+  Engine engine(100, 1000);
+  const int sourceA = addSource(engine, 16, 1.0f);
+  const int sourceB = addSource(engine, 16, 2.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 8, sourceA, 0, 8, &takeId).ok(), "transfer flags source A");
+  expect(engine.createTake(1, 0, 8, sourceB, 0, 8, &takeId).ok(), "transfer flags source B");
+  expect(engine.setActiveTrack(2).ok(), "transfer flags target track");
+
+  auto ui = engine.uiSnapshot();
+  expect(!ui.transfer.active(), "transfer flags inactive snapshot");
+  expect(!ui.transfer.sourceTracksSelectable(), "transfer flags inactive not selectable");
+
+  expect(engine.beginTransfer(useless_taper::TransferMode::Resample).ok(), "transfer flags begin");
+  ui = engine.uiSnapshot();
+  expect(ui.transfer.active(), "transfer flags selecting is active");
+  expect(ui.transfer.sourceTracksSelectable(), "transfer flags selecting allows sources");
+
+  expect(engine.toggleTransferSourceTrack(0).ok(), "transfer flags choose source");
+  ui = engine.uiSnapshot();
+  expect(ui.transfer.phase == useless_taper::TransferPhase::Ready, "transfer flags ready phase");
+  expect(ui.transfer.active(), "transfer flags ready is active");
+  expect(ui.transfer.sourceTracksSelectable(), "transfer flags ready still selectable");
+
+  int64_t startSample = -1;
+  expect(engine.startResampleTransfer(&startSample).ok(), "transfer flags start resample");
+  ui = engine.uiSnapshot();
+  expect(ui.transfer.phase == useless_taper::TransferPhase::RecordingResample, "transfer flags recording phase");
+  expect(ui.transfer.active(), "transfer flags recording is active");
+  expect(!ui.transfer.sourceTracksSelectable(), "transfer flags recording locks sources");
+
+  engine.finishTransfer();
+  ui = engine.uiSnapshot();
+  expect(!ui.transfer.active(), "transfer flags cleared active");
+  expect(!ui.transfer.sourceTracksSelectable(), "transfer flags cleared selectability");
+}
+
+void testUiSnapshotPromotesPrimarySelectedTakeForRendering() {
+  Engine engine(48000, 48000);
+  const int sourceId = addSource(engine, 32, 1.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 100, 8, sourceId, 0, 8, &takeId).ok(), "selected render create take");
+
+  ProjectData project = engine.exportProject();
+  expect(project.takes.size() == 1, "selected render exported one take");
+  project.transport.selectedTakeId = takeId;
+  project.takes[0].selected = false;
+  expect(engine.restoreProject(project).ok(), "selected render restore mismatched selection");
+
+  const auto ui = engine.uiSnapshot();
+  expect(ui.takeCount == 1, "selected render ui take count");
+  expect(ui.transport.selectedTakeId == takeId, "selected render transport selected take");
+  expect(ui.takes[0].id == takeId, "selected render ui take id");
+  expect(ui.takes[0].selected, "selected render ui snapshot promotes primary selection");
+}
+
+void testEngineControllerCachesSnapshotsAndEvents() {
+  useless_taper::EngineController controller(100, 1000);
+  expect(controller.snapshot().transport.activeTrack == 0, "controller starts with cached snapshot");
+  expect(controller.uiSnapshot().transport.activeTrack == 0, "controller starts with cached ui snapshot");
+  expect(controller.drainEvents().empty(), "controller starts with no queued events");
+
+  std::vector<float> sourceLeft(16, 1.0f);
+  std::vector<float> sourceRight(16, 1.0f);
+  int sourceId = 0;
+  expect(controller.createSource(sourceLeft, sourceRight, &sourceId).ok(), "controller create source");
+  int takeId = 0;
+  expect(controller.createTake(1, 12, 8, sourceId, 0, 8, &takeId).ok(), "controller create take");
+  auto events = controller.drainEvents();
+  expect(events.size() == 2 && events[0].kind == useless_taper::EngineEventKind::SnapshotRefreshed &&
+             events[1].kind == useless_taper::EngineEventKind::SnapshotRefreshed,
+         "controller emits snapshot refresh after create take");
+  expect(controller.uiSnapshot().takeCount == 1, "controller caches ui take after create");
+
+  expect(controller.setActiveTrack(2).ok(), "controller set active track");
+  expect(controller.beginTransfer(useless_taper::TransferMode::Resample).ok(), "controller begin transfer");
+  expect(controller.toggleTransferSourceTrack(1).ok(), "controller toggle transfer source");
+  expect(controller.uiSnapshot().transfer.active(), "controller caches active transfer");
+  expect(controller.uiSnapshot().transfer.sourceTracksSelectable(), "controller caches selectable transfer");
+
+  ProjectData project = controller.exportProject();
+  project.transport.activeTrack = 3;
+  expect(controller.restoreProject(project).ok(), "controller restore project");
+  events = controller.drainEvents();
+  expect(!events.empty() && events.back().kind == useless_taper::EngineEventKind::ProjectRestored,
+         "controller emits project restored event");
+  expect(controller.snapshot().transport.activeTrack == 3, "controller refreshes snapshot after restore");
+}
+
+void testEngineControllerProvidesLiveRealtimeSnapshots() {
+  useless_taper::EngineController controller(100, 1000);
+  std::vector<float> sourceLeft(32, 1.0f);
+  std::vector<float> sourceRight(32, 1.0f);
+  int sourceId = 0;
+  int takeId = 0;
+  expect(controller.createSource(sourceLeft, sourceRight, &sourceId).ok(), "controller live create source");
+  expect(controller.createTake(0, 0, 32, sourceId, 0, 32, &takeId).ok(), "controller live create take");
+  expect(controller.play().ok(), "controller live play");
+  expect(controller.uiSnapshot().transport.playheadSample == 0, "controller live cached starts at zero");
+
+  std::array<float, 8> outLeft{};
+  std::array<float, 8> outRight{};
+  expect(controller.processPlaybackBlock({outLeft.data(), outRight.data(), static_cast<int64_t>(outLeft.size())}).ok(),
+         "controller live process block");
+  expect(controller.uiSnapshot().transport.playheadSample == 0, "controller live cached snapshot remains event-based");
+  expect(controller.liveUiSnapshot().transport.playheadSample == 8, "controller live snapshot sees realtime playhead");
 }
 
 void testProjectExportRestoreRoundTrip() {
@@ -1921,6 +2101,8 @@ int main() {
   testLiftAndDropSelectedTake();
   testDropReplacesOverlap();
   testDropMiddleSplitsCoveredTake();
+  testDropPreservesSourceMappingOnSplitRemainders();
+  testMultiEntryDropPreservesSourceMappingAcrossGaps();
   testAutoFadesOnEditedEdges();
   testDropUsesActiveTrack();
   testMultiSelectionLiftAndDrop();
@@ -1960,10 +2142,14 @@ int main() {
   testLoopEditingAndTakeClickBehaviorLiveInEngine();
   testTransferStateLivesInEngine();
   testUiSnapshotIsRenderReadyAndBounded();
+  testUiSnapshotTransferFlagsTrackUiPhases();
+  testUiSnapshotPromotesPrimarySelectedTakeForRendering();
+  testEngineControllerCachesSnapshotsAndEvents();
+  testEngineControllerProvidesLiveRealtimeSnapshots();
   testProjectExportRestoreRoundTrip();
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "76/76 C++ core smoke tests passed\n";
+  std::cout << "82/82 C++ core smoke tests passed\n";
   return 0;
 }

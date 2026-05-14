@@ -7,7 +7,6 @@ mgraphics.autofill = 0;
 
 var playheadSample = 0;
 var activeTrack = 0;
-var selectedTakeId = 0;
 var takes = [];
 var waveforms = {};
 var waveformViews = {};
@@ -23,9 +22,10 @@ var loopEnabled = false;
 var loopStartSample = 0;
 var loopEndSample = 0;
 var dualEnabled = false;
+var activeMachineKey = "A";
 var machines = {
-  A: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0 },
-  B: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0 }
+  A: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0, tracks: [0, 1] },
+  B: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0, tracks: [2, 3] }
 };
 var gridBpm = 120;
 var gridBeatsPerBar = 4;
@@ -48,6 +48,8 @@ var transferMode = 0;
 var transferTargetTrack = 0;
 var transferSourceMask = 0;
 var transferPhase = 0;
+var transferSourceTracksSelectable = false;
+var transferActive = false;
 var trackMixers = [
   { level: 1, pan: 0, mute: false, solo: false },
   { level: 1, pan: 0, mute: false, solo: false },
@@ -81,12 +83,16 @@ var colors = {
 function transport(playhead, track, selected, playing, recording, direction, speed, count) {
   playheadSample = Number(playhead) || 0;
   activeTrack = Number(track) || 0;
-  selectedTakeId = Number(selected) || 0;
-  takes = [];
   if (Number(recording) === 0) {
     recordingPreview = null;
   }
   mgraphics.redraw();
+}
+
+function snapshot_begin() {
+  takes = [];
+  waveforms = {};
+  waveformViews = {};
 }
 
 function take(id, tapeId, track, start, length, sourceId, sourceStart, sourceLength, selected) {
@@ -158,11 +164,15 @@ function loop(enabled, start, end) {
   loopEndSample = Math.max(loopStartSample, Number(end) || 0);
   mgraphics.redraw();
 }
-function dual(enabled) {
+function dual(enabled, activeMachineId) {
   dualEnabled = Number(enabled) !== 0;
+  var key = String(activeMachineId || "").toUpperCase();
+  if (key === "A" || key === "B") {
+    activeMachineKey = key;
+  }
   mgraphics.redraw();
 }
-function machine(id, playhead, playing, direction, speed, machineLoopEnabled, loopStart, loopEnd) {
+function machine(id, playhead, playing, direction, speed, machineLoopEnabled, loopStart, loopEnd, trackA, trackB) {
   var key = String(id || "").toUpperCase();
   if (key !== "A" && key !== "B") {
     return;
@@ -174,7 +184,8 @@ function machine(id, playhead, playing, direction, speed, machineLoopEnabled, lo
     speed: Math.max(0, Number(speed) || 0),
     loopEnabled: Number(machineLoopEnabled) !== 0,
     loopStartSample: Math.max(0, Number(loopStart) || 0),
-    loopEndSample: Math.max(0, Number(loopEnd) || 0)
+    loopEndSample: Math.max(0, Number(loopEnd) || 0),
+    tracks: [Math.max(0, Math.floor(Number(trackA) || 0)), Math.max(0, Math.floor(Number(trackB) || 0))]
   };
   mgraphics.redraw();
 }
@@ -185,11 +196,13 @@ function grid(bpm, beatsPerBar, beatUnit, mode) {
   gridMode = Math.max(0, Math.min(2, Math.floor(Number(mode) || 0)));
   mgraphics.redraw();
 }
-function transfer(mode, target, sourceMask, phase) {
+function transfer(mode, target, sourceMask, phase, sourceTracksSelectable, active) {
   transferMode = Number(mode) || 0;
   transferTargetTrack = Number(target) || 0;
   transferSourceMask = Number(sourceMask) || 0;
   transferPhase = Number(phase) || 0;
+  transferSourceTracksSelectable = Number(sourceTracksSelectable) !== 0;
+  transferActive = Number(active) !== 0;
   mgraphics.redraw();
 }
 function undo() {}
@@ -480,15 +493,38 @@ function selectTrackAtY(y, metrics) {
 }
 
 function defaultTrackForMachine(key) {
-  return key === "B" ? 2 : 0;
+  var tracks = machineTracks(key);
+  return tracks.length > 0 ? tracks[0] : 0;
+}
+
+function machineTracks(key) {
+  var machineState = machines[key] || {};
+  if (machineState.tracks && machineState.tracks.length >= 2) {
+    return machineState.tracks;
+  }
+  return key === "B" ? [2, 3] : [0, 1];
+}
+
+function machineKeyForTrack(track) {
+  var machineKeys = ["A", "B"];
+  for (var i = 0; i < machineKeys.length; i++) {
+    var key = machineKeys[i];
+    var tracks = machineTracks(key);
+    if (track === tracks[0] || track === tracks[1]) {
+      return key;
+    }
+  }
+  return "";
+}
+
+function machineColor(key) {
+  return key === "B" ? colors.machineB : colors.machineA;
 }
 
 function activeTrackForMachinePoint(key, y, metrics) {
   var lane = trackAtY(y, metrics);
-  if (key === "A" && (lane === 0 || lane === 1)) {
-    return lane;
-  }
-  if (key === "B" && (lane === 2 || lane === 3)) {
+  var tracks = machineTracks(key);
+  if (lane === tracks[0] || lane === tracks[1]) {
     return lane;
   }
   return defaultTrackForMachine(key);
@@ -516,13 +552,7 @@ function machineAtTimelinePoint(y, metrics) {
     }
   }
   var lane = trackAtY(y, metrics);
-  if (lane === 0 || lane === 1) {
-    return "A";
-  }
-  if (lane === 2 || lane === 3) {
-    return "B";
-  }
-  return "";
+  return machineKeyForTrack(lane);
 }
 
 function trackAtY(y, metrics) {
@@ -731,7 +761,7 @@ function paint() {
     fillRoundedRect(timelineX, y, timelineW, laneHeight, 6);
 
     if (dualEnabled) {
-      setColor(lane < 2 ? colors.machineA : colors.machineB);
+      setColor(machineColor(machineKeyForTrack(lane)));
     } else {
       setColor(isActive ? colors.playhead : colors.labelDim);
     }
@@ -764,7 +794,7 @@ function paint() {
     if (clipped.w <= 0) {
       continue;
     }
-    var selected = item.selected || item.id === selectedTakeId;
+    var selected = item.selected;
     var trackMixer = trackMixers[Math.max(0, Math.min(3, item.track))] || {};
     var muted = trackMixer.mute || (anySolo && !trackMixer.solo);
 
@@ -774,12 +804,13 @@ function paint() {
     drawWaveform(waveformData.item, rect, clipped, waveformData.peaks, metrics, selected ? 2 : 0);
 
     if (selected) {
+      var selectedMachineKey = machineKeyForTrack(item.track);
       selectedOutlines.push({
         x: clipped.x,
         y: clipped.y,
         w: clipped.w,
         h: clipped.h,
-        color: dualEnabled ? (item.track < 2 ? colors.machineA : colors.machineB) : colors.selectedStroke
+        color: dualEnabled ? machineColor(selectedMachineKey) : colors.selectedStroke
       });
     }
   }
@@ -818,10 +849,10 @@ function paint() {
   }
 
   if (dualEnabled) {
-    drawDualMachineLoop("A", 0, 1, metrics);
-    drawDualMachineLoop("B", 2, 3, metrics);
-    drawDualMachinePlayhead("A", 0, 1, metrics);
-    drawDualMachinePlayhead("B", 2, 3, metrics);
+    drawDualMachineLoop("A", metrics);
+    drawDualMachineLoop("B", metrics);
+    drawDualMachinePlayhead("A", metrics);
+    drawDualMachinePlayhead("B", metrics);
   }
 
 }
@@ -829,7 +860,8 @@ function paint() {
 function drawDualMachineBar(key, bar, metrics) {
   var machineState = machines[key] || {};
   var loopColor = machineLoopColor(key);
-  setColor(colors.panel);
+  var isActiveMachine = activeMachineKey === key;
+  setColor(isActiveMachine ? [loopColor[0], loopColor[1], loopColor[2], 0.14] : colors.panel);
   fillRoundedRect(metrics.pad, bar.y, metrics.timelineX - metrics.pad - 4, bar.h, 4);
   fillRoundedRect(metrics.timelineX, bar.y, metrics.timelineW, bar.h, 4);
 
@@ -913,11 +945,14 @@ function drawDualGridStepInBar(first, step, y, h, lineHeight, lineWidth, metrics
   mgraphics.stroke();
 }
 
-function drawDualMachineLoop(key, startLane, endLane, metrics) {
+function drawDualMachineLoop(key, metrics) {
   var machineState = machines[key] || {};
   if (!machineState.loopEnabled || machineState.loopEndSample <= machineState.loopStartSample) {
     return;
   }
+  var tracks = machineTracks(key);
+  var startLane = Math.min(tracks[0], tracks[1]);
+  var endLane = Math.max(tracks[0], tracks[1]);
   var y1 = laneYForTrack(startLane, metrics);
   var y2 = laneYForTrack(endLane, metrics) + metrics.laneHeight;
   var color = machineLoopColor(key);
@@ -926,21 +961,24 @@ function drawDualMachineLoop(key, startLane, endLane, metrics) {
 }
 
 function machineLoopColor(key) {
-  var base = key === "A" ? colors.machineA : colors.machineB;
+  var base = machineColor(key);
   return [base[0], base[1], base[2], colors.loop[3]];
 }
 
-function drawDualMachinePlayhead(key, startLane, endLane, metrics) {
+function drawDualMachinePlayhead(key, metrics) {
   var machineState = machines[key] || {};
   var sample = machineState.playheadSample;
   if (sample < viewStartSample || sample > viewEndSample) {
     return;
   }
+  var tracks = machineTracks(key);
+  var startLane = Math.min(tracks[0], tracks[1]);
+  var endLane = Math.max(tracks[0], tracks[1]);
   var x = xFromSample(sample, metrics);
   var machineBar = key === "A" ? metrics.machineBarA : metrics.machineBarB;
   var y1 = machineBar && machineBar.h > 0 ? machineBar.y : laneYForTrack(startLane, metrics);
   var y2 = laneYForTrack(endLane, metrics) + metrics.laneHeight;
-  var color = key === "A" ? colors.machineA : colors.machineB;
+  var color = machineColor(key);
 
   setColor(color);
   mgraphics.set_line_width(machineState.isPlaying ? 3 : 2);
@@ -950,12 +988,12 @@ function drawDualMachinePlayhead(key, startLane, endLane, metrics) {
 }
 
 function drawTransferTrackOutline(lane, x, y, w, h) {
-  if (transferMode <= 0 || transferPhase <= 0) {
+  if (!transferActive) {
     return;
   }
   var isTarget = lane === transferTargetTrack;
   var isSource = (transferSourceMask & (1 << lane)) !== 0;
-  var isSelectableSource = !isTarget && transferPhase < 3;
+  var isSelectableSource = !isTarget && transferSourceTracksSelectable;
   var blinkOn = Math.floor(new Date().getTime() / 260) % 2 === 0;
 
   if (isTarget) {
@@ -965,7 +1003,7 @@ function drawTransferTrackOutline(lane, x, y, w, h) {
     return;
   }
 
-  if (isSource || (isSelectableSource && transferPhase < 3 && blinkOn)) {
+  if (isSource || (isSelectableSource && blinkOn)) {
     setColor(colors.transferSource);
     mgraphics.set_line_width(isSource ? 2 : 1.5);
     strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 6);

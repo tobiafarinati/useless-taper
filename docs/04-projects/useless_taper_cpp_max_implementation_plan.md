@@ -99,6 +99,81 @@ These commands can run outside the audio callback:
 - event polling;
 - optional offline source compaction UI later.
 
+## Current Concrete Layout
+
+The implementation is now split by domain instead of keeping product behavior inside one large `engine.cpp`.
+
+```text
+include/useless_taper_core/engine.hpp
+  public Engine API
+  private operational internals
+
+include/useless_taper_core/engine_constants.hpp
+include/useless_taper_core/engine_types.hpp
+include/useless_taper_core/engine_snapshot_types.hpp
+include/useless_taper_core/project_data.hpp
+  split public constants, shared state types, snapshot schema, and durable project schema
+
+include/useless_taper_core/engine_controller.hpp
+  host-agnostic facade with command methods, cached snapshots, and drainable host events
+
+include/useless_taper_core/project_serializer.hpp
+  reusable durable project byte serializer/deserializer on top of `ProjectData`
+
+src/useless_taper_core/engine.cpp
+  shared helpers and residual core state operations
+
+src/useless_taper_core/engine_controller.cpp
+  host/app-layer facade logic above the core Engine
+
+src/useless_taper_core/engine_transport.cpp
+  transport, seek/play/stop, dual-machine transport, machine focus routing
+
+src/useless_taper_core/engine_loop.cpp
+  transport loop + dual-machine loop editing
+
+src/useless_taper_core/engine_edit.cpp
+  selection, split/lift/drop/join/slide/reverse/gain/normalize
+
+src/useless_taper_core/engine_record.cpp
+  record, overdub, playback/render helpers, live preview inputs
+
+src/useless_taper_core/engine_transfer.cpp
+  bounce/resample selection and transfer state transitions
+
+src/useless_taper_core/engine_snapshot_builder.cpp
+  UI snapshot assembly
+
+src/useless_taper_core/project_serializer.cpp
+  durable project export/restore
+  byte serialization/deserialization
+
+max/externals/useless_taper_tilde.cpp
+  Max message parsing
+  MSP perform glue
+  snapshot emission
+  thin wrapper-side temporary runtime state only
+  current Max host integration via `EngineController`
+
+max/patchers/useless_taper_timeline.js
+  drawing
+  viewport math
+  hit-testing
+  input gesture math that turns pointer movement into engine commands
+```
+
+## Boundary Rules After Refactor
+
+Keep the following ownership rules explicit in future work:
+
+- Add product behavior in the C++ engine first. If the UI needs a fact to render reliably, prefer exposing it in `UiSnapshot` instead of reconstructing it from partial fields in JS.
+- Keep standalone-ready seams explicit: public data schemas and project serialization should remain reusable without Max headers or Max runtime concepts.
+- Prefer integrating hosts through `EngineController` or a future equivalent facade instead of teaching each host to coordinate raw engine calls in its own ad-hoc way.
+- Keep `max/externals/useless_taper_tilde.cpp` mechanical. It may keep short-lived runtime state that exists only to bridge Max/MSP interaction, but it should not own transfer policy, selection policy, or durable edit logic.
+- Keep `max/patchers/useless_taper_timeline.js` focused on rendering and pointer math. It may map coordinates to commands, but it should not maintain a parallel take model or infer durable engine state that can be emitted directly.
+- When a new UI need appears, first ask: "is this view math, wrapper glue, or engine-owned product state?" Put it in the lowest layer that can own it without duplicating behavior.
+- Prefer bounded, render-ready snapshot fields over UI-side heuristics. Recent examples are active machine focus, transfer active/selectable state, and primary selection feedback.
+
 ### JS Oracle
 
 - keep current JS engine as behavior source;

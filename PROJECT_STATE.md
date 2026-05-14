@@ -58,9 +58,12 @@ The visual layer renders engine state only. It must not maintain its own take mo
 Portability rule for UI work:
 
 ```text
-C++ owns behavior and audio: transport, record/play/stop, seek, scrub audio, active track, selection, edit commands, snapshots.
-Portable JS may own view/input math: timeline layout, x-to-sample mapping, lane hit-testing, visual hit-testing.
-Max owns only temporary client wiring: adc/ezdac, buttons, JSUI drawing, and forwarding commands to C++.
+C++ owns behavior and durable UI-facing state: transport, record/play/stop, seek, scrub audio, active track,
+machine focus, selection, transfer state, edit commands, and snapshots.
+Portable JS may own view/input math: timeline layout, x-to-sample mapping, viewport math, lane hit-testing,
+and visual drawing from snapshot data.
+Max owns only temporary client wiring: adc/ezdac, buttons, JSUI drawing, thin file I/O glue, and forwarding
+commands to C++.
 ```
 
 Do not hide durable product behavior inside `.maxpat` patch wiring.
@@ -121,8 +124,22 @@ tools/run_all_tests.sh
 Current C++ core scaffold files:
 
 ```text
+include/useless_taper_core/engine_constants.hpp
+include/useless_taper_core/engine_types.hpp
+include/useless_taper_core/engine_snapshot_types.hpp
+include/useless_taper_core/project_data.hpp
 include/useless_taper_core/engine.hpp
+include/useless_taper_core/engine_controller.hpp
+include/useless_taper_core/project_serializer.hpp
 src/useless_taper_core/engine.cpp
+src/useless_taper_core/engine_controller.cpp
+src/useless_taper_core/engine_transport.cpp
+src/useless_taper_core/engine_loop.cpp
+src/useless_taper_core/engine_edit.cpp
+src/useless_taper_core/engine_record.cpp
+src/useless_taper_core/engine_transfer.cpp
+src/useless_taper_core/engine_snapshot_builder.cpp
+src/useless_taper_core/project_serializer.cpp
 tools/cpp_tests/core_smoke_test.cpp
 tools/cpp_tests/golden_fixture_parity_test.cpp
 tools/run_useless_taper_cpp_tests.sh
@@ -136,6 +153,49 @@ max/patchers/useless_taper_ui_v0.maxpat
 max/package-info.json
 max/old
 vendor/max-sdk
+```
+
+Current architecture layout:
+
+```text
+engine_constants.hpp / engine_types.hpp / engine_snapshot_types.hpp / project_data.hpp
+  -> split public constants, shared state types, UI snapshot schema, and durable project schema
+
+engine.hpp
+  -> public Engine facade plus private operational internals
+
+engine.cpp
+  -> remaining shared helpers and core state mutations not yet split elsewhere
+
+engine_controller.hpp / engine_controller.cpp
+  -> host-agnostic controller facade with commands in, cached snapshots out, and drainable controller events
+
+engine_transport.cpp
+  -> shared transport, dual transport, seek/play/stop, machine focus routing
+
+engine_loop.cpp
+  -> main loop and machine loop ownership/edit flows
+
+engine_edit.cpp
+  -> take selection, split/lift/drop/join/slide/reverse/gain/normalize/edit commands
+
+engine_record.cpp
+  -> record, overdub, playback/render helpers, recording preview generation inputs
+
+engine_transfer.cpp
+  -> bounce/resample transfer state transitions and range helpers
+
+engine_snapshot_builder.cpp
+  -> snapshot and UI snapshot assembly for render-ready state
+
+project_serializer.hpp / project_serializer.cpp
+  -> durable project byte serialization/deserialization and engine project export/restore wiring
+
+max/externals/useless_taper_tilde.cpp
+  -> thin Max wrapper: message parsing, DSP glue, snapshot emission, and host integration through `EngineController`
+
+max/patchers/useless_taper_timeline.js
+  -> JSUI renderer and pointer/view math only; no parallel take/transfer/machine ownership
 ```
 
 The C++ core scaffold currently proves:
@@ -212,6 +272,9 @@ The C++ core scaffold currently proves:
 - C++ project restore validates version, counts, transport, mixer, source audio consistency, take source ranges, duplicate ids, selected take reference, and same-track overlaps before mutating the engine.
 - C++ project restore is covered by round-trip render parity and invalid-restore rollback tests.
 - C++ exposes portable project byte export/restore over the same `ProjectData` schema. The byte container uses an explicit magic/version header and little-endian primitive fields, and corrupted/truncated byte streams are rejected before engine mutation.
+- C++ now exposes portable byte serialization as a standalone `project_serializer` module over `ProjectData`, so durable project encoding/decoding is reusable outside the Max wrapper.
+- C++ now exposes a host-agnostic `EngineController` facade with commands in, cached snapshot access, and drainable controller events, so hosts can integrate the engine without depending on Max-specific messaging patterns.
+- Max now integrates the tape engine through `EngineController` rather than coordinating raw `Engine` mutations directly, so the current host path already follows the standalone-oriented host/app boundary.
 - Max external exposes `save <path>` and `load <path>` as thin file I/O around the portable C++ project byte container. Max does not own the project schema or restore validation. File I/O uses Max `path_frompathname`, `path_createsysfile`, `path_opensysfile`, and `sysfile_*` APIs so Max-style paths such as `Macintosh HD:/Users/...` work.
 - C++/Max supports cumulative region selection across tracks via `select_toggle <takeId>`.
 - C++ `join` now requires two or more selected regions on the same track. Selected regions must be adjacent on the timeline; source-contiguous selections merge by metadata, otherwise the selected span is rendered into one region.
