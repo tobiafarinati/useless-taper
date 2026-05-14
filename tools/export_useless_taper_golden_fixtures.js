@@ -66,6 +66,7 @@ function buildCase(name, setup) {
     tracks: engine.snapshot().tracks,
     loop: engine.snapshot().loop,
     transport: engine.snapshot().transport,
+    dualTape: engine.snapshot().dualTape,
     expectations,
   };
 }
@@ -138,6 +139,35 @@ const cases = [
     engine.setTrackPan(1, 0.5);
     return {
       renderMix: { startSample: 0, lengthSamples: 16, ...roundBuffer(engine.renderMix(0, 16)) },
+    };
+  }),
+
+  buildCase("dual_tape_independent_machine_mix", ({ engine, addSource, addTake }) => {
+    const sourceA = addSource(16, 0);
+    const sourceB = addSource(16, 100);
+    addTake({ track: 0, startSample: 0, lengthSamples: 16, sourceId: sourceA });
+    addTake({ track: 2, startSample: 0, lengthSamples: 16, sourceId: sourceB });
+    engine.setDualMode(true);
+    engine.seekMachine("A", 0);
+    engine.seekMachine("B", 4);
+    return {
+      renderDualMix: { lengthSamples: 6, ...roundBuffer(engine.renderDualMix(6)) },
+    };
+  }),
+
+  buildCase("dual_tape_reverse_and_loop_mix", ({ engine, addSource, addTake }) => {
+    const sourceA = addSource(16, 0);
+    const sourceB = addSource(16, 50);
+    addTake({ track: 0, startSample: 0, lengthSamples: 16, sourceId: sourceA });
+    addTake({ track: 2, startSample: 0, lengthSamples: 16, sourceId: sourceB });
+    engine.setDualMode(true);
+    engine.seekMachine("A", 3);
+    engine.setMachineDirection("A", -1);
+    engine.setMachineLoop("B", 0, 4);
+    engine.machineLoopOn("B");
+    engine.seekMachine("B", 2);
+    return {
+      renderDualMix: { lengthSamples: 6, ...roundBuffer(engine.renderDualMix(6)) },
     };
   }),
 ];

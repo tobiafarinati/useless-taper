@@ -160,6 +160,257 @@ void testTransportLoopWrap() {
   expect(engine.transport().playheadSample == 93, "loop wraps playhead");
 }
 
+void testDualTapeV0TransportSnapshotAndRender() {
+  Engine engine(48000, 100);
+  const int sourceA = addSource(engine, 20);
+  const int sourceB = addSource(engine, 20, 100.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 20, sourceA, 0, 20, &takeId).ok(), "dual A take");
+  expect(engine.createTake(2, 0, 20, sourceB, 0, 20, &takeId).ok(), "dual B take");
+
+  expect(engine.setDualMode(true).ok(), "enable dual");
+  expect(engine.seekMachine('A', 0).ok(), "seek A");
+  expect(engine.seekMachine('B', 10).ok(), "seek B");
+  expect(engine.setMachineSpeed('A', 2.0).ok(), "speed A");
+  expect(engine.setMachineDirection('B', -1).ok(), "direction B");
+  expect(engine.setMachinePlay('A', true).ok(), "play A");
+  expect(engine.setMachinePlay('B', true).ok(), "play B");
+  expect(engine.advanceDualTransport(3).ok(), "advance dual");
+
+  const auto snap = engine.snapshot();
+  expect(snap.dualTape.enabled, "dual snapshot enabled");
+  expect(snap.dualTape.machines[0].playheadSample == 6, "A advanced by speed");
+  expect(snap.dualTape.machines[1].playheadSample == 7, "B advanced reverse");
+
+  const auto rendered = engine.renderDualMix(3);
+  expectNear(rendered.left[0], 113.0f, "dual mix left 0");
+  expectNear(rendered.left[1], 114.0f, "dual mix left 1");
+  expectNear(rendered.left[2], 115.0f, "dual mix left 2");
+  expectNear(rendered.right[0], -113.0f, "dual mix right 0");
+}
+
+void testDualTapeV0ProjectRestore() {
+  Engine engine(48000, 100);
+  expect(engine.setDualMode(true).ok(), "enable dual restore");
+  expect(engine.seekMachine('A', 12).ok(), "seek A restore");
+  expect(engine.setMachineLoop('A', 10, 20, true).ok(), "loop A restore");
+  expect(engine.seekMachine('B', 40).ok(), "seek B restore");
+  expect(engine.setMachineSpeed('B', 0.5).ok(), "speed B restore");
+  expect(engine.setMachineDirection('B', -1).ok(), "direction B restore");
+
+  const ProjectData project = engine.exportProject();
+  Engine restored(48000, 100);
+  expect(restored.restoreProject(project).ok(), "restore dual project");
+  const auto snap = restored.snapshot();
+  expect(snap.dualTape.enabled, "restored dual enabled");
+  expect(snap.dualTape.machines[0].playheadSample == 12, "restored A playhead");
+  expect(snap.dualTape.machines[0].loopEnabled, "restored A loop");
+  expect(snap.dualTape.machines[1].playheadSample == 40, "restored B playhead");
+  expectNear(static_cast<float>(snap.dualTape.machines[1].speed), 0.5f, "restored B speed");
+  expect(snap.dualTape.machines[1].direction == -1, "restored B direction");
+
+  const std::vector<uint8_t> bytes = engine.exportProjectBytes();
+  Engine restoredBytes(48000, 100);
+  expect(restoredBytes.restoreProjectBytes(bytes).ok(), "restore dual project bytes");
+  const auto byteSnap = restoredBytes.snapshot();
+  expect(byteSnap.dualTape.enabled, "byte restored dual enabled");
+  expect(byteSnap.dualTape.machines[0].playheadSample == 12, "byte restored A playhead");
+  expect(byteSnap.dualTape.machines[0].loopEnabled, "byte restored A loop");
+  expect(byteSnap.dualTape.machines[1].playheadSample == 40, "byte restored B playhead");
+  expectNear(static_cast<float>(byteSnap.dualTape.machines[1].speed), 0.5f, "byte restored B speed");
+  expect(byteSnap.dualTape.machines[1].direction == -1, "byte restored B direction");
+}
+
+void testDualTapeV0PlaybackBlockMixesAndAdvancesPlayingMachines() {
+  Engine engine(48000, 100);
+  const int sourceA = addSource(engine, 20);
+  const int sourceB = addSource(engine, 20, 100.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 20, sourceA, 0, 20, &takeId).ok(), "dual block A take");
+  expect(engine.createTake(2, 0, 20, sourceB, 0, 20, &takeId).ok(), "dual block B take");
+  expect(engine.setDualMode(true).ok(), "dual block enable");
+  expect(engine.seekMachine('A', 0).ok(), "dual block seek A");
+  expect(engine.seekMachine('B', 10).ok(), "dual block seek B");
+  expect(engine.setMachinePlay('A', true).ok(), "dual block play A");
+  expect(engine.setMachinePlay('B', false).ok(), "dual block stop B");
+
+  std::vector<float> left(4, -1.0f);
+  std::vector<float> right(4, -1.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 4}).ok(), "dual block process");
+  expectNear(left[0], 0.0f, "dual block A only left 0");
+  expectNear(left[3], 3.0f, "dual block A only left 3");
+  auto snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 4, "dual block advances A");
+  expect(snap.dualTape.machines[1].playheadSample == 10, "dual block leaves stopped B");
+
+  expect(engine.setMachinePlay('B', true).ok(), "dual block play B");
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 2}).ok(), "dual block process both");
+  expectNear(left[0], 114.0f, "dual block A plus B left 0");
+  snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 6, "dual block advances A again");
+  expect(snap.dualTape.machines[1].playheadSample == 12, "dual block advances B");
+}
+
+void testDualTapeGlobalTransportControlsBothMachines() {
+  Engine engine(48000, 100);
+  expect(engine.setDualMode(true).ok(), "dual global enable");
+  expect(engine.setMachinePlay('A', false).ok(), "dual global A initially stopped");
+  expect(engine.setMachinePlay('B', false).ok(), "dual global B initially stopped");
+  expect(engine.play().ok(), "dual global play");
+  auto snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].isPlaying, "dual global play starts A");
+  expect(snap.dualTape.machines[1].isPlaying, "dual global play starts B");
+  expect(engine.setTransportSpeed(2.0).ok(), "dual global speed");
+  snap = engine.snapshot();
+  expectNear(static_cast<float>(snap.dualTape.machines[0].speed), 2.0f, "dual global speed A");
+  expectNear(static_cast<float>(snap.dualTape.machines[1].speed), 2.0f, "dual global speed B");
+  expect(engine.setTransportDirection(-1).ok(), "dual global direction");
+  snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].direction == -1, "dual global direction A");
+  expect(snap.dualTape.machines[1].direction == -1, "dual global direction B");
+  expect(engine.stop().ok(), "dual global stop");
+  snap = engine.snapshot();
+  expect(!snap.dualTape.machines[0].isPlaying, "dual global stop stops A");
+  expect(!snap.dualTape.machines[1].isPlaying, "dual global stop stops B");
+  expect(engine.seekMachine('A', 20).ok(), "dual global stop seek A");
+  expect(engine.seekMachine('B', 30).ok(), "dual global stop seek B");
+  expect(engine.stop().ok(), "dual global stop second press rewinds");
+  snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 0, "dual global stop rewinds A");
+  expect(snap.dualTape.machines[1].playheadSample == 0, "dual global stop rewinds B");
+}
+
+void testDualTapeMachineStopRewindsStoppedMachine() {
+  Engine engine(48000, 100);
+  expect(engine.setDualMode(true).ok(), "dual machine stop enable");
+  expect(engine.seekMachine('A', 25).ok(), "dual machine stop seek A");
+  expect(engine.setMachinePlay('A', true).ok(), "dual machine stop play A");
+  expect(engine.stopMachine('A').ok(), "dual machine stop first press");
+  auto snap = engine.snapshot();
+  expect(!snap.dualTape.machines[0].isPlaying, "dual machine stop stops A");
+  expect(snap.dualTape.machines[0].playheadSample == 25, "dual machine stop first press keeps A playhead");
+  expect(engine.stopMachine('A').ok(), "dual machine stop second press");
+  snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 0, "dual machine stop second press rewinds A");
+}
+
+void testDualTapeInheritsNormalTransportWhenEnabled() {
+  Engine engine(48000, 100);
+  expect(engine.setDualMode(true).ok(), "dual inherit initial enable");
+  expect(engine.setTransportDirection(1).ok(), "dual inherit clear direction");
+  expect(engine.setMachineDirection('A', 1).ok(), "dual inherit clear A");
+  expect(engine.setMachineDirection('B', 1).ok(), "dual inherit clear B");
+  expect(engine.setDualMode(false).ok(), "dual inherit disable");
+  expect(engine.setTransportDirection(-1).ok(), "dual inherit normal reverse");
+  expect(engine.setTransportSpeed(2.0).ok(), "dual inherit normal speed");
+  expect(engine.setDualMode(true).ok(), "dual inherit enable again");
+  const auto snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].direction == -1, "dual inherit reverse A");
+  expect(snap.dualTape.machines[1].direction == -1, "dual inherit reverse B");
+  expectNear(static_cast<float>(snap.dualTape.machines[0].speed), 2.0f, "dual inherit speed A");
+  expectNear(static_cast<float>(snap.dualTape.machines[1].speed), 2.0f, "dual inherit speed B");
+}
+
+void testDualTapeReverseAndEditPlayheadUseMachineState() {
+  Engine engine(100, 2000);
+  expect(engine.setDualMode(true).ok(), "dual edit enable");
+  expect(engine.setMachineDirection('B', -1).ok(), "dual local reverse B");
+  expect(engine.setTransportDirection(-1).ok(), "dual global reverse on");
+  auto snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].direction == -1, "dual global reverse A");
+  expect(snap.dualTape.machines[1].direction == -1, "dual global reverse B");
+  expect(engine.setTransportDirection(1).ok(), "dual global reverse off");
+  snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].direction == 1, "dual global reverse off restores A");
+  expect(snap.dualTape.machines[1].direction == -1, "dual local reverse B remains active");
+
+  const int sourceId = addSource(engine, 200);
+  int takeId = 0;
+  expect(engine.createTake(2, 190, 100, sourceId, 0, 100, &takeId).ok(), "dual edit base take");
+  TapeGrid grid;
+  grid.bpm = 120.0;
+  grid.mode = GridMode::Beat;
+  expect(engine.setTapeGrid(0, grid).ok(), "dual edit grid");
+  expect(engine.setActiveTrack(2).ok(), "dual edit active B track");
+  expect(engine.seek(10).ok(), "dual edit global seek");
+  expect(engine.seekMachine('B', 110).ok(), "dual edit seek B");
+  expect(engine.seekMachine('A', 210).ok(), "dual edit seek A");
+  expect(engine.jumpByGrid(1, GridMode::Beat).ok(), "dual edit jump by grid");
+  snap = engine.snapshot();
+  expect(engine.transport().playheadSample == 10, "dual edit leaves global playhead");
+  expect(snap.dualTape.activeMachineId == 'A', "dual edit active machine follows moved playhead");
+  expect(snap.dualTape.machines[0].playheadSample == 250, "dual edit snaps A playhead to next grid line");
+  expect(snap.dualTape.machines[1].playheadSample == 110, "dual edit leaves B playhead");
+
+  expect(engine.selectTake(takeId).ok(), "dual edit select split take");
+  int leftId = 0;
+  int rightId = 0;
+  expect(engine.splitSelectedAtPlayhead(&leftId, &rightId).ok(), "dual edit split at B playhead");
+  snap = engine.snapshot();
+  const useless_taper::TakeSnapshot* right = nullptr;
+  for (const useless_taper::TakeSnapshot& take : snap.takes) {
+    if (take.id == rightId) {
+      right = &take;
+      break;
+    }
+  }
+  expect(right != nullptr && right->startSample == 250, "dual edit split uses active machine playhead");
+
+  expect(engine.selectTake(rightId).ok(), "dual edit select dropped take");
+  expect(engine.liftSelectedTake().ok(), "dual edit lift");
+  expect(engine.seek(5).ok(), "dual edit global phantom seek");
+  expect(engine.seekMachine('A', 300).ok(), "dual edit visible A drop point");
+  int droppedId = 0;
+  expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "dual edit drop at active machine playhead");
+  snap = engine.snapshot();
+  const useless_taper::TakeSnapshot* dropped = nullptr;
+  for (const useless_taper::TakeSnapshot& take : snap.takes) {
+    if (take.id == droppedId) {
+      dropped = &take;
+      break;
+    }
+  }
+  expect(dropped != nullptr && dropped->track == 2 && dropped->startSample == 300, "dual edit drop uses active machine playhead");
+  expect(snap.dualTape.machines[0].playheadSample == 340, "dual edit drop advances A playhead");
+  expect(snap.dualTape.machines[1].playheadSample == 110, "dual edit drop leaves B playhead");
+  expect(engine.transport().playheadSample == 5, "dual edit drop ignores global phantom");
+}
+
+void testDualTapeRecordingUsesMachineTransportAndLoop() {
+  Engine engine(48000, 100);
+  expect(engine.setDualMode(true).ok(), "dual record enable");
+  expect(engine.seekMachine('A', 30).ok(), "dual record seek A");
+  expect(engine.seekMachine('B', 60).ok(), "dual record seek B");
+  float inputA[3] = {1.0f, 2.0f, 3.0f};
+  int takeId = 0;
+  expect(engine.startRecord(1, 0).ok(), "dual record start A ignores global sample");
+  expect(engine.recordInputBlock({inputA, nullptr, 3}).ok(), "dual record input A");
+  expect(engine.stopRecord(&takeId).ok(), "dual record stop A");
+  auto snap = engine.snapshot();
+  expect(snap.takes.size() == 1, "dual record A creates take");
+  expect(snap.takes[0].track == 1, "dual record A track");
+  expect(snap.takes[0].startSample == 30, "dual record A start");
+  expect(snap.dualTape.machines[0].playheadSample == 33, "dual record advances A playhead");
+  expect(snap.dualTape.machines[1].playheadSample == 60, "dual record leaves B playhead");
+  auto renderedA = engine.renderTrack(1, 30, 3);
+  expectNear(renderedA.left[0], 1.0f, "dual record A render 0");
+  expectNear(renderedA.left[2], 3.0f, "dual record A render 2");
+
+  expect(engine.setMachineLoop('B', 20, 24, true).ok(), "dual record loop B");
+  expect(engine.seekMachine('B', 22).ok(), "dual record seek B loop");
+  float inputB[4] = {4.0f, 5.0f, 6.0f, 7.0f};
+  expect(engine.startRecord(3, 0).ok(), "dual record start B");
+  expect(engine.recordInputBlock({inputB, nullptr, 4}).ok(), "dual record input B");
+  expect(engine.stopRecord(&takeId).ok(), "dual record stop B");
+  snap = engine.snapshot();
+  expect(snap.dualTape.machines[1].playheadSample == 22, "dual record B wraps playhead");
+  auto renderedB = engine.renderTrack(3, 20, 4);
+  expectNear(renderedB.left[0], 6.0f, "dual record B loop render 20");
+  expectNear(renderedB.left[1], 7.0f, "dual record B loop render 21");
+  expectNear(renderedB.left[2], 4.0f, "dual record B loop render 22");
+  expectNear(renderedB.left[3], 5.0f, "dual record B loop render 23");
+}
+
 void testPlaybackBlockMatchesRenderAndAdvances() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 16, 10.0f);
@@ -330,6 +581,35 @@ void testReverseRecordWritesBackwardOntoTimeline() {
   expectNear(playedLeft[0], 1.0f, "reverse-record reverse-playback first sample");
   expectNear(playedLeft[1], 2.0f, "reverse-record reverse-playback second sample");
   expectNear(playedLeft[3], 4.0f, "reverse-record reverse-playback last sample");
+}
+
+void testReverseRecordPreviewWaveformMatchesCommittedOrientation() {
+  Engine engine(48000, 2000);
+  std::vector<float> input(static_cast<size_t>(useless_taper::kWaveformBins), 0.0f);
+  for (int i = 0; i < useless_taper::kWaveformBins; ++i) {
+    input[static_cast<size_t>(i)] = static_cast<float>(i) / static_cast<float>(useless_taper::kWaveformBins - 1);
+  }
+
+  expect(engine.setTransportDirection(-1).ok(), "set reverse preview direction");
+  expect(engine.startRecord(0, 1000).ok(), "start reverse preview record");
+  expect(engine.recordInputBlock({input.data(), nullptr, static_cast<int64_t>(input.size())}).ok(),
+         "reverse preview input");
+
+  const auto preview = engine.uiSnapshot();
+  expect(preview.recordingPreviewValid, "reverse preview valid");
+  expect(preview.recordingPreviewStartSample == 488, "reverse preview starts at live head edge");
+  expect(preview.recordingPreviewLengthSamples == 513, "reverse preview spans live head through start");
+  expectNear(preview.recordingPreviewWaveform[0], 1.0f, "reverse preview first bin is final source end");
+  expectNear(preview.recordingPreviewWaveform[static_cast<size_t>(useless_taper::kWaveformBins - 1)], 0.0f,
+             "reverse preview last bin is final source start");
+
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop reverse preview record");
+  const auto committed = engine.snapshot();
+  expect(committed.takes.size() == 1, "reverse preview commit creates take");
+  expectNear(committed.takes[0].waveform[0], 1.0f, "reverse committed first bin matches preview");
+  expectNear(committed.takes[0].waveform[static_cast<size_t>(useless_taper::kWaveformBins - 1)], 0.0f,
+             "reverse committed last bin matches preview");
 }
 
 void testReverseRecordClampsAtTapeStart() {
@@ -575,6 +855,18 @@ void testGridMetadataJumpAndSplit() {
   expect(engine.gridDivisionStepSamples(7) == 25, "grid division snaps to allowed denominator");
   expect(engine.jumpByGrid(2, GridMode::Beat).ok(), "jump by beat");
   expect(engine.transport().playheadSample == 100, "jump beat position");
+  expect(engine.seek(125).ok(), "seek between grid lines");
+  expect(engine.jumpByGrid(1, GridMode::Beat).ok(), "snap forward by grid");
+  expect(engine.transport().playheadSample == 150, "snap forward lands on next grid line");
+  expect(engine.seek(125).ok(), "seek between grid lines again");
+  expect(engine.jumpByGrid(-1, GridMode::Beat).ok(), "snap backward by grid");
+  expect(engine.transport().playheadSample == 100, "snap backward lands on previous grid line");
+  expect(engine.seek(62).ok(), "seek between division lines");
+  expect(engine.jumpByGridDivision(1, 8).ok(), "snap forward by grid division");
+  expect(engine.transport().playheadSample == 75, "snap forward lands on next division line");
+  expect(engine.seek(62).ok(), "seek between division lines again");
+  expect(engine.jumpByGridDivision(-1, 8).ok(), "snap backward by grid division");
+  expect(engine.transport().playheadSample == 50, "snap backward lands on previous division line");
 
   const int sourceId = addSource(engine, 200);
   int takeId = 0;
@@ -1481,6 +1773,14 @@ int main() {
   testRenderMixAndMixer();
   testSourceTapeTimeMapping();
   testTransportLoopWrap();
+  testDualTapeV0TransportSnapshotAndRender();
+  testDualTapeV0ProjectRestore();
+  testDualTapeV0PlaybackBlockMixesAndAdvancesPlayingMachines();
+  testDualTapeGlobalTransportControlsBothMachines();
+  testDualTapeMachineStopRewindsStoppedMachine();
+  testDualTapeInheritsNormalTransportWhenEnabled();
+  testDualTapeReverseAndEditPlayheadUseMachineState();
+  testDualTapeRecordingUsesMachineTransportAndLoop();
   testPlaybackBlockMatchesRenderAndAdvances();
   testPlaybackBlockStopsAtTapeEnd();
   testPlaybackBlockLoops();
@@ -1491,6 +1791,7 @@ int main() {
   testSetActiveTrack();
   testRecordMultipleBlocksAndMonoInput();
   testReverseRecordWritesBackwardOntoTimeline();
+  testReverseRecordPreviewWaveformMatchesCommittedOrientation();
   testReverseRecordClampsAtTapeStart();
   testVarispeedRecordUsesSourceTapeMapping();
   testHalfSpeedRecordUsesSourceTapeMapping();
@@ -1543,6 +1844,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "67/67 C++ core smoke tests passed\n";
+  std::cout << "76/76 C++ core smoke tests passed\n";
   return 0;
 }

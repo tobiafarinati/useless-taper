@@ -31,6 +31,7 @@ These are the active priorities for the C++/Max product path. The pure JS engine
    - [x] C++/Max viewport-aware waveform requests return peak bins for the visible take range, so waveform detail increases as the timeline zooms in.
    - [x] Max timeline grid density adapts to zoom level so full-tape views show coarse bar multiples and zoomed views reveal finer beats/subdivisions.
    - [x] Manual Max validation for audio import, high-resolution waveform rendering, and zoom-adaptive grid behavior.
+   - [x] Core export behavior exists for single-track export and all-track aligned export, covered by automatic tests.
    - [ ] User-facing export track stems from C++/Max.
    - [ ] User-facing stereo mix/export.
    - [ ] Save/load UX polish: clear controls, sensible default paths, and readable error/status feedback.
@@ -75,6 +76,364 @@ These are the active priorities for the C++/Max product path. The pure JS engine
    - [ ] Break trick distinct from Stop, preserving timing behavior where appropriate.
    - [ ] Reverse trick while rolling, separate from destructive region reverse.
    - [ ] Memo 1 / Memo 2 capture and recall for transport, loop, mixer, tape trick state, active track, and selected tape.
+
+## Open Product Questions
+
+These are the active topics that still need discussion or deeper design before they become implementation tasks.
+
+1. Export and stem workflow.
+   - First file format: WAV only, or WAV plus AIFF.
+   - Export range: recorded content, full tape, loop range, or selected region.
+   - Stem semantics: raw tracks, mixer-applied tracks, or both.
+   - Naming and destination: folder export for T1-T4 plus mix, or separate explicit save dialogs.
+
+2. Stereo mix versus album print.
+   - Offline stereo mix/export can be deterministic and fast.
+   - Realtime album print should capture live speed, reverse, loop tricks, Chop, Break, and manual gestures.
+   - Decide whether album print is only a file export or can become committed tape material.
+
+3. Tape browser and tape switching.
+   - Current core supports 8 tape slots, per-tape loop/grid/mixer/name/style, new tape, erase tape, and restore.
+   - Product UI still needs slot selection, names, active slot feedback, and clear behavior for unsaved changes.
+
+4. Analog module architecture.
+   - Confirm monitor-only versus print/record behavior for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear.
+   - Confirm whether Transport Physics should stay optional or become the default transport once validated.
+   - Define source analog metadata and deterministic seeds before adding audible DSP.
+
+5. Performance controls.
+   - Chop repeat length should likely come from the active grid, but the exact control surface is still open.
+   - Break must be distinct from Stop, especially with loop and optional transport physics.
+   - Memo 1 / Memo 2 need a precise recall scope and behavior for abrupt versus slewed changes.
+
+6. Host and control integration.
+   - Decide clock ownership: internal tape transport first, host-follow mode, or hybrid.
+   - Decide first external mappings for MIDI/key control.
+
+## Functions To Deepen
+
+These are functions/features that exist as roadmap intent, partial core behavior, or product direction, but still need functional design before production implementation.
+
+1. Export / stems / mixdown.
+   - Define Max-facing command names and file-writing behavior.
+   - Decide export range: recorded content, full tape, loop range, selected region, or multiple commands.
+   - Decide stem semantics: raw track audio, mixer-applied stems, mute/solo-aware stems, or separate modes.
+   - Decide folder/file naming and error/status reporting.
+
+2. Album print.
+   - Decide whether album print is offline render, realtime capture, committed tape material, or a separate mode.
+   - Define how album print captures live transport speed, reverse, loop changes, Chop, Break, and manual gestures.
+   - Define whether album print should be undoable if committed back into the tape engine.
+
+3. Tape browser.
+   - Define UI for the 8 existing tape slots.
+   - Define slot names, new tape, erase tape, active slot feedback, and unsaved-change behavior.
+   - Decide whether tape browser lives in the main patcher or a secondary panel.
+
+4. Analog modules.
+   - Define exact audible/behavioral scope of Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear.
+   - Separate monitor path, record path, playback path, and print/generation path behavior.
+   - Define saved state, source analog metadata, deterministic seeds, and validation tests before adding DSP.
+
+5. Chop.
+   - Define repeat divisions from the active grid.
+   - Define phase behavior when transport is looped, reversed, varispeeded, or scrubbed.
+   - Decide whether Chop is live-only first and whether a later print path commits it to tape.
+
+6. Manual tape control / rec-arm.
+   - Define recording while tape movement is controlled by scrub/crank gestures.
+   - Define input monitoring, playhead ownership, interpolation quality, and undo boundaries.
+   - Decide whether manual movement can be captured by album print.
+
+7. Loop tricks.
+   - Define Loop In, Loop Out, and Loop Toggle as performance actions distinct from normal loop editing.
+   - Define timing rules with grid, Chop, reverse, varispeed, and Transport Physics.
+   - Decide whether loop tricks can be printed or only performed live.
+
+8. Break.
+   - Define how Break differs from Stop.
+   - Decide whether the playhead keeps logical timing while audio is interrupted.
+   - Define resume behavior and optional Transport Physics ramping.
+
+9. Reverse trick while rolling.
+   - Keep this distinct from destructive `reverse_region`.
+   - Define whether live reverse toggles instantly, ramps, or follows Transport Physics.
+   - Decide whether reverse trick movement can be captured by resample/album print.
+
+10. Memo 1 / Memo 2.
+   - Define captured state: transport speed/direction, loop, mixer, tape trick state, active track, selected tape, and possibly grid.
+   - Define recall timing: instant, slewed, quantized, or mode-dependent.
+   - Define whether memo recall creates undo history or is performance-only state.
+
+11. Host sync and external control.
+   - Define clock ownership between internal tape transport and host transport.
+   - Define behavior for host play, stop, continue, tempo changes, and song-position jumps.
+   - Define first MIDI/key mappings for transport, reverse, loop, grid jump, and tape tricks.
+
+12. Count-in and metronome.
+   - Define click generation, routing, level, and whether it is saved.
+   - Define alignment between count-in, active grid, and actual record start.
+   - Decide whether count-in follows internal grid or host tempo when synced.
+
+13. Disk-backed storage.
+   - Decide when in-memory source storage becomes insufficient.
+   - Define whether long projects use Max/host-managed buffers, project-local audio files, or a custom disk-backed source store.
+   - Define save/load migration rules before this affects the project byte container.
+
+14. Dual Tape Mode.
+   - Deepen the idea of splitting T1+T2 and T3+T4 into two tape recorders: Machine A and Machine B.
+   - Define whether each machine has independent playhead, speed, reverse, loop, grid, record state, and tape tricks.
+   - Define sync, resync, drift, and A/B print operations.
+   - Define UI grouping for two machines while preserving the physical tape-machine model.
+   - Decide how undo, save/load, bounce, resample, export, and album print behave across two machines.
+
+15. Drift Head / Loose Heads.
+   - Define small per-track or per-machine head drift, phase drift, micro-speed differences, head spread, and stable seeds.
+   - Separate nondestructive Live Drift from committed Drift Print.
+   - Decide whether drift belongs inside the normal machine, Dual Tape Mode, or a separate product mode.
+
+16. Fragment Head / Micro-Splice Head.
+   - Define an alternate tape head that reads tiny fragments around the playhead.
+   - Define amount, size, scatter, freeze, reverse, live behavior, and print behavior.
+   - Keep the model framed as tape/head/micro-splice behavior, not as a generic granular insert effect.
+
+17. Product mode framing.
+   - Deepen whether the long-term product has modes such as Machine, Drift, Dual, and Fragment.
+   - Define what makes a concept mature enough to become a product mode.
+   - Define compatibility with undo, save/load, export, album print, and Max UI complexity.
+
+## Dual Tape Mode Roadmap
+
+Purpose: evolve Dual Tape Mode from a safe prototype into a product-grade two-machine tape workflow. The guiding model is:
+
+```text
+Machine A = T1 + T2
+Machine B = T3 + T4
+```
+
+Dual Tape Mode must feel like two tape recorders, not four independent DAW tracks. It should preserve the existing single-machine 4-track workflow until explicitly enabled.
+
+Implementation order rule:
+
+```text
+1. Specify the Dual Tape behavior for the next version.
+2. Implement and test it first in the pure JS engine oracle.
+3. Export golden fixtures for the agreed behavior.
+4. Port to C++ only after JS behavior is stable.
+5. Add Max diagnostic messages/UI only after C++ parity passes.
+```
+
+Do not implement Dual Tape Mode directly in C++ first. Dual Mode changes the shared-playhead invariant, so JS must define the behavior before the realtime/product core adopts it.
+
+### Dual Tape v0: Model And Playback Prototype
+
+Goal: prove the core model without changing the main Max UI.
+
+- [x] JS oracle: add a mode flag for normal four-track machine versus Dual Tape Mode.
+- [x] JS oracle: define two machine groups: A owns tracks 1-2, B owns tracks 3-4.
+- [x] JS oracle: give each machine independent playhead, play/stop state, speed, reverse, and loop range.
+- [x] Route basic recording through the selected Dual machine transport; keep editing, clipboard, bounce, resample, and export routed through the existing normal mode until explicitly designed.
+- [x] JS oracle: mix Machine A and Machine B into the same stereo output.
+- [x] JS oracle: add debug snapshots that expose both machine transports.
+- [x] Export Dual Tape v0 golden fixtures after the v0 render cases are finalized.
+- [x] Port Dual Tape v0 state/playback/snapshot to C++ after JS behavior is stable.
+
+Automatic tests:
+
+- [x] JS model test: enabling Dual Mode preserves normal transport behavior.
+- [x] JS model test: Machine A playback advances only A playhead; Machine B playback advances only B playhead.
+- [x] JS model test: A and B can play at different speeds and directions.
+- [x] JS model test: A and B loop independently.
+- [x] JS model test: normal four-track mode behavior is unchanged when Dual Mode is off.
+- [x] JS model test: Dual render mixes Machine A and Machine B track groups.
+- [x] JS model test: Dual render uses each machine loop range.
+- [x] JS model test: Dual Mode serializes and restores machine state.
+- [x] C++ test: snapshot exposes independent A/B transport state.
+- [x] C++ test: realtime playback block mixes A+B without advancing stopped machines.
+- [x] Golden fixture: basic A/B independent playback parity between JS and C++.
+
+Manual Max tests:
+
+- [x] Temporary diagnostic messages can start/stop A and B separately.
+- [ ] Record/import simple material on T1/T3 in normal mode, enable Dual Mode, verify A and B play independently.
+- [ ] Verify A and B different speed/reverse settings are audible.
+- [ ] Disable Dual Mode and verify normal four-track transport still works.
+
+### Dual Tape v1: Recording And Basic UI
+
+Goal: make Dual Mode usable as two recorders.
+
+- [ ] Add active machine selection: A or B.
+- [x] Route recording to the active machine's active track within its two-track group.
+- [ ] Define track selection inside a machine: A1/A2 and B1/B2, mapped to T1/T2 and T3/T4.
+- [x] Add minimal Max UI feedback for A/B playheads, play state, speed, reverse, and loop.
+- [x] Decide whether the main timeline shows two playheads or visually grouped machine lanes: Dual Mode hides the global playhead, shows separate A/B playheads, and groups T1+T2 / T3+T4 with left-side machine brackets.
+- [x] Wire Max JSUI Dual loop bars so the top bar controls Machine A loop and the middle bar controls Machine B loop.
+- [x] Make global Play/Stop/Speed/Reverse control both machines when Dual Mode is enabled, while Tape A/B controls remain local.
+- [x] When Dual Mode is enabled from normal mode, inherit the current normal transport speed and reverse state immediately.
+- [x] Keep local A/B reverse state independent from global reverse state; turning global reverse off must not clear a still-enabled per-tape reverse.
+- [x] Route grid jump, split, and drop through the last moved visible A/B machine playhead in Dual Mode instead of the hidden global playhead or only the active track.
+- [x] Make grid jump snap to the previous/next selected grid-division line in normal and Dual Mode instead of preserving the current offset between grid lines.
+- [x] Make general Stop and per-machine Stop rewind A/B playheads to the start on the second press in Dual Mode.
+- [x] Add Dual Mode scrub preview from the active machine group while dragging A/B playheads.
+- [x] Save/load Dual Mode transport state.
+
+Automatic tests:
+
+- [x] JS model test: recording on Machine A cannot create material on T3/T4.
+- [x] JS model test: recording on Machine B cannot create material on T1/T2.
+- [x] JS model test: recording follows the selected machine transport and machine loop.
+- [x] C++ test: record/playback on A and B are isolated.
+- [x] JS/C++ tests: global Play/Stop/Speed/Reverse control both machines in Dual Mode.
+- [x] JS/C++ tests: enabling Dual Mode while normal reverse/speed is active applies that state to both machines immediately.
+- [x] JS/C++ tests: grid jump, split, and drop use the last moved visible machine playhead in Dual Mode, even when the active track belongs to the other machine.
+- [x] JS/C++ tests: grid jump follows the selected grid division.
+- [x] JS/C++ tests: Dual Mode global and per-machine Stop rewind stopped machines on second press.
+- [x] JS/C++ tests: per-machine reverse remains active after global reverse is turned off.
+- [x] C++ test: project save/load preserves Dual Mode enabled state and A/B transports.
+- [ ] Fuzz tests include mode toggles, A/B transport changes, and simple record/play operations.
+
+Manual Max tests:
+
+- [ ] Record on A track 1 and B track 1 independently.
+- [ ] Play A while B is stopped, then B while A is stopped, then both together.
+- [ ] Validate independent reverse and speed controls.
+- [ ] Save/load a Dual Mode project and verify A/B state returns.
+
+### Dual Tape v2: Sync, Drift, And Machine Relationship
+
+Goal: define why two machines are musically useful.
+
+- [ ] Add sync command: align B to A or A to B.
+- [ ] Add resync command while rolling.
+- [ ] Add optional drift offset between machines, initially as deterministic transport/playhead offset rather than analog head instability.
+- [ ] Define whether drift is temporary performance state or saved machine state.
+- [ ] Define what happens when one machine loops and the other does not.
+
+Automatic tests:
+
+- [ ] JS/C++ tests: sync aligns target machine playhead to source machine playhead.
+- [ ] JS/C++ tests: resync while rolling does not corrupt takes or source mappings.
+- [ ] JS/C++ tests: deterministic drift is repeatable after save/load.
+- [ ] JS/C++ tests: independent loop boundaries remain valid after sync/resync.
+
+Manual Max tests:
+
+- [ ] Start A, start B offset, sync B to A and verify audible alignment.
+- [ ] Let A/B drift, then resync while rolling.
+- [ ] Validate looped A against free-running B and free-running A against looped B.
+
+### Multi-track Record Arm
+
+Goal: separate "selected track for editing/navigation" from "track armed for recording" only when the product needs multi-track record.
+
+This is intentionally not part of Dual Tape v1. Current behavior stays simple and tape-like: clicking a track selects it, and record writes to that active track. Record Arm becomes useful when Useless Taper needs simultaneous recording on more than one track.
+
+- [ ] Define record-arm state for T1-T4 that works in normal mode and Dual Mode.
+- [ ] Decide UI affordance for armed tracks without making accidental recording more likely.
+- [ ] Decide whether a single armed track replaces active-track recording or whether both modes can coexist.
+- [ ] Define simultaneous recording semantics for multiple armed tracks in normal mode.
+- [ ] Define simultaneous recording semantics in Dual Mode, including T1/T2 on Machine A and T3/T4 on Machine B.
+- [ ] Extend the core recording model beyond one active recording if multi-track record is approved.
+- [ ] Keep C++ as the source of truth for armed state and recording destinations; Max/JSUI only forwards user intent and renders snapshots.
+
+Automatic tests:
+
+- [ ] JS oracle tests: arming one track records only that track.
+- [ ] JS oracle tests: arming multiple tracks records aligned takes on each armed track.
+- [ ] JS oracle tests: active track editing can change without changing armed tracks if the final UX chooses that separation.
+- [ ] C++ tests: multi-track record creates deterministic take/source metadata and remains undoable.
+- [ ] Dual Mode tests: armed T1/T3 records against Machine A/B playheads correctly.
+
+Manual Max tests:
+
+- [ ] Normal mode: arm T1+T2, record once, verify aligned takes.
+- [ ] Dual Mode: arm one track per machine and verify each records at its machine playhead.
+- [ ] Verify visual arm state is clear and does not conflict with selected track feedback.
+
+### Dual Tape v3: A/B Print Operations
+
+Goal: make two machines printable, not just parallel playback.
+
+- [ ] Define Print A to B and Print B to A.
+- [ ] Define whether print targets one selected destination track or both tracks of the target machine.
+- [ ] Decide whether print captures source machine live speed/reverse/loop/drift.
+- [ ] Preserve destination material outside the printed span.
+- [ ] Make print undoable.
+- [ ] Define interaction with existing bounce/resample so the concepts do not overlap confusingly.
+
+Automatic tests:
+
+- [ ] JS/C++ tests: Print A to B renders A audio into B destination track/range.
+- [ ] JS/C++ tests: Print B to A preserves target edge material.
+- [ ] JS/C++ tests: print captures source reverse/speed state.
+- [ ] JS/C++ tests: undo/redo restores pre-print and post-print layouts/audio.
+- [ ] Golden fixture: A/B print parity for simple speed/reverse cases.
+
+Manual Max tests:
+
+- [ ] Print A into B and verify waveform/audio result.
+- [ ] Print B into A over existing target material and verify edge preservation.
+- [ ] Undo/redo printed machine transfer.
+- [ ] Save/load after print and verify rendered material persists.
+
+### Dual Tape v4: Editing, Clipboard, Export, And Album Print
+
+Goal: integrate Dual Mode with the rest of the product.
+
+- [ ] Define whether selection can span both machines.
+- [ ] Define lift/drop behavior within one machine and across machines.
+- [ ] Define join/reverse/normalize/gain behavior in Dual Mode.
+- [ ] Define stems export for Machine A and Machine B.
+- [ ] Define stereo export while A/B have independent playheads.
+- [ ] Define album print capture of A/B machine performance.
+- [ ] Define UI status/error feedback for invalid cross-machine operations.
+
+Automatic tests:
+
+- [ ] JS/C++ tests: single-machine edits work with A/B independent transports.
+- [ ] JS/C++ tests: invalid cross-machine edits fail without mutation.
+- [ ] JS/C++ tests: allowed cross-machine drop/print operations preserve source/tape mapping.
+- [ ] JS/C++ tests: export stems/mix are deterministic with independent A/B playheads.
+- [ ] JS/C++ tests: album print captures A/B transport changes when that feature exists.
+
+Manual Max tests:
+
+- [ ] Select/edit material in A without affecting B.
+- [ ] Select/edit material in B without affecting A.
+- [ ] Attempt invalid cross-machine edits and verify readable feedback.
+- [ ] Export A/B stems and stereo mix from a Dual Mode project.
+- [ ] Album-print a short A/B performance if album print exists.
+
+### Dual Tape vFinal: Product Readiness
+
+Goal: Dual Mode is no longer a tech demo.
+
+- [ ] Dual Mode has a clear UI entry/exit that does not surprise normal four-track users.
+- [ ] The timeline clearly communicates two machines, two playheads, and grouped tracks.
+- [ ] Save/load, undo/redo, export, print, and package install all work in Dual Mode.
+- [ ] Manual validation covers normal mode after Dual Mode sessions to catch regressions.
+- [ ] Documentation explains Dual Mode as two tape machines, not independent clip launching.
+
+Automatic regression suite:
+
+- [x] Full JS engine tests pass with Dual Mode tests included.
+- [ ] JS fuzz includes normal mode and Dual Mode transitions.
+- [ ] C++ smoke tests cover A/B transport, record, save/load, edit-playhead routing, print, and export.
+- [ ] Golden fixtures cover at least one normal project and one Dual Mode project.
+- [x] Max external builds after current Dual Mode message additions.
+
+Manual release checklist:
+
+- [ ] New empty project in normal mode.
+- [ ] Existing normal project loaded after Dual Mode code changes.
+- [ ] Dual Mode recording on A and B.
+- [ ] Independent A/B playback with speed, reverse, and loop.
+- [ ] Sync/resync/drift if enabled.
+- [ ] A/B print if enabled.
+- [ ] Save/load Dual project.
+- [ ] Export Dual project.
+- [ ] Disable Dual Mode and confirm normal four-track workflow still behaves correctly.
 
 ## Phase 0: Specification
 
@@ -307,6 +666,7 @@ Recording over a take sounds like overdub and leaves editable take boundaries.
 - [x] C++/Max realtime varispeed playback interpolation.
 - [x] Manual Max validation of reverse playback and continuous varispeed playback.
 - [x] C++/Max reverse recording behavior.
+- [x] C++ recording preview waveform uses the committed take orientation during reverse recording.
 - [x] C++/Max varispeed recording source/tape-time mapping.
 - [x] C++/Max reverse and varispeed changes while recording.
 - [x] C++/Max dynamic varispeed recording commits as one interpolated rendered region instead of micro-regions.
@@ -370,9 +730,10 @@ The tape behaves as a 4-track machine.
 - [x] Pure JS import audio into tape as source + take.
 - [x] Pure JS import replace/refuse overlap policy.
 - [x] Pure JS import undo restores previous tape state.
-- [ ] User-facing C++/Max audio import.
+- [x] User-facing C++/Max audio import.
 - [x] Pure JS export four tape tracks.
 - [x] Pure JS trim exported tape tracks to actual recorded content length.
+- [x] Core single-track and all-track export behavior is covered by automatic tests.
 - [ ] User-facing C++/Max track stem export.
 - [ ] User-facing C++/Max stereo mix export.
 - [ ] Optional album stereo print.

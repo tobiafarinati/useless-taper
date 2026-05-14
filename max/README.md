@@ -48,16 +48,30 @@ Current verified local output:
 build/max/externals/useless.taper~.mxo
 ```
 
+Important: this output is not necessarily the bundle Max loads from the local package.
+Manual Max validation must use the installed/copy target below.
+
 For local Max loading, use:
 
 ```text
 tools/build_max_external.sh
 ```
 
-This builds the external and creates:
+This builds the external and copies it to:
 
 ```text
-max/externals/useless.taper~.mxo -> build/max/externals/useless.taper~.mxo
+max/externals/useless.taper~.mxo
+```
+
+`tools/run_all_tests.sh` is not enough before manual Max testing after external changes:
+it verifies the core and builds under `build/max`, but it does not install/copy the bundle
+that the Max package loads. After `tools/build_max_external.sh`, quit Max completely with
+`Cmd+Q` before reopening the patcher because Max can keep an old external class in memory.
+
+When in doubt, verify the loaded-target bundle contains the expected message or diagnostic:
+
+```text
+strings max/externals/useless.taper~.mxo/Contents/MacOS/useless.taper~ | rg "expected_text"
 ```
 
 This scaffold is intentionally separated from the normal C++ core tests.
@@ -137,6 +151,20 @@ import_buffer <buffer~ name>
   legacy/dev bridge that copies mono/stereo audio from a Max buffer into the C++ core at the active track/playhead
 request_waveform <takeId> <visibleStart> <visibleLength> <binCount>
   asks C++ for viewport-resolution peak data; the external replies with `waveform_view`
+dual <0|1>
+  diagnostic Dual Tape Mode switch; when enabled, T1-T2 are Machine A and T3-T4 are Machine B
+machine_play <A|B> <0|1>
+  diagnostic per-machine play/stop for Dual Tape Mode
+machine_seek <A|B> <sample>
+  diagnostic per-machine seek for Dual Tape Mode
+machine_speed <A|B> <speed>
+  diagnostic per-machine speed for Dual Tape Mode
+machine_direction <A|B> <-1|1>
+  diagnostic per-machine direction for Dual Tape Mode
+machine_reverse <A|B> <0|1>
+  diagnostic per-machine reverse toggle for Dual Tape Mode
+machine_loop <A|B> <0|1> <start> <end>
+  diagnostic per-machine loop range for Dual Tape Mode
 ```
 
 Initial signal behavior:

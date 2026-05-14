@@ -1560,8 +1560,16 @@ test("jumpByGrid moves by beat and bar using tape grid metadata", () => {
   assert.strictEqual(engine.gridStepSamples("beat"), 50);
   assert.strictEqual(engine.gridStepSamples("bar"), 150);
   assert.strictEqual(engine.jumpByGrid(2, "beat"), 100);
-  assert.strictEqual(engine.jumpByGrid(1, "bar"), 250);
-  assert.strictEqual(engine.jumpByGrid(-1, "beat"), 200);
+  assert.strictEqual(engine.jumpByGrid(1, "bar"), 150);
+  assert.strictEqual(engine.jumpByGrid(-1, "beat"), 100);
+  engine.seek(125);
+  assert.strictEqual(engine.jumpByGrid(1, "beat"), 150);
+  engine.seek(125);
+  assert.strictEqual(engine.jumpByGrid(-1, "beat"), 100);
+  engine.seek(62);
+  assert.strictEqual(engine.jumpByGridDivision(1, 8), 75);
+  engine.seek(62);
+  assert.strictEqual(engine.jumpByGridDivision(-1, 8), 50);
 });
 
 test("jumpByGrid uses per-tape grid metadata", () => {
@@ -1572,6 +1580,283 @@ test("jumpByGrid uses per-tape grid metadata", () => {
   engine.selectTape(1);
   assert.strictEqual(engine.gridStepSamples(), 100);
   assert.strictEqual(engine.jumpByGrid(1), 100);
+});
+
+test("Dual Tape Mode v0 is opt-in and preserves normal transport behavior", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.seek(10);
+  engine.play();
+  assert.strictEqual(engine.advanceTransport(5), 15);
+  assert.strictEqual(engine.snapshot().dualTape.enabled, false);
+  engine.setDualMode(true);
+  assert.strictEqual(engine.snapshot().dualTape.enabled, true);
+  assert.strictEqual(engine.advanceTransport(5), 20);
+  assert.strictEqual(engine.snapshot().transport.playheadSample, 20);
+});
+
+test("Dual Tape Mode v0 advances Machine A and B playheads independently", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 0);
+  engine.seekMachine("B", 50);
+  engine.playMachine("A");
+  assert.strictEqual(engine.advanceMachineTransport("A", 10), 10);
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, 50);
+  engine.playMachine("B");
+  engine.setMachineDirection("B", -1);
+  assert.strictEqual(engine.advanceMachineTransport("B", 7), 43);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 10);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 43);
+});
+
+test("Dual Tape Mode v0 supports different machine speeds and directions", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.setMachineSpeed("A", 2);
+  engine.setMachineSpeed("B", 0.5);
+  engine.setMachineDirection("B", -1);
+  engine.seekMachine("A", 0);
+  engine.seekMachine("B", 20);
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(4);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 8);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 18);
+});
+
+test("Dual Tape Mode global transport controls both machines", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.stopMachine("A");
+  engine.stopMachine("B");
+  assert.strictEqual(engine.play(), true);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.isPlaying, true);
+  assert.strictEqual(snap.dualTape.machines.B.isPlaying, true);
+  engine.setSpeed(2);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.speed, 2);
+  assert.strictEqual(snap.dualTape.machines.B.speed, 2);
+  engine.setDirection(-1);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.direction, -1);
+  assert.strictEqual(snap.dualTape.machines.B.direction, -1);
+  assert.strictEqual(engine.stop(), false);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.isPlaying, false);
+  assert.strictEqual(snap.dualTape.machines.B.isPlaying, false);
+  engine.seekMachine("A", 20);
+  engine.seekMachine("B", 30);
+  assert.strictEqual(engine.stop(), false);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 0);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 0);
+});
+
+test("Dual Tape Mode specific stop rewinds a stopped machine on second press", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 25);
+  engine.playMachine("A");
+  assert.strictEqual(engine.stopMachine("A"), false);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.isPlaying, false);
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 25);
+  assert.strictEqual(engine.stopMachine("A"), false);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 0);
+});
+
+test("Dual Tape Mode inherits normal transport direction and speed when enabled", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.setDirection(1);
+  engine.setMachineDirection("A", 1);
+  engine.setMachineDirection("B", 1);
+  engine.setDualMode(false);
+  engine.setDirection(-1);
+  engine.setSpeed(2);
+  engine.setDualMode(true);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.direction, -1);
+  assert.strictEqual(snap.dualTape.machines.B.direction, -1);
+  assert.strictEqual(snap.dualTape.machines.A.speed, 2);
+  assert.strictEqual(snap.dualTape.machines.B.speed, 2);
+});
+
+test("Dual Tape Mode keeps per-machine reverse active when global reverse turns off", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.setMachineDirection("B", -1);
+  engine.setDirection(-1);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.direction, -1);
+  assert.strictEqual(snap.dualTape.machines.B.direction, -1);
+  engine.setDirection(1);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.direction, 1);
+  assert.strictEqual(snap.dualTape.machines.B.direction, -1);
+});
+
+test("Dual Tape Mode edit commands use the visible machine playhead", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 100, tapeLengthSamples: 2000 });
+  const sid = source(engine, 200);
+  const splitId = engine.createTake({ track: 2, startSample: 190, lengthSamples: 100, sourceId: sid });
+  engine.setTapeGrid(0, { bpm: 120, grid: "beat" });
+  engine.setDualMode(true);
+  engine.selectTrack(2);
+  engine.seek(10);
+  engine.seekMachine("B", 110);
+  engine.seekMachine("A", 210);
+
+  assert.strictEqual(engine.jumpByGrid(1, "beat"), 250);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.transport.playheadSample, 10);
+  assert.strictEqual(snap.dualTape.activeMachineId, "A");
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 250);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 110);
+
+  engine.selectTake(splitId);
+  const [, rightId] = engine.splitAtPlayhead();
+  snap = engine.snapshot();
+  const right = snap.takes.find((take) => take.id === rightId);
+  assert.strictEqual(right.startSample, 250);
+
+  engine.selectTake(rightId);
+  engine.liftSelection();
+  engine.seek(5);
+  engine.seekMachine("A", 300);
+  const [droppedId] = engine.dropAtPlayhead();
+  snap = engine.snapshot();
+  const dropped = snap.takes.find((take) => take.id === droppedId);
+  assert.strictEqual(dropped.track, 2);
+  assert.strictEqual(dropped.startSample, 300);
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 340);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 110);
+  assert.strictEqual(snap.transport.playheadSample, 5);
+});
+
+test("Dual Tape Mode v0 loops Machine A and B independently", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.setMachineLoop("A", 10, 20);
+  engine.machineLoopOn("A");
+  engine.seekMachine("A", 18);
+  engine.seekMachine("B", 18);
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(5);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 13);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 23);
+});
+
+test("Dual Tape Mode v0 renders Machine A and B track groups into one mix", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  const aSource = source(engine, 20, 0);
+  const bSource = constantSource(engine, 20, 10, 20);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 20, sourceId: aSource });
+  engine.createTake({ track: 2, startSample: 0, lengthSamples: 20, sourceId: bSource });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 0);
+  engine.seekMachine("B", 5);
+  const rendered = engine.renderDualMix(4);
+  assertArrayClose(rendered.left, [10, 11, 12, 13]);
+  assertArrayClose(rendered.right, [20, 19, 18, 17]);
+});
+
+test("Dual Tape Mode v0 render uses each machine loop range", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  const aSource = source(engine, 20, 0);
+  const bSource = constantSource(engine, 20, 10, 10);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 20, sourceId: aSource });
+  engine.createTake({ track: 2, startSample: 0, lengthSamples: 20, sourceId: bSource });
+  engine.setDualMode(true);
+  engine.setMachineLoop("A", 0, 2);
+  engine.machineLoopOn("A");
+  engine.seekMachine("A", 1);
+  engine.seekMachine("B", 0);
+  const rendered = engine.renderDualMix(4);
+  assertArrayClose(rendered.left, [11, 10, 11, 10]);
+  assertArrayClose(rendered.right, [9, 10, 9, 10]);
+});
+
+test("Dual Tape Mode v0 serializes and restores machine state", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 12);
+  engine.seekMachine("B", 40);
+  engine.setMachineSpeed("B", 0.5);
+  engine.setMachineDirection("B", -1);
+  engine.setMachineLoop("A", 10, 20);
+  engine.machineLoopOn("A");
+  const restored = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  restored.restoreProject(engine.serializeProject());
+  const snap = restored.snapshot();
+  assert.strictEqual(snap.dualTape.enabled, true);
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 12);
+  assert.strictEqual(snap.dualTape.machines.A.loop.enabled, true);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 40);
+  assert.strictEqual(snap.dualTape.machines.B.speed, 0.5);
+  assert.strictEqual(snap.dualTape.machines.B.direction, -1);
+});
+
+test("Dual Tape Mode recording on T1/T2 uses Machine A playhead only", () => {
+  const engine = makeEngine();
+  engine.setDualMode(true);
+  engine.seekMachine("A", 30);
+  engine.seekMachine("B", 80);
+  engine.startRecord({ track: 1 });
+  engine.recordSamples([1, 2, 3]);
+  const takeId = engine.stopRecord();
+  const take = engine.getTake(takeId);
+  const snap = engine.snapshot();
+  assert.strictEqual(take.track, 1);
+  assert.strictEqual(take.startSample, 30);
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 33);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 80);
+  assertArrayClose(engine.renderTrack(1, 30, 3).left, [1, 2, 3]);
+  assertArrayClose(engine.renderTrack(2, 30, 3).left, [0, 0, 0]);
+});
+
+test("Dual Tape Mode recording on T3/T4 uses Machine B playhead only", () => {
+  const engine = makeEngine();
+  engine.setDualMode(true);
+  engine.seekMachine("A", 10);
+  engine.seekMachine("B", 60);
+  engine.startRecord({ track: 2 });
+  engine.recordSamples([4, 5]);
+  const takeId = engine.stopRecord();
+  const take = engine.getTake(takeId);
+  const snap = engine.snapshot();
+  assert.strictEqual(take.track, 2);
+  assert.strictEqual(take.startSample, 60);
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 10);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 62);
+  assertArrayClose(engine.renderTrack(2, 60, 2).left, [4, 5]);
+  assertArrayClose(engine.renderTrack(0, 60, 2).left, [0, 0]);
+});
+
+test("Dual Tape Mode recording follows independent machine loop", () => {
+  const engine = makeEngine();
+  engine.setDualMode(true);
+  engine.setMachineLoop("B", 20, 24);
+  engine.machineLoopOn("B");
+  engine.seekMachine("B", 22);
+  engine.startRecord({ track: 3 });
+  engine.recordSamples([1, 2, 3, 4]);
+  engine.stopRecord();
+  const snap = engine.snapshot();
+  const recorded = snap.takes.filter((take) => take.track === 3).sort((a, b) => a.startSample - b.startSample);
+  assert.strictEqual(recorded.length, 2);
+  assert.strictEqual(recorded[0].startSample, 20);
+  assert.strictEqual(recorded[0].lengthSamples, 2);
+  assert.strictEqual(recorded[1].startSample, 22);
+  assert.strictEqual(recorded[1].lengthSamples, 2);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 22);
+  assertArrayClose(engine.renderTrack(3, 20, 4).left, [3, 4, 1, 2]);
 });
 
 let passed = 0;

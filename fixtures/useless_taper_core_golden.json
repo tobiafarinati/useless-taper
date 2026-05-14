@@ -62,6 +62,47 @@
         "decelerationPerSample": 0.02,
         "selectedTakeId": -1
       },
+      "dualTape": {
+        "enabled": false,
+        "globalDirection": 1,
+        "activeMachineId": "A",
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
       "expectations": {
         "snapshotTakeCount": 0,
         "renderMix": {
@@ -366,6 +407,47 @@
         "decelerationPerSample": 0.02,
         "selectedTakeId": -1
       },
+      "dualTape": {
+        "enabled": false,
+        "globalDirection": 1,
+        "activeMachineId": "A",
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
       "expectations": {
         "readAt": [
           {
@@ -563,6 +645,47 @@
         "decelerationPerSample": 0.02,
         "selectedTakeId": -1
       },
+      "dualTape": {
+        "enabled": false,
+        "globalDirection": 1,
+        "activeMachineId": "A",
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
       "expectations": {
         "renderMix": {
           "startSample": 0,
@@ -682,6 +805,47 @@
         "decelerationPerSample": 0.02,
         "selectedTakeId": -1
       },
+      "dualTape": {
+        "enabled": false,
+        "globalDirection": 1,
+        "activeMachineId": "A",
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
       "expectations": {
         "renderTrack": {
           "track": 0,
@@ -760,6 +924,47 @@
         "accelerationPerSample": 0.01,
         "decelerationPerSample": 0.02,
         "selectedTakeId": -1
+      },
+      "dualTape": {
+        "enabled": false,
+        "globalDirection": 1,
+        "activeMachineId": "A",
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
       },
       "expectations": {
         "playheadSample": 93
@@ -1000,6 +1205,47 @@
         "decelerationPerSample": 0.02,
         "selectedTakeId": -1
       },
+      "dualTape": {
+        "enabled": false,
+        "globalDirection": 1,
+        "activeMachineId": "A",
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
       "expectations": {
         "renderMix": {
           "startSample": 0,
@@ -1039,6 +1285,474 @@
             -0.178986404,
             -0.096866744,
             0
+          ]
+        }
+      }
+    },
+    {
+      "name": "dual_tape_independent_machine_mix",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [
+        {
+          "id": 1,
+          "left": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "right": [
+            0,
+            -1,
+            -2,
+            -3,
+            -4,
+            -5,
+            -6,
+            -7,
+            -8,
+            -9,
+            -10,
+            -11,
+            -12,
+            -13,
+            -14,
+            -15
+          ]
+        },
+        {
+          "id": 2,
+          "left": [
+            100,
+            101,
+            102,
+            103,
+            104,
+            105,
+            106,
+            107,
+            108,
+            109,
+            110,
+            111,
+            112,
+            113,
+            114,
+            115
+          ],
+          "right": [
+            -100,
+            -101,
+            -102,
+            -103,
+            -104,
+            -105,
+            -106,
+            -107,
+            -108,
+            -109,
+            -110,
+            -111,
+            -112,
+            -113,
+            -114,
+            -115
+          ]
+        }
+      ],
+      "takes": [
+        {
+          "id": 1,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 0,
+          "lengthSamples": 16,
+          "sourceId": 1,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 16,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 2,
+          "active": true,
+          "tapeId": 0,
+          "track": 2,
+          "startSample": 0,
+          "lengthSamples": 16,
+          "sourceId": 2,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 16,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        }
+      ],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "dualTape": {
+        "enabled": true,
+        "globalDirection": 1,
+        "activeMachineId": "B",
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 4,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
+      "expectations": {
+        "renderDualMix": {
+          "lengthSamples": 6,
+          "left": [
+            104,
+            106,
+            108,
+            110,
+            112,
+            114
+          ],
+          "right": [
+            -104,
+            -106,
+            -108,
+            -110,
+            -112,
+            -114
+          ]
+        }
+      }
+    },
+    {
+      "name": "dual_tape_reverse_and_loop_mix",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [
+        {
+          "id": 1,
+          "left": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "right": [
+            0,
+            -1,
+            -2,
+            -3,
+            -4,
+            -5,
+            -6,
+            -7,
+            -8,
+            -9,
+            -10,
+            -11,
+            -12,
+            -13,
+            -14,
+            -15
+          ]
+        },
+        {
+          "id": 2,
+          "left": [
+            50,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65
+          ],
+          "right": [
+            -50,
+            -51,
+            -52,
+            -53,
+            -54,
+            -55,
+            -56,
+            -57,
+            -58,
+            -59,
+            -60,
+            -61,
+            -62,
+            -63,
+            -64,
+            -65
+          ]
+        }
+      ],
+      "takes": [
+        {
+          "id": 1,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 0,
+          "lengthSamples": 16,
+          "sourceId": 1,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 16,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 2,
+          "active": true,
+          "tapeId": 0,
+          "track": 2,
+          "startSample": 0,
+          "lengthSamples": 16,
+          "sourceId": 2,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 16,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        }
+      ],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "dualTape": {
+        "enabled": true,
+        "globalDirection": 1,
+        "activeMachineId": "B",
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 3,
+            "isPlaying": false,
+            "direction": -1,
+            "localDirection": -1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 2,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": true,
+              "startSample": 0,
+              "endSample": 4
+            }
+          }
+        }
+      },
+      "expectations": {
+        "renderDualMix": {
+          "lengthSamples": 6,
+          "left": [
+            55,
+            55,
+            51,
+            51,
+            52,
+            53
+          ],
+          "right": [
+            -55,
+            -55,
+            -51,
+            -51,
+            -52,
+            -53
           ]
         }
       }

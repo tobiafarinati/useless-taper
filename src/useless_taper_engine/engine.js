@@ -103,6 +103,31 @@ function defaultRecordControls() {
   };
 }
 
+function defaultDualMachineState(id, tracks) {
+  return {
+    id,
+    tracks: tracks.slice(),
+    playheadSample: 0,
+    isPlaying: false,
+    direction: 1,
+    localDirection: 1,
+    speed: 1,
+    loop: defaultLoopState(),
+  };
+}
+
+function defaultDualTapeState() {
+  return {
+    enabled: false,
+    globalDirection: 1,
+    activeMachineId: "A",
+    machines: {
+      A: defaultDualMachineState("A", [0, 1]),
+      B: defaultDualMachineState("B", [2, 3]),
+    },
+  };
+}
+
 class UselessTaperEngine {
   constructor(options = {}) {
     this.sampleRate = options.sampleRate || DEFAULT_SAMPLE_RATE;
@@ -151,6 +176,7 @@ class UselessTaperEngine {
     };
     this.trackState = defaultTrackState();
     this.recordControls = defaultRecordControls();
+    this.dualTape = defaultDualTapeState();
     this.recording = null;
     this.undoStack = [];
     this.redoStack = [];
@@ -399,6 +425,15 @@ class UselessTaperEngine {
       if (!Number.isFinite(value) || value <= 0) {
         throw new EngineError(ErrorCodes.INVALID_COMMAND, "speed must be positive");
       }
+      if (this.dualTape.enabled) {
+        this.dualTape.machines.A.speed = value;
+        this.dualTape.machines.B.speed = value;
+        this.transport.targetSpeed = value;
+        this.transport.speed = value;
+        this.transport.actualSpeed = value;
+        this.emit("dual_tape_changed", {});
+        return;
+      }
       this.transport.targetSpeed = value;
       if (!this.transport.physicsEnabled) {
         this.transport.speed = value;
@@ -439,9 +474,214 @@ class UselessTaperEngine {
       if (value !== 1 && value !== -1) {
         throw new EngineError(ErrorCodes.INVALID_COMMAND, "direction must be 1 or -1");
       }
+      if (this.dualTape.enabled) {
+        this.dualTape.globalDirection = value;
+        this.syncDualMachineDirections();
+        this.transport.direction = value;
+        this.emit("dual_tape_changed", {});
+        return;
+      }
       this.transport.direction = value;
       this.emit("transport_changed", {});
     }, { destructive: false });
+  }
+
+  setDualMode(enabled) {
+    return this.transact("set_dual_mode", () => {
+      this.dualTape.enabled = Boolean(enabled);
+      if (this.dualTape.enabled) {
+        this.dualTape.globalDirection = this.transport.direction;
+        this.dualTape.machines.A.speed = this.transport.actualSpeed;
+        this.dualTape.machines.B.speed = this.transport.actualSpeed;
+        this.syncDualMachineDirections();
+      }
+      this.emit("dual_tape_changed", { enabled: this.dualTape.enabled });
+      return this.dualTape.enabled;
+    }, { destructive: false });
+  }
+
+  machine(machineId) {
+    const id = String(machineId || "").toUpperCase();
+    const machine = this.dualTape.machines[id];
+    if (!machine) throw new EngineError(ErrorCodes.INVALID_COMMAND, `invalid dual tape machine ${machineId}`);
+    return machine;
+  }
+
+  machineForTrack(track) {
+    this.assertTrack(track);
+    return track < 2 ? this.machine("A") : this.machine("B");
+  }
+
+  setMachinePlay(machineId, playing) {
+    return this.transact("set_machine_play", () => {
+      const machine = this.machine(machineId);
+      machine.isPlaying = Boolean(playing);
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return machine.isPlaying;
+    }, { destructive: false });
+  }
+
+  playMachine(machineId) {
+    return this.setMachinePlay(machineId, true);
+  }
+
+  stopMachine(machineId) {
+    return this.transact("stop_machine", () => {
+      const machine = this.machine(machineId);
+      if (machine.isPlaying) {
+        machine.isPlaying = false;
+      } else {
+        machine.playheadSample = 0;
+      }
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return machine.isPlaying;
+    }, { destructive: false });
+  }
+
+  seekMachine(machineId, sample) {
+    return this.transact("seek_machine", () => {
+      const machine = this.machine(machineId);
+      this.dualTape.activeMachineId = machine.id;
+      machine.playheadSample = this.clampToTape(Math.trunc(sample));
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return machine.playheadSample;
+    }, { destructive: false });
+  }
+
+  activeEditMachine() {
+    if (!this.dualTape.enabled) return null;
+    return this.machine(this.dualTape.activeMachineId || (this.transport.activeTrack < 2 ? "A" : "B"));
+  }
+
+  editPlayheadSample() {
+    const machine = this.activeEditMachine();
+    return machine ? machine.playheadSample : this.transport.playheadSample;
+  }
+
+  setEditPlayheadSample(sample) {
+    const value = this.clampToTape(Math.trunc(sample));
+    const machine = this.activeEditMachine();
+    if (machine) {
+      machine.playheadSample = value;
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return machine.playheadSample;
+    }
+    this.transport.playheadSample = value;
+    this.emit("transport_changed", {});
+    return this.transport.playheadSample;
+  }
+
+  syncDualMachineDirections() {
+    const globalReverse = this.dualTape.globalDirection < 0;
+    for (const machine of [this.dualTape.machines.A, this.dualTape.machines.B]) {
+      machine.direction = globalReverse || machine.localDirection < 0 ? -1 : 1;
+    }
+  }
+
+  setMachineSpeed(machineId, speed) {
+    return this.transact("set_machine_speed", () => {
+      const machine = this.machine(machineId);
+      const value = Number(speed);
+      if (!Number.isFinite(value) || value <= 0) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "machine speed must be positive");
+      }
+      machine.speed = value;
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return machine.speed;
+    }, { destructive: false });
+  }
+
+  setMachineDirection(machineId, direction) {
+    return this.transact("set_machine_direction", () => {
+      const machine = this.machine(machineId);
+      const value = Number(direction);
+      if (value !== 1 && value !== -1) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "machine direction must be 1 or -1");
+      }
+      machine.localDirection = value;
+      this.syncDualMachineDirections();
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return machine.direction;
+    }, { destructive: false });
+  }
+
+  setMachineLoop(machineId, startSample, endSample) {
+    return this.transact("set_machine_loop", () => {
+      const machine = this.machine(machineId);
+      const start = Math.trunc(startSample);
+      const end = Math.trunc(endSample);
+      if (start < 0 || end <= start || end > this.getTape(this.transport.activeTapeId).lengthSamples) {
+        throw new EngineError(ErrorCodes.INVALID_LOOP_RANGE, "invalid machine loop range");
+      }
+      machine.loop.startSample = start;
+      machine.loop.endSample = end;
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return cloneJson(machine.loop);
+    }, { destructive: false });
+  }
+
+  machineLoopOn(machineId) {
+    return this.transact("machine_loop_on", () => {
+      const machine = this.machine(machineId);
+      if (machine.loop.endSample <= machine.loop.startSample) {
+        throw new EngineError(ErrorCodes.INVALID_LOOP_RANGE, "invalid machine loop range");
+      }
+      machine.loop.enabled = true;
+      if (machine.playheadSample < machine.loop.startSample || machine.playheadSample >= machine.loop.endSample) {
+        machine.playheadSample = machine.loop.startSample;
+      }
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return cloneJson(machine.loop);
+    }, { destructive: false });
+  }
+
+  machineLoopOff(machineId) {
+    return this.transact("machine_loop_off", () => {
+      const machine = this.machine(machineId);
+      machine.loop.enabled = false;
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return cloneJson(machine.loop);
+    }, { destructive: false });
+  }
+
+  wrapMachineSample(machine, sample) {
+    const p = Math.trunc(sample);
+    if (!machine.loop.enabled) return this.clampToTape(p);
+    const len = machine.loop.endSample - machine.loop.startSample;
+    if (len <= 0) throw new EngineError(ErrorCodes.INVALID_LOOP_RANGE, "invalid machine loop range");
+    let offset = (p - machine.loop.startSample) % len;
+    if (offset < 0) offset += len;
+    return machine.loop.startSample + offset;
+  }
+
+  advanceMachineTransport(machineId, sampleCount = 1) {
+    return this.transact("advance_machine_transport", () => {
+      const machine = this.machine(machineId);
+      const count = Math.max(0, Math.trunc(sampleCount));
+      if (!machine.isPlaying || count === 0) return machine.playheadSample;
+      const next = machine.playheadSample + count * machine.direction * machine.speed;
+      if (machine.loop.enabled) {
+        machine.playheadSample = this.wrapMachineSample(machine, next);
+      } else {
+        const clamped = this.clampToTape(next);
+        machine.playheadSample = clamped;
+        const hitEnd = next >= this.getTape(this.transport.activeTapeId).lengthSamples - 1;
+        const hitStart = next <= 0;
+        if ((machine.direction >= 0 && hitEnd) || (machine.direction < 0 && hitStart)) {
+          machine.isPlaying = false;
+          this.emit("dual_machine_stopped", { machine: machine.id, reason: machine.direction >= 0 ? "tape_end" : "tape_start" });
+        }
+      }
+      this.emit("dual_tape_changed", { machine: machine.id });
+      return machine.playheadSample;
+    }, { destructive: false });
+  }
+
+  advanceDualTransport(sampleCount = 1) {
+    return {
+      A: this.advanceMachineTransport("A", sampleCount),
+      B: this.advanceMachineTransport("B", sampleCount),
+    };
   }
 
   setTrackSolo(track, solo) {
@@ -588,6 +828,12 @@ class UselessTaperEngine {
 
   play() {
     return this.transact("play", () => {
+      if (this.dualTape.enabled) {
+        this.dualTape.machines.A.isPlaying = true;
+        this.dualTape.machines.B.isPlaying = true;
+        this.emit("dual_tape_changed", {});
+        return true;
+      }
       this.transport.isPlaying = true;
       this.emit("transport_changed", {});
       return true;
@@ -596,6 +842,18 @@ class UselessTaperEngine {
 
   stop() {
     return this.transact("stop", () => {
+      if (this.dualTape.enabled) {
+        const anyPlaying = this.dualTape.machines.A.isPlaying || this.dualTape.machines.B.isPlaying;
+        if (anyPlaying) {
+          this.dualTape.machines.A.isPlaying = false;
+          this.dualTape.machines.B.isPlaying = false;
+        } else {
+          this.dualTape.machines.A.playheadSample = 0;
+          this.dualTape.machines.B.playheadSample = 0;
+        }
+        this.emit("dual_tape_changed", {});
+        return false;
+      }
       this.transport.isPlaying = false;
       if (this.transport.physicsEnabled) {
         this.transport.targetSpeed = 0;
@@ -687,13 +945,39 @@ class UselessTaperEngine {
     return Math.round(beatSamples);
   }
 
+  gridDivisionStepSamples(denominator = 16) {
+    const tape = this.getTape(this.transport.activeTapeId);
+    const grid = this.ensureTapeMetadata(tape).grid;
+    const bpm = Number(grid.bpm || 120);
+    const beatUnit = Math.max(1, Math.trunc(grid.beatUnit || 4));
+    const allowed = [1, 2, 4, 8, 16, 32, 64];
+    const requested = Math.max(1, Math.trunc(denominator || 16));
+    const snapped = allowed.reduce((best, value) => (Math.abs(value - requested) < Math.abs(best - requested) ? value : best), allowed[0]);
+    const beatSamples = (this.sampleRate * 60) / bpm;
+    const wholeNoteSamples = beatSamples * beatUnit;
+    return Math.max(1, Math.round(wholeNoteSamples / snapped));
+  }
+
   jumpByGrid(steps = 1, unit = null) {
     return this.transact("jump_by_grid", () => {
-      const delta = this.gridStepSamples(unit) * Math.trunc(steps);
-      this.transport.playheadSample = this.clampToTape(this.transport.playheadSample + delta);
-      this.emit("transport_changed", {});
-      return this.transport.playheadSample;
+      const step = this.gridStepSamples(unit);
+      return this.jumpByGridStepInternal(steps, step);
     }, { destructive: false });
+  }
+
+  jumpByGridDivision(steps = 1, denominator = 16) {
+    return this.transact("jump_by_grid_division", () => {
+      const step = this.gridDivisionStepSamples(denominator);
+      return this.jumpByGridStepInternal(steps, step);
+    }, { destructive: false });
+  }
+
+  jumpByGridStepInternal(steps, step) {
+      const count = Math.trunc(steps);
+      if (count === 0) return this.editPlayheadSample();
+      const playhead = this.editPlayheadSample();
+      const line = count > 0 ? Math.floor(playhead / step) : Math.ceil(playhead / step);
+      return this.setEditPlayheadSample((line + count) * step);
   }
 
   scrubTo(sample, { lengthSamples = 1, track = this.transport.activeTrack } = {}) {
@@ -806,13 +1090,17 @@ class UselessTaperEngine {
   }
 
   wrapSample(sample) {
+    return this.wrapLoopSample(this.loop, sample);
+  }
+
+  wrapLoopSample(loopState, sample) {
     const p = Math.trunc(sample);
-    if (!this.loop.enabled) return this.clampToTape(p);
-    const len = this.loop.endSample - this.loop.startSample;
+    if (!loopState.enabled) return this.clampToTape(p);
+    const len = loopState.endSample - loopState.startSample;
     if (len <= 0) throw new EngineError(ErrorCodes.INVALID_LOOP_RANGE, "invalid loop range");
-    let offset = (p - this.loop.startSample) % len;
+    let offset = (p - loopState.startSample) % len;
     if (offset < 0) offset += len;
-    return this.loop.startSample + offset;
+    return loopState.startSample + offset;
   }
 
   advanceTransport(sampleCount = 1) {
@@ -891,7 +1179,7 @@ class UselessTaperEngine {
   splitAtPlayhead() {
     return this.transact("split", () => {
       const take = this.requireSelectedTake();
-      const point = this.transport.playheadSample;
+      const point = this.editPlayheadSample();
       if (point <= take.startSample || point >= endOf(take)) return [take.id];
       const leftLen = point - take.startSample;
       const rightLen = endOf(take) - point;
@@ -1094,7 +1382,7 @@ class UselessTaperEngine {
       if (!this.clipboard.valid || !this.clipboard.entries.length) {
         throw new EngineError(ErrorCodes.CLIPBOARD_EMPTY, "clipboard is empty");
       }
-      const base = this.transport.playheadSample;
+      const base = this.editPlayheadSample();
       const created = [];
       const trackOffset = targetTrack - this.clipboard.entries[0].track;
       for (const entry of this.clipboard.entries) {
@@ -1124,7 +1412,7 @@ class UselessTaperEngine {
           fadeOutSamples: entry.fadeOutSamples,
         }));
       }
-      this.transport.playheadSample = this.clampToTape(base + this.clipboard.lengthSamples);
+      this.setEditPlayheadSample(base + this.clipboard.lengthSamples);
       this.selectTakeInternal(created[0]);
       return created;
     });
@@ -1151,7 +1439,7 @@ class UselessTaperEngine {
           right[out] += sampleArrayAt(source.right, idx) * entry.gain * pan.right;
         }
       }
-      const base = this.transport.playheadSample;
+      const base = this.editPlayheadSample();
       if (replaceOverlap) {
         this.removeRangeOnTrack(this.transport.activeTapeId, targetTrack, base, base + this.clipboard.lengthSamples);
       } else if (this.hasOverlap(this.transport.activeTapeId, targetTrack, base, base + this.clipboard.lengthSamples)) {
@@ -1167,7 +1455,7 @@ class UselessTaperEngine {
         sourceStartSample: 0,
         sourceLengthSamples: this.clipboard.lengthSamples,
       });
-      this.transport.playheadSample = this.clampToTape(base + this.clipboard.lengthSamples);
+      this.setEditPlayheadSample(base + this.clipboard.lengthSamples);
       this.selectTakeInternal(takeId);
       return takeId;
     });
@@ -1413,13 +1701,17 @@ class UselessTaperEngine {
     this.emit("undo_changed", {});
   }
 
-  startRecord({ track = this.transport.activeTrack, startSample = this.transport.playheadSample } = {}) {
+  startRecord({ track = this.transport.activeTrack, startSample = null } = {}) {
     return this.transact("start_record", () => {
       this.assertTrack(track);
       if (this.recording) {
         throw new EngineError(ErrorCodes.INVALID_COMMAND, "recording is already active");
       }
-      const start = Math.trunc(startSample);
+      const dualMachine = this.dualTape.enabled ? this.machineForTrack(track) : null;
+      const initialStart = startSample === null || startSample === undefined
+        ? dualMachine ? dualMachine.playheadSample : this.transport.playheadSample
+        : startSample;
+      const start = Math.trunc(initialStart);
       const tape = this.getTape(this.transport.activeTapeId);
       if (start < 0 || start >= tape.lengthSamples) {
         throw new EngineError(ErrorCodes.INVALID_COMMAND, "record start is outside tape");
@@ -1428,13 +1720,20 @@ class UselessTaperEngine {
         tapeId: this.transport.activeTapeId,
         track,
         startSample: start,
-        direction: this.transport.direction,
-        speed: this.transport.speed,
+        direction: dualMachine ? dualMachine.direction : this.transport.direction,
+        speed: dualMachine ? dualMachine.speed : this.transport.speed,
+        machineId: dualMachine ? dualMachine.id : null,
+        loop: cloneJson(dualMachine ? dualMachine.loop : this.loop),
         left: [],
         right: [],
       };
       this.transport.isRecording = true;
-      this.transport.playheadSample = this.recording.startSample;
+      if (dualMachine) {
+        dualMachine.playheadSample = this.recording.startSample;
+        this.emit("dual_tape_changed", { machine: dualMachine.id });
+      } else {
+        this.transport.playheadSample = this.recording.startSample;
+      }
       this.emit("transport_changed", {});
     }, { destructive: false });
   }
@@ -1461,7 +1760,13 @@ class UselessTaperEngine {
       this.recording.right.push(...r.map((sample) => sample * recordGain.right));
       const tapeAdvance = Math.round(this.recording.left.length * this.recording.speed) * this.recording.direction;
       const next = this.recording.startSample + tapeAdvance;
-      this.transport.playheadSample = this.loop.enabled ? this.wrapSample(next) : this.clampToTape(next);
+      if (this.recording.machineId) {
+        const machine = this.machine(this.recording.machineId);
+        machine.playheadSample = this.recording.loop.enabled ? this.wrapMachineSample({ ...machine, loop: this.recording.loop }, next) : this.clampToTape(next);
+        this.emit("dual_tape_changed", { machine: machine.id });
+      } else {
+        this.transport.playheadSample = this.loop.enabled ? this.wrapSample(next) : this.clampToTape(next);
+      }
     }, { destructive: false });
   }
 
@@ -1482,9 +1787,16 @@ class UselessTaperEngine {
         throw new EngineError(ErrorCodes.ZERO_LENGTH_TAKE, "recording does not cover tape");
       }
       const takeId = created.find((id) => this.takes.some((take) => take.active && take.id === id)) || this.takes[this.takes.length - 1].id;
-      this.transport.playheadSample = this.loop.enabled
-        ? this.wrapSample(timelineRec.startSample + timelineRec.lengthSamples * timelineRec.direction)
-        : this.clampToTape(timelineRec.startSample + timelineRec.lengthSamples * timelineRec.direction);
+      const endPlayhead = timelineRec.startSample + timelineRec.lengthSamples * timelineRec.direction;
+      if (rec.machineId) {
+        const machine = this.machine(rec.machineId);
+        machine.playheadSample = rec.loop.enabled ? this.wrapMachineSample({ ...machine, loop: rec.loop }, endPlayhead) : this.clampToTape(endPlayhead);
+        this.emit("dual_tape_changed", { machine: machine.id });
+      } else {
+        this.transport.playheadSample = this.loop.enabled
+          ? this.wrapSample(endPlayhead)
+          : this.clampToTape(endPlayhead);
+      }
       this.selectTakeInternal(takeId);
       return takeId;
     });
@@ -1582,6 +1894,8 @@ class UselessTaperEngine {
       startSample: rec.startSample,
       direction: rec.direction,
       speed: rec.speed,
+      loop: cloneJson(rec.loop || this.loop),
+      machineId: rec.machineId || null,
       lengthSamples,
       sourceLengthSamples: rec.left.length,
       left: rec.left.slice(),
@@ -1590,7 +1904,8 @@ class UselessTaperEngine {
   }
 
   splitRecordingIntoTimelineSegments(rec) {
-    if (!this.loop.enabled) {
+    const loopState = rec.loop || this.loop;
+    if (!loopState.enabled) {
       const tape = this.getTape(rec.tapeId);
       if (rec.direction < 0) {
         const left = rec.left.slice().reverse();
@@ -1629,10 +1944,10 @@ class UselessTaperEngine {
     const segments = [];
     let cursorTape = 0;
     let cursorSource = 0;
-    let timelineSample = this.wrapSample(rec.startSample);
+    let timelineSample = this.wrapLoopSample(loopState, rec.startSample);
     while (cursorTape < rec.lengthSamples) {
       if (rec.direction < 0) {
-        const untilLoopStart = timelineSample - this.loop.startSample + 1;
+        const untilLoopStart = timelineSample - loopState.startSample + 1;
         const remaining = rec.lengthSamples - cursorTape;
         const len = Math.min(untilLoopStart, remaining);
         const sourceLen = Math.max(1, Math.round((len * rec.sourceLengthSamples) / rec.lengthSamples));
@@ -1645,10 +1960,10 @@ class UselessTaperEngine {
         });
         cursorTape += len;
         cursorSource += sourceLen;
-        timelineSample = this.loop.endSample - 1;
+        timelineSample = loopState.endSample - 1;
         continue;
       }
-      const untilLoopEnd = this.loop.endSample - timelineSample;
+      const untilLoopEnd = loopState.endSample - timelineSample;
       const remaining = rec.lengthSamples - cursorTape;
       const len = Math.min(untilLoopEnd, remaining);
       const sourceLen = Math.max(1, Math.round((len * rec.sourceLengthSamples) / rec.lengthSamples));
@@ -1661,7 +1976,7 @@ class UselessTaperEngine {
       });
       cursorTape += len;
       cursorSource += sourceLen;
-      timelineSample = this.loop.startSample;
+      timelineSample = loopState.startSample;
     }
     return segments;
   }
@@ -1682,13 +1997,14 @@ class UselessTaperEngine {
   renderTrack(track, startSample, lengthSamples, options = {}) {
     this.assertTrack(track);
     const useLoop = Boolean(options.useLoop);
+    const loopState = options.loop || this.loop;
     const left = [];
     const right = [];
     for (let i = 0; i < lengthSamples; i += 1) {
       const step = options.step ?? 1;
       const direction = options.direction ?? 1;
       const pos = startSample + i * step * direction;
-      const sample = useLoop ? this.wrapSample(pos) : pos;
+      const sample = useLoop ? this.wrapLoopSample(loopState, pos) : pos;
       const frame = options.interpolate ? this.readAt(track, sample) : this.readAt(track, Math.trunc(sample));
       left.push(frame[0]);
       right.push(frame[1]);
@@ -1725,6 +2041,56 @@ class UselessTaperEngine {
       }
     }
     return { left, right };
+  }
+
+  renderMachineMix(machineId, lengthSamples, options = {}) {
+    const machine = this.machine(machineId);
+    const len = Math.max(0, Math.trunc(lengthSamples));
+    const left = new Array(len).fill(0);
+    const right = new Array(len).fill(0);
+    const anySolo = this.trackState.some((track) => track.solo);
+    for (const track of machine.tracks) {
+      const state = this.trackState[track];
+      if (state.mute || (anySolo && !state.solo)) continue;
+      const rendered = this.renderTrack(track, machine.playheadSample, len, {
+        step: machine.speed,
+        direction: machine.direction,
+        useLoop: false,
+        loop: machine.loop,
+        interpolate: true,
+        ...options,
+      });
+      const pan = panGainsLinear(state.level, state.pan);
+      for (let i = 0; i < len; i += 1) {
+        left[i] += rendered.left[i] * pan.left;
+        right[i] += rendered.right[i] * pan.right;
+      }
+    }
+    return {
+      machine: machine.id,
+      startSample: machine.playheadSample,
+      lengthSamples: len,
+      left,
+      right,
+    };
+  }
+
+  renderDualMix(lengthSamples, options = {}) {
+    const len = Math.max(0, Math.trunc(lengthSamples));
+    const left = new Array(len).fill(0);
+    const right = new Array(len).fill(0);
+    for (const id of ["A", "B"]) {
+      const machine = this.machine(id);
+      const rendered = this.renderMachineMix(id, len, {
+        useLoop: machine.loop.enabled,
+        ...options,
+      });
+      for (let i = 0; i < len; i += 1) {
+        left[i] += rendered.left[i];
+        right[i] += rendered.right[i];
+      }
+    }
+    return { lengthSamples: len, left, right };
   }
 
   exportTrack(track, { startSample = 0, lengthSamples = null, trim = true } = {}) {
@@ -1912,6 +2278,31 @@ class UselessTaperEngine {
     return tape;
   }
 
+  ensureDualTapeState() {
+    const defaults = defaultDualTapeState();
+    if (!this.dualTape) this.dualTape = defaults;
+    this.dualTape.enabled = Boolean(this.dualTape.enabled);
+    this.dualTape.globalDirection = this.dualTape.globalDirection === -1 ? -1 : 1;
+    this.dualTape.activeMachineId = this.dualTape.activeMachineId === "B" ? "B" : "A";
+    for (const id of ["A", "B"]) {
+      const existing = this.dualTape.machines && this.dualTape.machines[id] ? this.dualTape.machines[id] : {};
+      this.dualTape.machines = this.dualTape.machines || {};
+      this.dualTape.machines[id] = {
+        ...defaults.machines[id],
+        ...existing,
+        id,
+        tracks: defaults.machines[id].tracks.slice(),
+        localDirection: existing.localDirection == null ? existing.direction === -1 ? -1 : 1 : existing.localDirection === -1 ? -1 : 1,
+        loop: {
+          ...defaultLoopState(),
+          ...(existing.loop || {}),
+        },
+      };
+    }
+    this.syncDualMachineDirections();
+    return this.dualTape;
+  }
+
   syncRuntimeFromTape(tapeId) {
     const tape = this.ensureTapeMetadata(this.getTape(tapeId));
     this.loop = cloneJson(tape.loop);
@@ -2004,6 +2395,7 @@ class UselessTaperEngine {
   }
 
   validateState() {
+    this.ensureDualTapeState();
     for (const source of this.sources.filter((item) => item.active)) {
       const audio = this.sourceAudio.get(source.id);
       if (!audio) {
@@ -2028,6 +2420,21 @@ class UselessTaperEngine {
     }
     if (this.recordControls.countInRemainingSamples < 0) {
       throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "count-in remaining samples must be non-negative");
+    }
+    for (const id of ["A", "B"]) {
+      const machine = this.dualTape.machines[id];
+      if (!Number.isFinite(machine.playheadSample) || machine.playheadSample < 0 || machine.playheadSample >= this.getTape(this.transport.activeTapeId).lengthSamples) {
+        throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, `dual machine ${id} playhead is outside tape`);
+      }
+      if (machine.direction !== 1 && machine.direction !== -1) {
+        throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, `dual machine ${id} direction is invalid`);
+      }
+      if (!Number.isFinite(machine.speed) || machine.speed <= 0) {
+        throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, `dual machine ${id} speed must be positive`);
+      }
+      if (machine.loop.enabled && machine.loop.startSample >= machine.loop.endSample) {
+        throw new EngineError(ErrorCodes.INVALID_LOOP_RANGE, `dual machine ${id} loop start must be before loop end`);
+      }
     }
     return true;
   }
@@ -2114,6 +2521,7 @@ class UselessTaperEngine {
       clipboard: cloneJson(this.clipboard),
       trackState: cloneJson(this.trackState),
       recordControls: cloneJson(this.recordControls),
+      dualTape: cloneJson(this.dualTape),
       recording: cloneJson(this.recording),
     };
   }
@@ -2136,6 +2544,8 @@ class UselessTaperEngine {
     this.clipboard = cloneJson(state.clipboard);
     this.trackState = cloneJson(state.trackState);
     this.recordControls = cloneJson(state.recordControls || defaultRecordControls());
+    this.dualTape = cloneJson(state.dualTape || defaultDualTapeState());
+    this.ensureDualTapeState();
     this.recording = cloneJson(state.recording);
   }
 
@@ -2170,6 +2580,7 @@ class UselessTaperEngine {
   snapshot() {
     return {
       transport: cloneJson(this.transport),
+      dualTape: cloneJson(this.dualTape),
       recordControls: cloneJson(this.recordControls),
       loop: cloneJson(this.loop),
       selection: cloneJson(this.selection),

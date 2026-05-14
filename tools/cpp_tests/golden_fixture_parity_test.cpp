@@ -361,6 +361,29 @@ Engine buildEngineFromCase(const Json& fixtureCase) {
     expect(engine.setLoop(asInt(loop.at("startSample")), asInt(loop.at("endSample")), true).ok(), "set loop");
   }
   expect(engine.seek(asInt(fixtureCase.at("transport").at("playheadSample"))).ok(), "set playhead");
+
+  if (fixtureCase.has("dualTape")) {
+    const Json& dual = fixtureCase.at("dualTape");
+    expect(engine.setDualMode(dual.at("enabled").boolean).ok(), "set dual mode");
+    for (const char* machineId : {"A", "B"}) {
+      const Json& machine = dual.at("machines").at(machineId);
+      const char id = machineId[0];
+      expect(engine.seekMachine(id, asInt(machine.at("playheadSample"))).ok(), "set machine playhead");
+      expect(engine.setMachineSpeed(id, machine.at("speed").number).ok(), "set machine speed");
+      expect(engine.setMachineDirection(id, static_cast<int>(asInt(machine.at("direction")))).ok(), "set machine direction");
+      const Json& machineLoop = machine.at("loop");
+      if (machineLoop.at("endSample").number > machineLoop.at("startSample").number) {
+        expect(engine
+                   .setMachineLoop(id,
+                                   asInt(machineLoop.at("startSample")),
+                                   asInt(machineLoop.at("endSample")),
+                                   machineLoop.at("enabled").boolean)
+                   .ok(),
+               "set machine loop");
+      }
+      expect(engine.setMachinePlay(id, machine.at("isPlaying").boolean).ok(), "set machine play");
+    }
+  }
   return engine;
 }
 
@@ -398,6 +421,13 @@ void runCase(const Json& fixtureCase) {
     const auto actual = engine.renderMix(asInt(render.at("startSample")), asInt(render.at("lengthSamples")));
     expectBufferNear(actual.left, render.at("left"), name + " renderMix left");
     expectBufferNear(actual.right, render.at("right"), name + " renderMix right");
+  }
+
+  if (expectations.has("renderDualMix")) {
+    const Json& render = expectations.at("renderDualMix");
+    const auto actual = engine.renderDualMix(asInt(render.at("lengthSamples")));
+    expectBufferNear(actual.left, render.at("left"), name + " renderDualMix left");
+    expectBufferNear(actual.right, render.at("right"), name + " renderDualMix right");
   }
 
   if (expectations.has("playheadSample")) {

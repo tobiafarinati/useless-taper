@@ -1,6 +1,7 @@
 #include "useless_taper_core/engine.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -13,6 +14,7 @@ namespace {
 constexpr int64_t kAutoFadeSamples = 64;
 constexpr std::array<uint8_t, 8> kProjectMagic{{'U', 'T', 'P', 'R', 'J', '0', '0', '1'}};
 constexpr uint32_t kGridChunkMagic = 0x44524947u;
+constexpr uint32_t kDualChunkMagic = 0x4455414cu;
 
 float clampPan(float value) {
   return std::max(-1.0f, std::min(1.0f, value));
@@ -240,6 +242,82 @@ bool readGrid(ByteReader& reader, TapeGrid* grid) {
   return true;
 }
 
+void writeDualTape(std::vector<uint8_t>& bytes, const DualTapeState& dualTape) {
+  writeU8(bytes, dualTape.enabled ? 1 : 0);
+  writeI32(bytes, dualTape.globalDirection);
+  writeU8(bytes, static_cast<uint8_t>(dualTape.activeMachineId));
+  for (const DualMachineState& machine : dualTape.machines) {
+    writeU8(bytes, static_cast<uint8_t>(machine.id));
+    writeI32(bytes, machine.tracks[0]);
+    writeI32(bytes, machine.tracks[1]);
+    writeI64(bytes, machine.playheadSample);
+    writeU8(bytes, machine.isPlaying ? 1 : 0);
+    writeI32(bytes, machine.direction);
+    writeI32(bytes, machine.localDirection);
+    writeDouble(bytes, machine.speed);
+    writeU8(bytes, machine.loopEnabled ? 1 : 0);
+    writeI64(bytes, machine.loopStartSample);
+    writeI64(bytes, machine.loopEndSample);
+  }
+}
+
+bool readDualTape(ByteReader& reader, int formatVersion, DualTapeState* dualTape) {
+  if (dualTape == nullptr) {
+    return false;
+  }
+  uint8_t enabled = 0;
+  if (!reader.readU8(&enabled)) {
+    return false;
+  }
+  dualTape->enabled = enabled != 0;
+  if (formatVersion >= 2) {
+    int32_t globalDirection = 0;
+    if (!reader.readI32(&globalDirection)) {
+      return false;
+    }
+    dualTape->globalDirection = globalDirection;
+    uint8_t activeMachineId = 0;
+    if (!reader.readU8(&activeMachineId)) {
+      return false;
+    }
+    dualTape->activeMachineId = static_cast<char>(activeMachineId);
+  } else {
+    dualTape->globalDirection = 1;
+    dualTape->activeMachineId = 'A';
+  }
+  for (DualMachineState& machine : dualTape->machines) {
+    uint8_t id = 0;
+    uint8_t playing = 0;
+    uint8_t loopEnabled = 0;
+    int32_t track0 = 0;
+    int32_t track1 = 0;
+    int32_t direction = 0;
+    int32_t localDirection = 0;
+    if (!reader.readU8(&id) || !reader.readI32(&track0) || !reader.readI32(&track1) ||
+        !reader.readI64(&machine.playheadSample) || !reader.readU8(&playing) || !reader.readI32(&direction)) {
+      return false;
+    }
+    if (formatVersion >= 2) {
+      if (!reader.readI32(&localDirection)) {
+        return false;
+      }
+    } else {
+      localDirection = direction;
+    }
+    if (!reader.readDouble(&machine.speed) || !reader.readU8(&loopEnabled) ||
+        !reader.readI64(&machine.loopStartSample) || !reader.readI64(&machine.loopEndSample)) {
+      return false;
+    }
+    machine.id = static_cast<char>(id);
+    machine.tracks = {track0, track1};
+    machine.isPlaying = playing != 0;
+    machine.direction = direction;
+    machine.localDirection = localDirection;
+    machine.loopEnabled = loopEnabled != 0;
+  }
+  return true;
+}
+
 bool validGrid(const TapeGrid& grid) {
   const int mode = static_cast<int>(grid.mode);
   return std::isfinite(grid.bpm) && grid.bpm > 0.0 && grid.beatsPerBar > 0 && grid.beatUnit > 0 &&
@@ -288,7 +366,14 @@ bool readMixer(ByteReader& reader, TrackMixer* mixer) {
 Engine::Engine(int sampleRate, int64_t tapeLengthSamples)
     : sampleRate_(sampleRate),
       tapeLengthSamples_(tapeLengthSamples > 0 ? tapeLengthSamples
-                                               : static_cast<int64_t>(sampleRate) * kDefaultTapeLengthSeconds) {}
+                                               : static_cast<int64_t>(sampleRate) * kDefaultTapeLengthSeconds) {
+  dualTape_.machines[0].id = 'A';
+  dualTape_.machines[0].tracks = {0, 1};
+  dualTape_.machines[1].id = 'B';
+  dualTape_.machines[1].tracks = {2, 3};
+  dualPlaybackPosition_[0] = static_cast<double>(dualTape_.machines[0].playheadSample);
+  dualPlaybackPosition_[1] = static_cast<double>(dualTape_.machines[1].playheadSample);
+}
 
 Result Engine::createSource(const std::vector<float>& left, const std::vector<float>& right, int* sourceIdOut) {
   if (left.empty() || left.size() != right.size() || sourceIdOut == nullptr) {
@@ -365,6 +450,11 @@ Result Engine::seek(int64_t sample) {
 }
 
 Result Engine::play() {
+  if (dualTape_.enabled) {
+    dualTape_.machines[0].isPlaying = true;
+    dualTape_.machines[1].isPlaying = true;
+    return {};
+  }
   if (transport_.direction < 0 && transport_.playheadSample <= 0) {
     const int64_t contentEnd = activeTapeContentEnd();
     if (contentEnd > 0) {
@@ -377,6 +467,17 @@ Result Engine::play() {
 }
 
 Result Engine::stop() {
+  if (dualTape_.enabled) {
+    const bool anyPlaying = dualTape_.machines[0].isPlaying || dualTape_.machines[1].isPlaying;
+    if (anyPlaying) {
+      dualTape_.machines[0].isPlaying = false;
+      dualTape_.machines[1].isPlaying = false;
+    } else {
+      static_cast<void>(seekMachine('A', 0));
+      static_cast<void>(seekMachine('B', 0));
+    }
+    return {};
+  }
   transport_.isPlaying = false;
   syncPlaybackPositionToTransport();
   return {};
@@ -385,6 +486,15 @@ Result Engine::stop() {
 Result Engine::setTransportDirection(int direction) {
   if (direction != -1 && direction != 1) {
     return {ErrorCode::InvalidArgument};
+  }
+  if (dualTape_.enabled) {
+    dualTape_.globalDirection = direction;
+    syncDualMachineDirections();
+    transport_.direction = direction;
+    if (recording_.active) {
+      return startRecordingSegment();
+    }
+    return {};
   }
   transport_.direction = direction;
   if (recording_.active) {
@@ -397,6 +507,17 @@ Result Engine::setTransportSpeed(double speed) {
   if (!std::isfinite(speed) || speed <= 0.0 || speed > 8.0) {
     return {ErrorCode::InvalidArgument};
   }
+  if (dualTape_.enabled) {
+    dualTape_.machines[0].speed = speed;
+    dualTape_.machines[1].speed = speed;
+    transport_.desiredSpeed = speed;
+    transport_.targetSpeed = speed;
+    transport_.actualSpeed = speed;
+    if (recording_.active) {
+      return startRecordingSegment();
+    }
+    return {};
+  }
   transport_.desiredSpeed = speed;
   transport_.targetSpeed = speed;
   transport_.actualSpeed = speed;
@@ -404,6 +525,117 @@ Result Engine::setTransportSpeed(double speed) {
     return startRecordingSegment();
   }
   return {};
+}
+
+Result Engine::setDualMode(bool enabled) {
+  dualTape_.enabled = enabled;
+  if (enabled) {
+    dualTape_.globalDirection = transport_.direction;
+    dualTape_.machines[0].speed = transport_.actualSpeed;
+    dualTape_.machines[1].speed = transport_.actualSpeed;
+    syncDualMachineDirections();
+  }
+  return {};
+}
+
+Result Engine::setMachinePlay(char machineId, bool playing) {
+  DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr) {
+    return {ErrorCode::InvalidArgument};
+  }
+  machine->isPlaying = playing;
+  return {};
+}
+
+Result Engine::stopMachine(char machineId) {
+  DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (machine->isPlaying) {
+    machine->isPlaying = false;
+    return {};
+  }
+  return seekMachine(machine->id, 0);
+}
+
+Result Engine::seekMachine(char machineId, int64_t sample) {
+  DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr || sample < 0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  dualTape_.activeMachineId = machine->id;
+  machine->playheadSample = std::min<int64_t>(sample, tapeLengthSamples_ - 1);
+  const int index = machine->id == 'A' ? 0 : 1;
+  dualPlaybackPosition_[static_cast<size_t>(index)] = static_cast<double>(machine->playheadSample);
+  return {};
+}
+
+Result Engine::setMachineSpeed(char machineId, double speed) {
+  DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr || !std::isfinite(speed) || speed <= 0.0 || speed > 8.0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  machine->speed = speed;
+  return {};
+}
+
+Result Engine::setMachineDirection(char machineId, int direction) {
+  DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr || (direction != 1 && direction != -1)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  machine->localDirection = direction;
+  syncDualMachineDirections();
+  return {};
+}
+
+Result Engine::setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled) {
+  DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr || startSample < 0 || endSample <= startSample || endSample > tapeLengthSamples_) {
+    return {ErrorCode::InvalidArgument};
+  }
+  machine->loopStartSample = startSample;
+  machine->loopEndSample = endSample;
+  machine->loopEnabled = enabled;
+  if (enabled && (machine->playheadSample < startSample || machine->playheadSample >= endSample)) {
+    machine->playheadSample = startSample;
+    const int index = machine->id == 'A' ? 0 : 1;
+    dualPlaybackPosition_[static_cast<size_t>(index)] = static_cast<double>(machine->playheadSample);
+  }
+  return {};
+}
+
+Result Engine::advanceMachineTransport(char machineId, int64_t frames) {
+  DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr || frames < 0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (!machine->isPlaying || frames == 0) {
+    return {};
+  }
+
+  const int index = machine->id == 'A' ? 0 : 1;
+  const double next = dualPlaybackPosition_[static_cast<size_t>(index)] +
+                      static_cast<double>(frames) * machine->speed * static_cast<double>(machine->direction);
+  const double wrapped = wrapOrClampMachinePlayhead(*machine, next);
+  dualPlaybackPosition_[static_cast<size_t>(index)] = wrapped;
+  machine->playheadSample = static_cast<int64_t>(std::llround(wrapped));
+  if (!machine->loopEnabled && (next <= 0.0 || next >= static_cast<double>(tapeLengthSamples_ - 1))) {
+    machine->isPlaying = false;
+  }
+  return {};
+}
+
+Result Engine::advanceDualTransport(int64_t frames) {
+  if (frames < 0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  Result result = advanceMachineTransport('A', frames);
+  if (!result.ok()) {
+    return result;
+  }
+  return advanceMachineTransport('B', frames);
 }
 
 Result Engine::setActiveTrack(int track) {
@@ -425,11 +657,22 @@ Result Engine::startRecord(int track, int64_t startSample) {
 }
 
 Result Engine::startRecordReplacing(int track, int64_t startSample) {
-  if (track < 0 || track >= kTracks || startSample < 0 || startSample >= tapeLengthSamples_) {
+  if (track < 0 || track >= kTracks) {
     return {ErrorCode::InvalidArgument};
   }
   if (recording_.active) {
     return {ErrorCode::InvalidState};
+  }
+  DualMachineState* machine = nullptr;
+  if (dualTape_.enabled) {
+    machine = findMachine(track < 2 ? 'A' : 'B');
+    if (machine == nullptr) {
+      return {ErrorCode::InvalidState};
+    }
+    startSample = machine->playheadSample;
+  }
+  if (startSample < 0 || startSample >= tapeLengthSamples_) {
+    return {ErrorCode::InvalidArgument};
   }
 
   recording_.active = true;
@@ -438,14 +681,23 @@ Result Engine::startRecordReplacing(int track, int64_t startSample) {
   recording_.startSample = startSample;
   recording_.sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());
   recording_.frames = 0;
-  recording_.direction = transport_.direction;
-  recording_.speed = transport_.actualSpeed;
+  recording_.direction = machine != nullptr ? machine->direction : transport_.direction;
+  recording_.speed = machine != nullptr ? machine->speed : transport_.actualSpeed;
+  recording_.machineId = machine != nullptr ? machine->id : 0;
+  recording_.loopEnabled = machine != nullptr ? machine->loopEnabled : transport_.loopEnabled;
+  recording_.loopStartSample = machine != nullptr ? machine->loopStartSample : transport_.loopStartSample;
+  recording_.loopEndSample = machine != nullptr ? machine->loopEndSample : transport_.loopEndSample;
   recording_.replaceExisting = true;
   recording_.segmentCount = 1;
-  recording_.segments[0] = {0, startSample, 0, transport_.direction, transport_.actualSpeed};
+  recording_.segments[0] = {0, startSample, 0, recording_.direction, recording_.speed};
   transport_.isRecording = true;
-  transport_.playheadSample = startSample;
-  syncPlaybackPositionToTransport();
+  if (machine != nullptr) {
+    machine->playheadSample = startSample;
+    dualPlaybackPosition_[static_cast<size_t>(machine->id == 'A' ? 0 : 1)] = static_cast<double>(startSample);
+  } else {
+    transport_.playheadSample = startSample;
+    syncPlaybackPositionToTransport();
+  }
   return {};
 }
 
@@ -460,9 +712,12 @@ Result Engine::recordInputBlock(const ConstAudioBlock& input) {
     return {};
   }
 
+  DualMachineState* machine = recording_.machineId != 0 ? findMachine(recording_.machineId) : nullptr;
+  const int currentDirection = machine != nullptr ? machine->direction : transport_.direction;
+  const double currentSpeed = machine != nullptr ? machine->speed : transport_.actualSpeed;
   if (recording_.segmentCount <= 0 ||
-      recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)].direction != transport_.direction ||
-      recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)].speed != transport_.actualSpeed) {
+      recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)].direction != currentDirection ||
+      recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)].speed != currentSpeed) {
     const Result segmentStarted = startRecordingSegment();
     if (!segmentStarted.ok()) {
       return segmentStarted;
@@ -480,8 +735,17 @@ Result Engine::recordInputBlock(const ConstAudioBlock& input) {
   recording_.frames += input.frames;
   const int64_t tapeAdvance =
       static_cast<int64_t>(std::llround(static_cast<double>(segment.frames) * segment.speed)) * segment.direction;
-  transport_.playheadSample = wrapOrClampPlayhead(segment.startSample + tapeAdvance);
-  syncPlaybackPositionToTransport();
+  if (machine != nullptr) {
+    DualMachineState loopMachine = *machine;
+    loopMachine.loopEnabled = recording_.loopEnabled;
+    loopMachine.loopStartSample = recording_.loopStartSample;
+    loopMachine.loopEndSample = recording_.loopEndSample;
+    machine->playheadSample = static_cast<int64_t>(std::llround(wrapOrClampMachinePlayhead(loopMachine, segment.startSample + tapeAdvance)));
+    dualPlaybackPosition_[static_cast<size_t>(machine->id == 'A' ? 0 : 1)] = static_cast<double>(machine->playheadSample);
+  } else {
+    transport_.playheadSample = wrapOrClampPlayhead(segment.startSample + tapeAdvance);
+    syncPlaybackPositionToTransport();
+  }
   return {};
 }
 
@@ -642,9 +906,9 @@ Result Engine::stopRecord(int* takeIdOut) {
     return {};
   }
 
-  const bool loopRecording = transport_.loopEnabled && transport_.loopEndSample > transport_.loopStartSample;
-  const int64_t loopStart = transport_.loopStartSample;
-  const int64_t loopEnd = transport_.loopEndSample;
+  const bool loopRecording = rec.loopEnabled && rec.loopEndSample > rec.loopStartSample;
+  const int64_t loopStart = rec.loopStartSample;
+  const int64_t loopEnd = rec.loopEndSample;
   const int64_t timelineFrames =
       std::max<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(rec.frames) * rec.speed)));
   const bool reverseRecording = rec.direction < 0;
@@ -698,7 +962,15 @@ Result Engine::stopRecord(int* takeIdOut) {
       const int64_t tapeAdvance =
           static_cast<int64_t>(std::llround(static_cast<double>(i) * rec.speed)) * rec.direction;
       const int64_t rawTimeline = rec.startSample + tapeAdvance;
-      const int64_t timeline = loopRecording ? wrapOrClampPlayhead(rawTimeline) : rawTimeline;
+      int64_t timeline = rawTimeline;
+      if (loopRecording) {
+        const int64_t loopLength = loopEnd - loopStart;
+        int64_t offset = (rawTimeline - loopStart) % loopLength;
+        if (offset < 0) {
+          offset += loopLength;
+        }
+        timeline = loopStart + offset;
+      }
       if (timeline < recordStart || timeline >= recordEnd) {
         continue;
       }
@@ -1027,12 +1299,31 @@ int64_t Engine::gridDivisionStepSamples(int denominator) const {
 
 Result Engine::jumpByGrid(int steps, GridMode mode) {
   const int64_t step = gridStepSamples(mode);
+  return jumpByGridToStep(steps, step);
+}
+
+Result Engine::jumpByGridDivision(int steps, int denominator) {
+  const int64_t step = gridDivisionStepSamples(denominator);
+  return jumpByGridToStep(steps, step);
+}
+
+Result Engine::jumpByGridToStep(int steps, int64_t step) {
   if (step <= 0) {
     return {ErrorCode::InvalidState};
   }
-  const int64_t delta = step * static_cast<int64_t>(steps);
-  transport_.playheadSample = std::max<int64_t>(0, std::min<int64_t>(tapeLengthSamples_, transport_.playheadSample + delta));
-  syncPlaybackPositionToTransport();
+  if (steps == 0) {
+    return {};
+  }
+  const int64_t playhead = editPlayheadSample();
+  int64_t target = playhead;
+  if (steps > 0) {
+    const int64_t currentLine = playhead / step;
+    target = (currentLine + static_cast<int64_t>(steps)) * step;
+  } else {
+    const int64_t currentLine = (playhead + step - 1) / step;
+    target = (currentLine + static_cast<int64_t>(steps)) * step;
+  }
+  setEditPlayheadSample(target);
   return {};
 }
 
@@ -1049,6 +1340,37 @@ Result Engine::advanceTransport(int64_t frames) {
 Result Engine::processPlaybackBlock(const AudioBlock& output) {
   if (output.frames < 0 || (output.frames > 0 && (output.left == nullptr || output.right == nullptr))) {
     return {ErrorCode::InvalidArgument};
+  }
+
+  if (dualTape_.enabled) {
+    for (int64_t i = 0; i < output.frames; ++i) {
+      output.left[i] = 0.0f;
+      output.right[i] = 0.0f;
+      for (size_t machineIndex = 0; machineIndex < dualTape_.machines.size(); ++machineIndex) {
+        DualMachineState& machine = dualTape_.machines[machineIndex];
+        if (!machine.isPlaying) {
+          continue;
+        }
+        uint8_t mask = 0;
+        for (int track : machine.tracks) {
+          if (track >= 0 && track < kTracks) {
+            mask |= static_cast<uint8_t>(1u << track);
+          }
+        }
+        const auto sample = readMixAtFromTracks(dualPlaybackPosition_[machineIndex], mask);
+        output.left[i] += sample[0];
+        output.right[i] += sample[1];
+
+        const double next =
+            dualPlaybackPosition_[machineIndex] + machine.speed * static_cast<double>(machine.direction);
+        dualPlaybackPosition_[machineIndex] = wrapOrClampMachinePlayhead(machine, next);
+        machine.playheadSample = static_cast<int64_t>(std::llround(dualPlaybackPosition_[machineIndex]));
+        if (!machine.loopEnabled && (next <= 0.0 || next >= static_cast<double>(tapeLengthSamples_ - 1))) {
+          machine.isPlaying = false;
+        }
+      }
+    }
+    return {};
   }
 
   for (int64_t i = 0; i < output.frames; ++i) {
@@ -1180,7 +1502,7 @@ Result Engine::splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, 
 }
 
 Result Engine::splitSelectedAtPlayhead(int* leftTakeIdOut, int* rightTakeIdOut) {
-  return splitTakeAt(transport_.selectedTakeId, transport_.playheadSample, leftTakeIdOut, rightTakeIdOut);
+  return splitTakeAt(transport_.selectedTakeId, editPlayheadSample(), leftTakeIdOut, rightTakeIdOut);
 }
 
 Result Engine::splitSelectedByGrid(GridMode mode) {
@@ -1468,9 +1790,10 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
 
   int affectedCount = 0;
   int splitCount = 0;
+  const int64_t playhead = editPlayheadSample();
   for (int i = 0; i < entryCount; ++i) {
     const auto& entry = clipboard_.entryCount > 0 ? clipboard_.entries[static_cast<size_t>(i)] : clipboard_.entries[0];
-    const int64_t start = transport_.playheadSample + (clipboard_.entryCount > 0 ? entry.offset : 0);
+    const int64_t start = playhead + (clipboard_.entryCount > 0 ? entry.offset : 0);
     const int64_t length = clipboard_.entryCount > 0 ? entry.length : clipboard_.length;
     const int64_t end = start + length;
     for (const Take& take : takes_) {
@@ -1510,7 +1833,7 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
 
   for (int i = 0; i < entryCount; ++i) {
     const auto& entry = clipboard_.entryCount > 0 ? clipboard_.entries[static_cast<size_t>(i)] : clipboard_.entries[0];
-    const int64_t replaceStart = transport_.playheadSample + (clipboard_.entryCount > 0 ? entry.offset : 0);
+    const int64_t replaceStart = playhead + (clipboard_.entryCount > 0 ? entry.offset : 0);
     const int64_t replaceLength = clipboard_.entryCount > 0 ? entry.length : clipboard_.length;
     const int64_t replaceEnd = replaceStart + replaceLength;
 
@@ -1612,7 +1935,7 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
     take.id = newTakeId;
     take.tapeId = transport_.activeTapeId;
     take.track = targetTrack;
-    take.start = transport_.playheadSample + (clipboard_.entryCount > 0 ? entry.offset : 0);
+    take.start = playhead + (clipboard_.entryCount > 0 ? entry.offset : 0);
     take.length = clipboard_.entryCount > 0 ? entry.length : clipboard_.length;
     take.sourceId = clipboard_.entryCount > 0 ? entry.sourceId : clipboard_.sourceId;
     take.sourceStart = clipboard_.entryCount > 0 ? entry.sourceStart : clipboard_.sourceStart;
@@ -1637,7 +1960,7 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
   *takeIdOut = firstTakeId;
   transport_.selectedTakeId = firstTakeId;
   transport_.activeTrack = targetTrack;
-  transport_.playheadSample += clipboard_.length;
+  setEditPlayheadSample(playhead + clipboard_.length);
   delta.afterTransport = transport_;
   pushUndo(delta);
   return {};
@@ -1657,7 +1980,8 @@ Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
   }
 
   const int targetTrack = transport_.activeTrack;
-  const int64_t replaceStart = transport_.playheadSample;
+  const int64_t playhead = editPlayheadSample();
+  const int64_t replaceStart = playhead;
   const int64_t replaceLength = clipboard_.length;
   const int64_t replaceEnd = replaceStart + replaceLength;
   if (replaceEnd > tapeLengthSamples_) {
@@ -1863,7 +2187,7 @@ Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
   *takeIdOut = mergedTakeId;
   transport_.selectedTakeId = mergedTakeId;
   transport_.activeTrack = targetTrack;
-  transport_.playheadSample += replaceLength;
+  setEditPlayheadSample(playhead + replaceLength);
   delta.afterTransport = transport_;
   pushUndo(delta);
   return {};
@@ -3283,6 +3607,53 @@ StereoBuffer Engine::renderMix(int64_t startSample, int64_t lengthSamples) const
   return output;
 }
 
+StereoBuffer Engine::renderMachineMix(char machineId, int64_t lengthSamples) const {
+  StereoBuffer output;
+  const DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr || lengthSamples <= 0) {
+    return output;
+  }
+
+  output.left.resize(static_cast<size_t>(lengthSamples), 0.0f);
+  output.right.resize(static_cast<size_t>(lengthSamples), 0.0f);
+
+  uint8_t mask = 0;
+  for (int track : machine->tracks) {
+    if (track >= 0 && track < kTracks) {
+      mask |= static_cast<uint8_t>(1u << track);
+    }
+  }
+
+  for (int64_t i = 0; i < lengthSamples; ++i) {
+    const double rawPosition = static_cast<double>(machine->playheadSample) +
+                               static_cast<double>(i) * machine->speed * static_cast<double>(machine->direction);
+    const double position = wrapOrClampMachinePlayhead(*machine, rawPosition);
+    const auto sample = readMixAtFromTracks(position, mask);
+    output.left[static_cast<size_t>(i)] = sample[0];
+    output.right[static_cast<size_t>(i)] = sample[1];
+  }
+
+  return output;
+}
+
+StereoBuffer Engine::renderDualMix(int64_t lengthSamples) const {
+  StereoBuffer output;
+  if (lengthSamples <= 0) {
+    return output;
+  }
+
+  output.left.resize(static_cast<size_t>(lengthSamples), 0.0f);
+  output.right.resize(static_cast<size_t>(lengthSamples), 0.0f);
+  for (const char machineId : {'A', 'B'}) {
+    const StereoBuffer machine = renderMachineMix(machineId, lengthSamples);
+    for (int64_t i = 0; i < lengthSamples; ++i) {
+      output.left[static_cast<size_t>(i)] += machine.left[static_cast<size_t>(i)];
+      output.right[static_cast<size_t>(i)] += machine.right[static_cast<size_t>(i)];
+    }
+  }
+  return output;
+}
+
 Result Engine::waveformForTakeView(int takeId,
                                    int64_t viewStartSample,
                                    int64_t viewLengthSamples,
@@ -3362,6 +3733,7 @@ int64_t Engine::contentEndSample() const {
 Snapshot Engine::snapshot() const {
   Snapshot snap;
   snap.transport = transport_;
+  snap.dualTape = dualTape_;
   snap.mixer = mixer_;
   snap.grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
   snap.canUndo = undoDepth_ > 0;
@@ -3404,6 +3776,7 @@ Snapshot Engine::snapshot() const {
 UiSnapshot Engine::uiSnapshot() const {
   UiSnapshot snap;
   snap.transport = transport_;
+  snap.dualTape = dualTape_;
   snap.mixer = mixer_;
   snap.grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
   snap.clipboardValid = clipboard_.valid;
@@ -3446,10 +3819,15 @@ UiSnapshot Engine::uiSnapshot() const {
   if (recording_.active && recording_.frames > 0) {
     snap.recordingPreviewValid = true;
     snap.recordingPreviewTrack = recording_.track;
-    snap.recordingPreviewStartSample = recording_.startSample;
+    const DualMachineState* previewMachine = recording_.machineId != 0 ? findMachine(recording_.machineId) : nullptr;
+    const int64_t previewPlayhead = previewMachine != nullptr ? previewMachine->playheadSample : transport_.playheadSample;
+    snap.recordingPreviewStartSample = std::min(recording_.startSample, previewPlayhead);
     snap.recordingPreviewLengthSamples =
-        std::max<int64_t>(1, std::abs(transport_.playheadSample - recording_.startSample) + 1);
+        std::max<int64_t>(1, std::abs(previewPlayhead - recording_.startSample) + 1);
     snap.recordingPreviewWaveform = waveformForSourceRange(recording_.sourceStartFrame, recording_.frames);
+    if (recording_.direction < 0) {
+      std::reverse(snap.recordingPreviewWaveform.begin(), snap.recordingPreviewWaveform.end());
+    }
     snap.recordingPreviewWaveformBinCount = kWaveformBins;
   }
 
@@ -3464,6 +3842,10 @@ ProjectData Engine::exportProject() const {
   project.transport = transport_;
   project.transport.isPlaying = false;
   project.transport.isRecording = false;
+  project.dualTape = dualTape_;
+  for (DualMachineState& machine : project.dualTape.machines) {
+    machine.isPlaying = false;
+  }
   project.mixer = mixer_;
   project.grids = grids_;
 
@@ -3520,6 +3902,8 @@ std::vector<uint8_t> Engine::exportProjectBytes() const {
   for (const TapeGrid& grid : project.grids) {
     writeGrid(bytes, grid);
   }
+  writeU32(bytes, kDualChunkMagic);
+  writeDualTape(bytes, project.dualTape);
   writeU32(bytes, static_cast<uint32_t>(project.sources.size()));
   for (const ProjectSourceData& source : project.sources) {
     writeI32(bytes, source.id);
@@ -3554,7 +3938,8 @@ Result Engine::restoreProject(const ProjectData& project) {
   if (recording_.active) {
     return {ErrorCode::InvalidState};
   }
-  if (project.formatVersion != kProjectFormatVersion || project.sampleRate <= 0 || project.tapeLengthSamples <= 0 ||
+  if (project.formatVersion <= 0 || project.formatVersion > kProjectFormatVersion || project.sampleRate <= 0 ||
+      project.tapeLengthSamples <= 0 ||
       project.sources.size() > static_cast<size_t>(kMaxSources) ||
       project.takes.size() > static_cast<size_t>(kMaxTakes)) {
     return {ErrorCode::InvalidArgument};
@@ -3570,6 +3955,9 @@ Result Engine::restoreProject(const ProjectData& project) {
   if (project.transport.loopEnabled &&
       (project.transport.loopStartSample < 0 || project.transport.loopEndSample <= project.transport.loopStartSample ||
        project.transport.loopEndSample > project.tapeLengthSamples)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (!validDualTapeState(project.dualTape)) {
     return {ErrorCode::InvalidArgument};
   }
 
@@ -3650,6 +4038,13 @@ Result Engine::restoreProject(const ProjectData& project) {
   transport_ = project.transport;
   transport_.isPlaying = false;
   transport_.isRecording = false;
+  dualTape_ = project.dualTape;
+  syncDualMachineDirections();
+  for (DualMachineState& machine : dualTape_.machines) {
+    machine.isPlaying = false;
+  }
+  dualPlaybackPosition_[0] = static_cast<double>(dualTape_.machines[0].playheadSample);
+  dualPlaybackPosition_[1] = static_cast<double>(dualTape_.machines[1].playheadSample);
   mixer_ = project.mixer;
   grids_ = project.grids;
   recording_ = {};
@@ -3746,6 +4141,16 @@ Result Engine::restoreProjectBytes(const std::vector<uint8_t>& bytes) {
       if (!gridsRead) {
         return {ErrorCode::InvalidArgument};
       }
+    }
+  }
+
+  if (reader.offset != reader.bytes.size()) {
+    const size_t beforeDual = reader.offset;
+    uint32_t chunkMagic = 0;
+    if (!reader.readU32(&chunkMagic) || chunkMagic != kDualChunkMagic) {
+      reader.offset = beforeDual;
+    } else if (!readDualTape(reader, project.formatVersion, &project.dualTape)) {
+      return {ErrorCode::InvalidArgument};
     }
   }
 
@@ -3849,6 +4254,66 @@ const Engine::Take* Engine::findTakeAt(int track, int64_t timelineSample) const 
     }
   }
   return nullptr;
+}
+
+const DualMachineState* Engine::findMachine(char machineId) const {
+  const char id = static_cast<char>(std::toupper(static_cast<unsigned char>(machineId)));
+  for (const DualMachineState& machine : dualTape_.machines) {
+    if (machine.id == id) {
+      return &machine;
+    }
+  }
+  return nullptr;
+}
+
+DualMachineState* Engine::findMachine(char machineId) {
+  const char id = static_cast<char>(std::toupper(static_cast<unsigned char>(machineId)));
+  for (DualMachineState& machine : dualTape_.machines) {
+    if (machine.id == id) {
+      return &machine;
+    }
+  }
+  return nullptr;
+}
+
+const DualMachineState* Engine::activeEditMachine() const {
+  if (!dualTape_.enabled) {
+    return nullptr;
+  }
+  const DualMachineState* machine = findMachine(dualTape_.activeMachineId);
+  return machine != nullptr ? machine : findMachine(transport_.activeTrack < 2 ? 'A' : 'B');
+}
+
+DualMachineState* Engine::activeEditMachine() {
+  if (!dualTape_.enabled) {
+    return nullptr;
+  }
+  DualMachineState* machine = findMachine(dualTape_.activeMachineId);
+  return machine != nullptr ? machine : findMachine(transport_.activeTrack < 2 ? 'A' : 'B');
+}
+
+int64_t Engine::editPlayheadSample() const {
+  const DualMachineState* machine = activeEditMachine();
+  return machine != nullptr ? machine->playheadSample : transport_.playheadSample;
+}
+
+void Engine::setEditPlayheadSample(int64_t sample) {
+  const int64_t clamped = std::max<int64_t>(0, std::min<int64_t>(sample, tapeLengthSamples_));
+  DualMachineState* machine = activeEditMachine();
+  if (machine != nullptr) {
+    machine->playheadSample = std::min<int64_t>(clamped, tapeLengthSamples_ - 1);
+    dualPlaybackPosition_[static_cast<size_t>(machine->id == 'A' ? 0 : 1)] = static_cast<double>(machine->playheadSample);
+    return;
+  }
+  transport_.playheadSample = clamped;
+  syncPlaybackPositionToTransport();
+}
+
+void Engine::syncDualMachineDirections() {
+  const bool globalReverse = dualTape_.globalDirection < 0;
+  for (DualMachineState& machine : dualTape_.machines) {
+    machine.direction = (globalReverse || machine.localDirection < 0) ? -1 : 1;
+  }
 }
 
 Engine::Take* Engine::findLeftAdjacent(const Take& take) {
@@ -3959,6 +4424,48 @@ double Engine::wrapOrClampPlayhead(double sample) const {
   return std::max(0.0, std::min(sample, static_cast<double>(tapeLengthSamples_)));
 }
 
+double Engine::wrapOrClampMachinePlayhead(const DualMachineState& machine, double sample) const {
+  if (machine.loopEnabled) {
+    const double loopStart = static_cast<double>(machine.loopStartSample);
+    const double loopEnd = static_cast<double>(machine.loopEndSample);
+    const double loopLength = loopEnd - loopStart;
+    if (loopLength > 0.0) {
+      while (sample >= loopEnd) {
+        sample -= loopLength;
+      }
+      while (sample < loopStart) {
+        sample += loopLength;
+      }
+      return sample;
+    }
+  }
+  return std::max(0.0, std::min(sample, static_cast<double>(tapeLengthSamples_ - 1)));
+}
+
+bool Engine::validDualTapeState(const DualTapeState& state) const {
+  if (state.globalDirection != 1 && state.globalDirection != -1) {
+    return false;
+  }
+  if (state.activeMachineId != 'A' && state.activeMachineId != 'B') {
+    return false;
+  }
+  for (const DualMachineState& machine : state.machines) {
+    if ((machine.id != 'A' && machine.id != 'B') || machine.playheadSample < 0 ||
+        machine.playheadSample >= tapeLengthSamples_ || (machine.direction != 1 && machine.direction != -1) ||
+        (machine.localDirection != 1 && machine.localDirection != -1) || !std::isfinite(machine.speed) ||
+        machine.speed <= 0.0 || machine.speed > 8.0) {
+      return false;
+    }
+    if (machine.loopEnabled &&
+        (machine.loopStartSample < 0 || machine.loopEndSample <= machine.loopStartSample ||
+         machine.loopEndSample > tapeLengthSamples_)) {
+      return false;
+    }
+  }
+  return state.machines[0].tracks == std::array<int, 2>{0, 1} &&
+         state.machines[1].tracks == std::array<int, 2>{2, 3};
+}
+
 void Engine::syncPlaybackPositionToTransport() {
   playbackPosition_ = static_cast<double>(transport_.playheadSample);
 }
@@ -3967,13 +4474,17 @@ Result Engine::startRecordingSegment() {
   if (!recording_.active) {
     return {ErrorCode::InvalidState};
   }
+  const DualMachineState* machine = recording_.machineId != 0 ? findMachine(recording_.machineId) : nullptr;
+  const int64_t playhead = machine != nullptr ? machine->playheadSample : transport_.playheadSample;
+  const int direction = machine != nullptr ? machine->direction : transport_.direction;
+  const double speed = machine != nullptr ? machine->speed : transport_.actualSpeed;
   if (recording_.segmentCount > 0) {
     const Recording::Segment& current = recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)];
     if (current.frames <= 0) {
       recording_.segments[static_cast<size_t>(recording_.segmentCount - 1)] = {
-          recording_.frames, transport_.playheadSample, 0, transport_.direction, transport_.actualSpeed};
-      recording_.direction = transport_.direction;
-      recording_.speed = transport_.actualSpeed;
+          recording_.frames, playhead, 0, direction, speed};
+      recording_.direction = direction;
+      recording_.speed = speed;
       return {};
     }
   }
@@ -3981,9 +4492,9 @@ Result Engine::startRecordingSegment() {
     return {ErrorCode::InvalidState};
   }
   recording_.segments[static_cast<size_t>(recording_.segmentCount++)] = {
-      recording_.frames, transport_.playheadSample, 0, transport_.direction, transport_.actualSpeed};
-  recording_.direction = transport_.direction;
-  recording_.speed = transport_.actualSpeed;
+      recording_.frames, playhead, 0, direction, speed};
+  recording_.direction = direction;
+  recording_.speed = speed;
   return {};
 }
 

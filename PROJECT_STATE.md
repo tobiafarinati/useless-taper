@@ -65,6 +65,23 @@ Max owns only temporary client wiring: adc/ezdac, buttons, JSUI drawing, and for
 
 Do not hide durable product behavior inside `.maxpat` patch wiring.
 
+Max external verification rule:
+
+```text
+tools/run_all_tests.sh proves the C++ core and builds a Max external under build/max.
+It does not prove that Max is loading that freshly built external.
+
+Before any manual Max validation after C++ external changes, always run:
+tools/build_max_external.sh
+
+That script copies the built bundle into:
+max/externals/useless.taper~.mxo
+
+Then quit Max completely with Cmd+Q and reopen the patcher, because Max can keep the old
+external class loaded in memory. If a diagnostic/message change is expected, verify the
+installed bundle with strings max/externals/useless.taper~.mxo/Contents/MacOS/useless.taper~.
+```
+
 A take is metadata that points to audio:
 
 ```text
@@ -145,7 +162,7 @@ The C++ core scaffold currently proves:
 - C++ recording appends input blocks directly to source pool;
 - C++ recording supports multiple input blocks and mono input duplication;
 - C++ zero-length recording is rejected;
-- C++ reverse recording follows transport direction, writes audio backward onto the tape timeline, and clamps at tape start instead of creating negative takes;
+- C++ reverse recording follows transport direction, writes audio backward onto the tape timeline, shows the live recording preview waveform in the same orientation as the committed take, and clamps at tape start instead of creating negative takes;
 - C++ varispeed recording preserves recorded source audio and creates source/tape-time mapping through `sourceLengthSamples` instead of destructively stretching empty-tape recordings;
 - C++/Max recording supports changing reverse and speed while recording. Dynamic transport changes are committed as one rendered region using timeline-to-source interpolation, avoiding micro-regions and rounded-sample varispeed glitches.
 - C++ recording over existing takes commits a destructive overdub at stop;
@@ -236,7 +253,7 @@ The C++ core scaffold currently proves:
 - Max timeline playhead scrubbing now keeps seeking with clamped x coordinates while dragging outside the timeline bounds, so fast drags toward the left edge land precisely at the viewport start instead of stopping slightly short.
 - The active Max package lives inside the repo at `max/`; `~/Documents/Max 9/Packages/UselessTaper` is only a symlink to that folder.
 - After changing C++ external methods/messages, Max must be quit with `Cmd+Q` before testing or it may keep the old in-memory class.
-- `tools/build_max_external.sh` builds the Max external and symlinks it into `max/externals` for local Max loading.
+- `tools/build_max_external.sh` builds the Max external and copies it into `max/externals` for local Max loading. `tools/run_all_tests.sh` alone is not enough for manual Max validation because it only leaves the freshly built bundle under `build/max/externals`.
 - JS golden fixture export for empty engine, take/gap read, multitrack mute mix, source/tape-time mapping, loop wrap, and a more audio-like level/pan phrase.
 - C++ golden fixture parity reads the JS fixture JSON, rebuilds the C++ engine state, renders, and compares output buffers.
 
@@ -354,24 +371,124 @@ cmake --build build/max
 Current result:
 
 ```text
-113/113 tests passed
+128/128 tests passed
 10/10 JS fuzz sequences passed
-63/63 C++ core smoke tests passed
-6 golden fixture cases exported
-6/6 C++ golden fixture parity cases passed
+76/76 C++ core smoke tests passed
+8 golden fixture cases exported
+8/8 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
-Next implementation layer: complete the core feature set before export/polish/packaging.
+Next implementation layer: turn the already-proven core file/tape features into user-facing Max product workflow, then continue performance/analog work.
 
 Immediate priority:
 
 ```text
-1. Analog tape modules: persistent C++/Max toggles first, DSP in stages after the model is fixed.
-2. Tape slot UI and timeline usability pass around selection, active track, clipboard, loop, zoom, and pan.
-3. Chop tied to the grid as a performance playback behavior.
-4. Rec-arm/manual tape movement and remaining loop/performance tricks.
-5. Later: user-facing export, save/load UX polish, packaging/install validation.
+1. User-facing C++/Max export: track stems and stereo mix files, using the existing core export behavior as the source of truth.
+2. Tape slot UI and timeline usability pass around selection, active track, clipboard, loop, zoom, pan, and readable status/error feedback.
+3. Save/load UX polish and packaging/install validation so the Max package opens without fragile dev setup.
+4. Analog tape modules: persistent C++/Max toggles first, DSP in stages after the model is fixed.
+5. Chop tied to the grid as a performance playback behavior.
+6. Rec-arm/manual tape movement and remaining loop/performance tricks.
+```
+
+Open decisions to discuss before or during the next layer:
+
+```text
+1. Export shape:
+   - exact file format first: WAV only, or WAV plus AIFF;
+   - export range: full tape, recorded content, loop range, or selected region;
+   - naming: one folder with T1-T4 stems plus mix, or one explicit file per command;
+   - whether export should render current mixer/mutes/solos into stems or export raw tracks.
+
+2. Album print:
+   - simple offline stereo export from the current mix;
+   - realtime album print that captures live tape tricks, speed/reverse moves, loop tricks, and performance gestures;
+   - whether album print is stored as a separate stereo artifact or committed back onto tape.
+
+3. Tape browser:
+   - compact slot selector in the current UI versus a separate browser panel;
+   - whether tape names are edited in Max UI now or deferred;
+   - behavior of unsaved tape changes when switching slots.
+
+4. Analog module boundaries:
+   - which toggles affect monitoring only, which affect print/record operations, and which affect both;
+   - whether Transport Physics should become the default behavior once stable or remain optional;
+   - deterministic seeds and source metadata required before any audible DSP is added.
+
+5. Performance controls:
+   - Chop repeat divisions and whether Chop should follow active grid, loop range, or a dedicated length;
+   - Break behavior versus normal Stop;
+   - Memo 1 / Memo 2 recall scope and whether recall should be immediate or slewed.
+
+6. Host integration:
+   - whether Useless Taper owns its clock by default or follows Live transport when available;
+   - which controls need MIDI/key mapping first.
+```
+
+Functions/features that still need deeper functional design:
+
+```text
+1. Export / stems / mixdown:
+   - define command set, file writing path, stem/mix semantics, range rules, and Max UI flow.
+
+2. Album print:
+   - define whether this is offline export, realtime performance capture, committed tape material, or more than one mode.
+
+3. Tape browser:
+   - define slot switching, naming, new/erase behavior, save-state warnings, and how much tape metadata appears in the main UI.
+
+4. Analog modules:
+   - define exact behavior for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear before DSP implementation.
+
+5. Chop:
+   - define repeat grid, phase behavior, interaction with loop, reverse, varispeed, recording, and whether it can later be printed.
+
+6. Manual tape control / rec-arm:
+   - define scrub/crank control, recording while manually moving tape, input monitoring, and undo boundaries.
+
+7. Loop tricks:
+   - define Loop In, Loop Out, Loop Toggle, timing rules, and interaction with grid/chop/reverse.
+
+8. Break:
+   - define how it differs from Stop, what happens to playhead timing, whether it ramps with Transport Physics, and how it resumes.
+
+9. Reverse trick while rolling:
+   - define live transport reversal separately from destructive region reverse and decide whether it is printable.
+
+10. Memo 1 / Memo 2:
+   - define captured state, recall timing, smoothing, undo/non-undo behavior, and whether memo recall can be recorded into album print.
+
+11. Host sync and external control:
+   - define clock ownership, Live transport following, MIDI/key mapping, and what happens when host position jumps.
+
+12. Count-in/metronome:
+   - define audible click generation, alignment to record start, grid dependency, and whether count-in is internal or host-synced.
+
+13. Disk-backed storage:
+   - define whether source audio stays in memory for v1 or moves to host-managed/disk-backed storage for longer projects.
+
+14. Dual Tape Mode:
+   - deepen the idea of splitting T1+T2 and T3+T4 into two separate tape recorders / machines;
+   - define whether each machine has its own playhead, speed, reverse, loop, grid, transport tricks, and record state;
+   - define sync/drift behavior between Machine A and Machine B;
+   - define A/B print operations, for example print A to B, print B to A, resync, or drift capture;
+   - define UI grouping for two machines without turning the product into a generic four-independent-track DAW;
+   - roadmap from Dual Tape v0 to vFinal is tracked in `docs/04-projects/useless_taper_roadmap.md`;
+   - implementation must start in the pure JS oracle, then golden fixtures, then C++ parity, then Max diagnostic UI.
+   - Dual Tape v0/v1 JS oracle, C++ parity, and Max diagnostics have started: opt-in mode, Machine A/B state, independent playheads/speed/direction/loop, A+B render mix, realtime playback block, snapshot/project byte state, Dual recording routed by selected T1/T2 versus T3/T4 track, machine-loop-aware record commit, C++ edit-playhead routing for grid jump/split/drop based on the last moved A/B playhead rather than only the active track, grid jump snapping to previous/next selected grid-division line instead of adding a fixed offset, Dual enable inheriting the current normal transport speed/reverse state, Dual stop/rewind semantics for global and per-machine stop, scrub preview from the active machine group, separate local/global reverse state, 15 JS Dual tests, 7 C++ Dual smoke tests, 2 golden fixture parity cases, Max messages for A/B control, and JSUI timeline feedback/control with separate A/B playheads plus independent A/B loop bars.
+
+15. Drift Head / Loose Heads:
+   - deepen per-track or per-machine head drift, phase drift, head spread, speed spread, and stable seeds;
+   - define Live Drift versus committed Drift Print behavior.
+
+16. Fragment Head / Micro-Splice Head:
+   - deepen the alternate head that reads tiny tape fragments around the playhead;
+   - define fragment size, scatter, freeze, reverse, live behavior, and print behavior without becoming a generic granular effect.
+
+17. Product mode framing:
+   - deepen whether Useless Taper eventually has top-level modes such as Machine, Drift, Dual, and Fragment;
+   - define when a concept graduates from experiment to product mode and how it stays compatible with undo, save/load, export, and album print.
 ```
 
 Analog tape product decision:
@@ -396,7 +513,7 @@ Documented OP-1 Field tape behavior includes 4 stereo tracks, 6-minute tapes, up
 For Useless Taper, keep analog character as toggles while borrowing the stronger workflow ideas: tape tricks, clips/takes, grid, import/export, undo, and committed print operations.
 ```
 
-Exploratory future concepts are tracked in the roadmap, not as active implementation tasks:
+Exploratory future concepts are tracked in the roadmap and mirrored above as functions to deepen, not as active implementation tasks:
 
 - Drift Head / Loose Heads: small per-track head drift, phase drift, and micro-speed differences with Live and Print forms.
 - Dual Tape Mode: T1+T2 as Machine A and T3+T4 as Machine B, with independent playhead/speed/reverse/loop, sync/drift, and A/B print operations.

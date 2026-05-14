@@ -64,6 +64,8 @@ struct State {
   double scrub_velocity = 0.0;
   double scrub_gain = 0.0;
   double scrub_target_gain = 0.0;
+  uint8_t scrub_source_mask = 0x0f;
+  int current_grid_division = 16;
   int64_t audio_clock_frames = 0;
   int64_t last_scrub_clock_frames = 0;
 };
@@ -140,13 +142,36 @@ void reset_record_preview(t_useless_taper* x, int track, int64_t start) {
   }
 }
 
-std::array<float, 2> read_mix_linear(const Engine& engine, double position) {
+std::array<float, 2> read_mix_linear(const Engine& engine, double position, uint8_t sourceMask = 0x0f) {
   const int64_t sample0 = static_cast<int64_t>(std::floor(position));
   const int64_t sample1 = sample0 + 1;
   const double frac = position - static_cast<double>(sample0);
-  const auto a = engine.readMixAt(sample0);
-  const auto b = engine.readMixAt(sample1);
+  const auto a = sourceMask == 0x0f ? engine.readMixAt(sample0) : engine.readMixAtFromTracks(sample0, sourceMask);
+  const auto b = sourceMask == 0x0f ? engine.readMixAt(sample1) : engine.readMixAtFromTracks(sample1, sourceMask);
   return {a[0] + static_cast<float>((b[0] - a[0]) * frac), a[1] + static_cast<float>((b[1] - a[1]) * frac)};
+}
+
+void set_scrub_target(t_useless_taper* x, double target, uint8_t sourceMask) {
+  if (!x->state->scrub_initialized || x->state->scrub_source_mask != sourceMask) {
+    x->state->scrub_position = target;
+    x->state->scrub_target = target;
+    x->state->scrub_velocity = 0.0;
+    x->state->scrub_gain = 0.0;
+    x->state->scrub_target_gain = 0.0;
+    x->state->scrub_initialized = true;
+  } else {
+    const double delta = target - x->state->scrub_target;
+    const int64_t elapsedFrames = std::max<int64_t>(1, x->state->audio_clock_frames - x->state->last_scrub_clock_frames);
+    if (std::abs(delta) >= 1.0) {
+      const double velocity = delta / static_cast<double>(elapsedFrames);
+      x->state->scrub_velocity = std::max(-16.0, std::min(16.0, velocity));
+      x->state->scrub_target_gain = std::max(0.15, std::min(1.0, std::sqrt(std::abs(x->state->scrub_velocity)) * 0.55));
+    }
+    x->state->scrub_target = target;
+  }
+  x->state->scrub_source_mask = sourceMask;
+  x->state->last_scrub_clock_frames = x->state->audio_clock_frames;
+  x->state->scrub_active = true;
 }
 
 GridMode grid_mode_from_long(long value) {
@@ -179,6 +204,14 @@ int grid_division_from_long(long value) {
     return 32;
   }
   return 64;
+}
+
+char machine_id_from_symbol(t_symbol* machine) {
+  if (machine == nullptr || machine->s_name == nullptr) {
+    return '\0';
+  }
+  const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(machine->s_name[0])));
+  return c == 'A' || c == 'B' ? c : '\0';
 }
 
 bool try_commit_record(t_useless_taper* x, const char* command) {
@@ -222,6 +255,15 @@ bool try_commit_record(t_useless_taper* x, const char* command) {
   return true;
 }
 
+int64_t record_preview_playhead(const t_useless_taper* x, int track) {
+  const auto& dualTape = x->state->engine.dualTape();
+  if (dualTape.enabled) {
+    const size_t machineIndex = static_cast<size_t>(track < 2 ? 0 : 1);
+    return dualTape.machines[machineIndex].playheadSample;
+  }
+  return x->state->engine.transport().playheadSample;
+}
+
 void useless_taper_play(t_useless_taper* x) {
   const auto result = x->state->engine.play();
   post_result(x, result, "play");
@@ -241,7 +283,24 @@ void useless_taper_stop(t_useless_taper* x) {
   if (try_commit_record(x, "stop")) {
     return;
   }
+  if (x->state->engine.dualTape().enabled) {
+    const auto result = x->state->engine.stop();
+    post_result(x, result, "stop");
+    if (result.ok()) {
+      useless_taper_snapshot(x);
+    }
+    return;
+  }
   const auto transport = x->state->engine.transport();
+  const auto& dualTape = x->state->engine.dualTape();
+  if (dualTape.enabled) {
+    const auto result = x->state->engine.stop();
+    post_result(x, result, "stop");
+    if (result.ok()) {
+      useless_taper_snapshot(x);
+    }
+    return;
+  }
   if (transport.isPlaying) {
     post_result(x, x->state->engine.stop(), "stop");
     return;
@@ -311,26 +370,7 @@ void useless_taper_scrub(t_useless_taper* x, long sample) {
   if (!result.ok()) {
     return;
   }
-  const double target = static_cast<double>(sample);
-  if (!x->state->scrub_initialized) {
-    x->state->scrub_position = target;
-    x->state->scrub_target = target;
-    x->state->scrub_velocity = 0.0;
-    x->state->scrub_gain = 0.0;
-    x->state->scrub_target_gain = 0.0;
-    x->state->scrub_initialized = true;
-  } else {
-    const double delta = target - x->state->scrub_target;
-    const int64_t elapsedFrames = std::max<int64_t>(1, x->state->audio_clock_frames - x->state->last_scrub_clock_frames);
-    if (std::abs(delta) >= 1.0) {
-      const double velocity = delta / static_cast<double>(elapsedFrames);
-      x->state->scrub_velocity = std::max(-16.0, std::min(16.0, velocity));
-      x->state->scrub_target_gain = std::max(0.15, std::min(1.0, std::sqrt(std::abs(x->state->scrub_velocity)) * 0.55));
-    }
-    x->state->scrub_target = target;
-  }
-  x->state->last_scrub_clock_frames = x->state->audio_clock_frames;
-  x->state->scrub_active = true;
+  set_scrub_target(x, static_cast<double>(sample), 0x0f);
 }
 
 void useless_taper_scrub_end(t_useless_taper* x) {
@@ -348,6 +388,70 @@ void useless_taper_loop(t_useless_taper* x, long enabled, long start, long end) 
   }
 }
 
+void useless_taper_dual(t_useless_taper* x, long enabled) {
+  const auto result = x->state->engine.setDualMode(enabled != 0);
+  post_result(x, result, "dual");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_machine_play(t_useless_taper* x, t_symbol* machine_symbol, long playing) {
+  const char machine = machine_id_from_symbol(machine_symbol);
+  const auto result = playing != 0 ? x->state->engine.setMachinePlay(machine, true) : x->state->engine.stopMachine(machine);
+  post_result(x, result, "machine_play");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_machine_seek(t_useless_taper* x, t_symbol* machine_symbol, long sample) {
+  const char machine = machine_id_from_symbol(machine_symbol);
+  const auto result = x->state->engine.seekMachine(machine, sample);
+  post_result(x, result, "machine_seek");
+  if (result.ok()) {
+    const uint8_t sourceMask = machine == 'A' ? 0x03 : machine == 'B' ? 0x0c : 0x0f;
+    set_scrub_target(x, static_cast<double>(sample), sourceMask);
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_machine_speed(t_useless_taper* x, t_symbol* machine_symbol, double speed) {
+  const char machine = machine_id_from_symbol(machine_symbol);
+  const auto result = x->state->engine.setMachineSpeed(machine, speed == 0.0 ? 1.0 : speed);
+  post_result(x, result, "machine_speed");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_machine_direction(t_useless_taper* x, t_symbol* machine_symbol, long direction) {
+  const char machine = machine_id_from_symbol(machine_symbol);
+  const auto result = x->state->engine.setMachineDirection(machine, static_cast<int>(direction));
+  post_result(x, result, "machine_direction");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_machine_reverse(t_useless_taper* x, t_symbol* machine_symbol, long enabled) {
+  const char machine = machine_id_from_symbol(machine_symbol);
+  const auto result = x->state->engine.setMachineDirection(machine, enabled != 0 ? -1 : 1);
+  post_result(x, result, "machine_reverse");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_machine_loop(t_useless_taper* x, t_symbol* machine_symbol, long enabled, long start, long end) {
+  const char machine = machine_id_from_symbol(machine_symbol);
+  const auto result = x->state->engine.setMachineLoop(machine, start, end, enabled != 0);
+  post_result(x, result, "machine_loop");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
 void useless_taper_record(t_useless_taper* x) {
   if (try_commit_record(x, "record")) {
     return;
@@ -357,7 +461,8 @@ void useless_taper_record(t_useless_taper* x) {
   const auto result = x->state->engine.startRecord(transport.activeTrack, transport.playheadSample);
   if (result.ok()) {
     x->state->record_peak = 0.0f;
-    reset_record_preview(x, transport.activeTrack, transport.playheadSample);
+    const int64_t previewStart = record_preview_playhead(x, transport.activeTrack);
+    reset_record_preview(x, transport.activeTrack, previewStart);
   }
   post_result(x, result, "record");
 }
@@ -370,7 +475,9 @@ void useless_taper_record_start(t_useless_taper* x, long track, long sample) {
   }
   if (result.ok()) {
     x->state->record_peak = 0.0f;
-    reset_record_preview(x, static_cast<int>(track), sample);
+    const int trackIndex = static_cast<int>(track);
+    const int64_t previewStart = record_preview_playhead(x, trackIndex);
+    reset_record_preview(x, trackIndex, previewStart);
   }
   post_result(x, result, "record_start");
 }
@@ -803,15 +910,21 @@ void useless_taper_grid(t_useless_taper* x, double bpm, long beats_per_bar, long
 }
 
 void useless_taper_jump_grid(t_useless_taper* x, long steps, long mode) {
-  const auto result = x->state->engine.jumpByGrid(static_cast<int>(steps), grid_mode_from_long(mode));
+  (void)mode;
+  const auto result = x->state->engine.jumpByGridDivision(static_cast<int>(steps), x->state->current_grid_division);
   post_result(x, result, "jump_grid");
   if (result.ok()) {
     useless_taper_snapshot(x);
   }
 }
 
+void useless_taper_grid_division(t_useless_taper* x, long denominator) {
+  x->state->current_grid_division = grid_division_from_long(denominator);
+}
+
 void useless_taper_split_grid(t_useless_taper* x, long denominator) {
-  const auto result = x->state->engine.splitSelectedByGridDivision(grid_division_from_long(denominator));
+  x->state->current_grid_division = grid_division_from_long(denominator);
+  const auto result = x->state->engine.splitSelectedByGridDivision(x->state->current_grid_division);
   post_result(x, result, "split_grid");
   if (result.ok()) {
     useless_taper_snapshot(x);
@@ -1011,6 +1124,20 @@ void useless_taper_snapshot(t_useless_taper* x) {
   atom_setlong(&atoms[7], snap.takeCount);
   outlet_anything(x->snapshot_outlet, gensym("transport"), 8, atoms);
 
+  atom_setlong(&atoms[0], snap.dualTape.enabled ? 1 : 0);
+  outlet_anything(x->snapshot_outlet, gensym("dual"), 1, atoms);
+  for (const auto& machine : snap.dualTape.machines) {
+    atom_setsym(&atoms[0], gensym(machine.id == 'A' ? "A" : "B"));
+    atom_setlong(&atoms[1], static_cast<long>(machine.playheadSample));
+    atom_setlong(&atoms[2], machine.isPlaying ? 1 : 0);
+    atom_setlong(&atoms[3], machine.direction);
+    atom_setfloat(&atoms[4], machine.speed);
+    atom_setlong(&atoms[5], machine.loopEnabled ? 1 : 0);
+    atom_setlong(&atoms[6], static_cast<long>(machine.loopStartSample));
+    atom_setlong(&atoms[7], static_cast<long>(machine.loopEndSample));
+    outlet_anything(x->snapshot_outlet, gensym("machine"), 8, atoms);
+  }
+
   atom_setfloat(&atoms[0], snap.grid.bpm);
   atom_setlong(&atoms[1], snap.grid.beatsPerBar);
   atom_setlong(&atoms[2], snap.grid.beatUnit);
@@ -1137,7 +1264,8 @@ void useless_taper_perform64(t_useless_taper* x,
     }
     static_cast<void>(x->state->record_preview_frames.fetch_add(static_cast<int64_t>(sampleframes), std::memory_order_relaxed));
     const int64_t start = x->state->record_preview_start.load(std::memory_order_relaxed);
-    const int64_t playhead = x->state->engine.transport().playheadSample;
+    const int preview_track = x->state->record_preview_track.load(std::memory_order_relaxed);
+    const int64_t playhead = record_preview_playhead(x, preview_track);
     x->state->record_preview_length.store(std::max<int64_t>(1, std::abs(playhead - start) + 1), std::memory_order_relaxed);
     float blockPeak = 0.0f;
     for (long i = 0; i < sampleframes; ++i) {
@@ -1187,7 +1315,7 @@ void useless_taper_perform64(t_useless_taper* x,
 
       const double gainSmoothing = x->state->scrub_target_gain > x->state->scrub_gain ? 0.01 : 0.003;
       x->state->scrub_gain += (x->state->scrub_target_gain - x->state->scrub_gain) * gainSmoothing;
-      const auto sample = read_mix_linear(x->state->engine, x->state->scrub_position);
+      const auto sample = read_mix_linear(x->state->engine, x->state->scrub_position, x->state->scrub_source_mask);
       const float gain = static_cast<float>(x->state->scrub_gain);
       left += sample[0] * gain;
       right += sample[1] * gain;
@@ -1245,6 +1373,13 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub), "scrub", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub_end), "scrub_end", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_loop), "loop", A_LONG, A_LONG, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_dual), "dual", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_play), "machine_play", A_SYM, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_seek), "machine_seek", A_SYM, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_speed), "machine_speed", A_SYM, A_FLOAT, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_direction), "machine_direction", A_SYM, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_reverse), "machine_reverse", A_SYM, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_loop), "machine_loop", A_SYM, A_LONG, A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record), "record", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record_start), "record_start", A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record_stop), "record_stop", 0);
@@ -1258,6 +1393,7 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_split), "split", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_grid), "grid", A_FLOAT, A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_jump_grid), "jump_grid", A_LONG, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_grid_division), "grid_division", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_split_grid), "split_grid", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_lift), "lift", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_drop), "drop", 0);

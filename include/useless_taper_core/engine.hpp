@@ -17,7 +17,7 @@ constexpr int kEventQueueSize = 128;
 constexpr int kMaxRecordSegments = 512;
 constexpr int kWaveformBins = 512;
 constexpr int kMaxUndoTakeChanges = kMaxTakes;
-constexpr int kProjectFormatVersion = 1;
+constexpr int kProjectFormatVersion = 2;
 constexpr int64_t kDefaultTapeLengthSeconds = 10 * 60;
 
 enum class GridMode {
@@ -82,6 +82,26 @@ struct TapeGrid {
   GridMode mode = GridMode::Off;
 };
 
+struct DualMachineState {
+  char id = 'A';
+  std::array<int, 2> tracks{0, 1};
+  int64_t playheadSample = 0;
+  bool isPlaying = false;
+  int direction = 1;
+  int localDirection = 1;
+  double speed = 1.0;
+  bool loopEnabled = false;
+  int64_t loopStartSample = 0;
+  int64_t loopEndSample = 0;
+};
+
+struct DualTapeState {
+  bool enabled = false;
+  int globalDirection = 1;
+  char activeMachineId = 'A';
+  std::array<DualMachineState, 2> machines{DualMachineState{'A', {0, 1}}, DualMachineState{'B', {2, 3}}};
+};
+
 struct TakeSnapshot {
   int id = 0;
   int tapeId = 0;
@@ -102,6 +122,7 @@ struct TakeSnapshot {
 
 struct Snapshot {
   Transport transport;
+  DualTapeState dualTape;
   std::array<TrackMixer, kTracks> mixer;
   TapeGrid grid;
   std::vector<TakeSnapshot> takes;
@@ -111,6 +132,7 @@ struct Snapshot {
 
 struct UiSnapshot {
   Transport transport;
+  DualTapeState dualTape;
   std::array<TrackMixer, kTracks> mixer;
   TapeGrid grid;
   std::array<TakeSnapshot, kMaxTakes> takes;
@@ -159,6 +181,7 @@ struct ProjectData {
   int sampleRate = 48000;
   int64_t tapeLengthSamples = 48000 * kDefaultTapeLengthSeconds;
   Transport transport;
+  DualTapeState dualTape;
   std::array<TrackMixer, kTracks> mixer;
   std::array<TapeGrid, kMaxTapes> grids;
   std::vector<ProjectSourceData> sources;
@@ -184,6 +207,7 @@ public:
   [[nodiscard]] int sampleRate() const { return sampleRate_; }
   [[nodiscard]] int64_t tapeLengthSamples() const { return tapeLengthSamples_; }
   [[nodiscard]] const Transport& transport() const { return transport_; }
+  [[nodiscard]] const DualTapeState& dualTape() const { return dualTape_; }
 
   Result createSource(const std::vector<float>& left, const std::vector<float>& right, int* sourceIdOut);
   Result createTake(int track,
@@ -199,6 +223,15 @@ public:
   Result stop();
   Result setTransportDirection(int direction);
   Result setTransportSpeed(double speed);
+  Result setDualMode(bool enabled);
+  Result setMachinePlay(char machineId, bool playing);
+  Result stopMachine(char machineId);
+  Result seekMachine(char machineId, int64_t sample);
+  Result setMachineSpeed(char machineId, double speed);
+  Result setMachineDirection(char machineId, int direction);
+  Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
+  Result advanceMachineTransport(char machineId, int64_t frames);
+  Result advanceDualTransport(int64_t frames);
   Result setActiveTrack(int track);
   Result startRecord(int track, int64_t startSample);
   Result startRecordReplacing(int track, int64_t startSample);
@@ -214,6 +247,7 @@ public:
   [[nodiscard]] int64_t gridStepSamples(GridMode mode = GridMode::Off) const;
   [[nodiscard]] int64_t gridDivisionStepSamples(int denominator) const;
   Result jumpByGrid(int steps, GridMode mode = GridMode::Off);
+  Result jumpByGridDivision(int steps, int denominator);
   Result advanceTransport(int64_t frames);
   Result processPlaybackBlock(const AudioBlock& output);
   Result selectTake(int takeId);
@@ -246,6 +280,8 @@ public:
   [[nodiscard]] std::array<float, kChannels> readMixAtFromTracks(double timelineSample, uint8_t sourceTrackMask) const;
   [[nodiscard]] StereoBuffer renderTrack(int track, int64_t startSample, int64_t lengthSamples) const;
   [[nodiscard]] StereoBuffer renderMix(int64_t startSample, int64_t lengthSamples) const;
+  [[nodiscard]] StereoBuffer renderMachineMix(char machineId, int64_t lengthSamples) const;
+  [[nodiscard]] StereoBuffer renderDualMix(int64_t lengthSamples) const;
   Result waveformForTakeView(int takeId,
                              int64_t viewStartSample,
                              int64_t viewLengthSamples,
@@ -301,6 +337,10 @@ private:
     int64_t frames = 0;
     int direction = 1;
     double speed = 1.0;
+    char machineId = 0;
+    bool loopEnabled = false;
+    int64_t loopStartSample = 0;
+    int64_t loopEndSample = 0;
     bool replaceExisting = false;
     int segmentCount = 0;
     std::array<Segment, kMaxRecordSegments> segments;
@@ -376,6 +416,13 @@ private:
   [[nodiscard]] bool overlapsExistingTakeExcept(int excludedTakeId, int track, int64_t startSample, int64_t endSample) const;
   [[nodiscard]] std::array<float, kChannels> readAtInterpolated(int track, double timelineSample) const;
   [[nodiscard]] std::array<float, kChannels> readMixAt(double timelineSample) const;
+  [[nodiscard]] const DualMachineState* findMachine(char machineId) const;
+  [[nodiscard]] DualMachineState* findMachine(char machineId);
+  [[nodiscard]] const DualMachineState* activeEditMachine() const;
+  [[nodiscard]] DualMachineState* activeEditMachine();
+  [[nodiscard]] int64_t editPlayheadSample() const;
+  void setEditPlayheadSample(int64_t sample);
+  void syncDualMachineDirections();
   [[nodiscard]] std::array<float, kWaveformBins> waveformForTake(const Take& take) const;
   [[nodiscard]] std::array<float, kWaveformBins> waveformForSourceRange(int64_t sourceStartFrame, int64_t frames) const;
   [[nodiscard]] int64_t activeTapeContentEnd() const;
@@ -383,7 +430,10 @@ private:
   [[nodiscard]] int freeTakeSlot() const;
   [[nodiscard]] int64_t wrapOrClampPlayhead(int64_t sample) const;
   [[nodiscard]] double wrapOrClampPlayhead(double sample) const;
+  [[nodiscard]] double wrapOrClampMachinePlayhead(const DualMachineState& machine, double sample) const;
+  [[nodiscard]] bool validDualTapeState(const DualTapeState& state) const;
   void syncPlaybackPositionToTransport();
+  Result jumpByGridToStep(int steps, int64_t step);
   Result startRecordingSegment();
   [[nodiscard]] TakeState captureTakeState(int takeId) const;
   [[nodiscard]] SourceState captureSourceState(int sourceId) const;
@@ -400,6 +450,8 @@ private:
   int sampleRate_ = 48000;
   int64_t tapeLengthSamples_ = 0;
   Transport transport_;
+  DualTapeState dualTape_;
+  std::array<double, 2> dualPlaybackPosition_{0.0, 0.0};
   double playbackPosition_ = 0.0;
   Recording recording_;
   ClipboardTake clipboard_;
