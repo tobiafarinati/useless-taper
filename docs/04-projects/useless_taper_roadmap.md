@@ -255,17 +255,17 @@ Automatic tests:
 Manual Max tests:
 
 - [x] Temporary diagnostic messages can start/stop A and B separately.
-- [ ] Record/import simple material on T1/T3 in normal mode, enable Dual Mode, verify A and B play independently.
-- [ ] Verify A and B different speed/reverse settings are audible.
-- [ ] Disable Dual Mode and verify normal four-track transport still works.
+- [x] Record/import simple material on T1/T3 in normal mode, enable Dual Mode, verify A and B play independently.
+- [x] Verify A and B different speed/reverse settings are audible.
+- [x] Disable Dual Mode and verify normal four-track transport still works.
 
 ### Dual Tape v1: Recording And Basic UI
 
 Goal: make Dual Mode usable as two recorders.
 
-- [ ] Add active machine selection: A or B.
+- [x] Add active machine selection: A or B via current track/machine focus and visible machine playhead controls.
 - [x] Route recording to the active machine's active track within its two-track group.
-- [ ] Define track selection inside a machine: A1/A2 and B1/B2, mapped to T1/T2 and T3/T4.
+- [x] Define track selection inside a machine through existing T1/T2 and T3/T4 track selection; current UX is accepted for v1.
 - [x] Add minimal Max UI feedback for A/B playheads, play state, speed, reverse, and loop.
 - [x] Decide whether the main timeline shows two playheads or visually grouped machine lanes: Dual Mode hides the global playhead, shows separate A/B playheads, and groups T1+T2 / T3+T4 with left-side machine brackets.
 - [x] Wire Max JSUI Dual loop bars so the top bar controls Machine A loop and the middle bar controls Machine B loop.
@@ -291,31 +291,32 @@ Automatic tests:
 - [x] JS/C++ tests: Dual Mode global and per-machine Stop rewind stopped machines on second press.
 - [x] JS/C++ tests: per-machine reverse remains active after global reverse is turned off.
 - [x] C++ test: project save/load preserves Dual Mode enabled state and A/B transports.
-- [ ] Fuzz tests include mode toggles, A/B transport changes, and simple record/play operations.
+- [x] Fuzz tests include mode toggles, A/B transport changes, and simple record/play operations.
 
 Manual Max tests:
 
-- [ ] Record on A track 1 and B track 1 independently.
-- [ ] Play A while B is stopped, then B while A is stopped, then both together.
-- [ ] Validate independent reverse and speed controls.
-- [ ] Save/load a Dual Mode project and verify A/B state returns.
+- [x] Record on A track 1 and B track 1 independently.
+- [x] Play A while B is stopped, then B while A is stopped, then both together.
+- [x] Validate independent reverse and speed controls.
+- [x] Save/load a Dual Mode project and verify A/B state returns.
 
 ### Dual Tape v2: Sync, Drift, And Machine Relationship
 
 Goal: define why two machines are musically useful.
 
-- [ ] Add sync command: align B to A or A to B.
-- [ ] Add resync command while rolling.
-- [ ] Add optional drift offset between machines, initially as deterministic transport/playhead offset rather than analog head instability.
-- [ ] Define whether drift is temporary performance state or saved machine state.
-- [ ] Define what happens when one machine loops and the other does not.
+- [x] Add sync command: align B to A or A to B.
+- [x] Add resync command while rolling.
+- [x] Simplify exposed UI to resync only; sync remains a lower-level diagnostic command.
+- [x] Add optional drift offset between machines, initially as deterministic transport/playhead offset rather than analog head instability.
+- [x] Define whether drift is temporary performance state or saved machine state: saved Dual Tape state.
+- [x] Define what happens when one machine loops and the other does not: sync/resync/drift are momentary relationship commands. The target position is normalized through the target machine transport; if the target loop is enabled, the calculated position wraps into the target loop, otherwise it clamps to the full tape. After the command, both machines continue independently with their own play/stop/speed/reverse/loop state.
 
 Automatic tests:
 
-- [ ] JS/C++ tests: sync aligns target machine playhead to source machine playhead.
-- [ ] JS/C++ tests: resync while rolling does not corrupt takes or source mappings.
-- [ ] JS/C++ tests: deterministic drift is repeatable after save/load.
-- [ ] JS/C++ tests: independent loop boundaries remain valid after sync/resync.
+- [x] JS/C++ tests: sync aligns target machine playhead to source machine playhead.
+- [x] JS/C++ tests: resync while rolling does not corrupt takes or source mappings.
+- [x] JS/C++ tests: deterministic drift is repeatable after save/load.
+- [x] JS/C++ tests: independent loop boundaries remain valid after sync/resync.
 
 Manual Max tests:
 
@@ -418,7 +419,7 @@ Goal: Dual Mode is no longer a tech demo.
 Automatic regression suite:
 
 - [x] Full JS engine tests pass with Dual Mode tests included.
-- [ ] JS fuzz includes normal mode and Dual Mode transitions.
+- [x] JS fuzz includes normal mode and Dual Mode transitions.
 - [ ] C++ smoke tests cover A/B transport, record, save/load, edit-playhead routing, print, and export.
 - [ ] Golden fixtures cover at least one normal project and one Dual Mode project.
 - [x] Max external builds after current Dual Mode message additions.
@@ -427,8 +428,8 @@ Manual release checklist:
 
 - [ ] New empty project in normal mode.
 - [ ] Existing normal project loaded after Dual Mode code changes.
-- [ ] Dual Mode recording on A and B.
-- [ ] Independent A/B playback with speed, reverse, and loop.
+- [x] Dual Mode recording on A and B.
+- [x] Independent A/B playback with speed, reverse, and loop.
 - [ ] Sync/resync/drift if enabled.
 - [ ] A/B print if enabled.
 - [ ] Save/load Dual project.

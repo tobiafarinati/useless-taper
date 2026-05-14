@@ -87,6 +87,7 @@ struct DualMachineState {
   char id = 'A';
   std::array<int, 2> tracks{0, 1};
   int64_t playheadSample = 0;
+  int64_t startDelaySamples = 0;
   bool isPlaying = false;
   int direction = 1;
   int localDirection = 1;
@@ -100,6 +101,10 @@ struct DualTapeState {
   bool enabled = false;
   int globalDirection = 1;
   char activeMachineId = 'A';
+  bool driftEnabled = false;
+  char driftSourceMachineId = 'A';
+  char driftTargetMachineId = 'B';
+  int64_t driftOffsetSamples = 0;
   std::array<DualMachineState, 2> machines{DualMachineState{'A', {0, 1}}, DualMachineState{'B', {2, 3}}};
 };
 

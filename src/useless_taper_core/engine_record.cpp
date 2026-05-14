@@ -627,6 +627,10 @@ Result Engine::processPlaybackBlock(const AudioBlock& output) {
         if (!machine.isPlaying) {
           continue;
         }
+        if (machine.startDelaySamples > 0) {
+          --machine.startDelaySamples;
+          continue;
+        }
         uint8_t mask = 0;
         for (int track : machine.tracks) {
           if (track >= 0 && track < kTracks) {
@@ -893,8 +897,12 @@ StereoBuffer Engine::renderMachineMix(char machineId, int64_t lengthSamples) con
   }
 
   for (int64_t i = 0; i < lengthSamples; ++i) {
+    if (i < machine->startDelaySamples) {
+      continue;
+    }
     const double rawPosition = static_cast<double>(machine->playheadSample) +
-                               static_cast<double>(i) * machine->speed * static_cast<double>(machine->direction);
+                               static_cast<double>(i - machine->startDelaySamples) * machine->speed *
+                                   static_cast<double>(machine->direction);
     const double position = wrapOrClampMachinePlayhead(*machine, rawPosition);
     const auto sample = readMixAtFromTracks(position, mask);
     output.left[static_cast<size_t>(i)] = sample[0];

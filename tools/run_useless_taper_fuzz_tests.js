@@ -123,6 +123,27 @@ function assertSnapshotProperties(engine) {
   for (const value of [...mix.left, ...mix.right]) {
     assert.ok(Number.isFinite(value), "render produced non-finite sample");
   }
+
+  assert.strictEqual(typeof snap.dualTape.enabled, "boolean");
+  assert.ok(["A", "B"].includes(snap.dualTape.activeMachineId));
+  assert.ok(["A", "B"].includes(snap.dualTape.drift.sourceMachineId));
+  assert.ok(["A", "B"].includes(snap.dualTape.drift.targetMachineId));
+  assert.notStrictEqual(snap.dualTape.drift.sourceMachineId, snap.dualTape.drift.targetMachineId);
+  assert.ok(Number.isInteger(snap.dualTape.drift.offsetSamples));
+  for (const machine of [snap.dualTape.machines.A, snap.dualTape.machines.B]) {
+    assert.ok(Number.isInteger(machine.playheadSample) && machine.playheadSample >= 0 && machine.playheadSample < engine.tapeLengthSamples);
+    assert.ok(Number.isFinite(machine.speed) && machine.speed > 0);
+    assert.ok(machine.direction === 1 || machine.direction === -1);
+  }
+
+  if (snap.dualTape.enabled) {
+    const dualMix = engine.renderDualMix(16);
+    assert.strictEqual(dualMix.left.length, 16);
+    assert.strictEqual(dualMix.right.length, 16);
+    for (const value of [...dualMix.left, ...dualMix.right]) {
+      assert.ok(Number.isFinite(value), "dual render produced non-finite sample");
+    }
+  }
 }
 
 function maybeSerializeRoundTrip(engine, step) {
@@ -146,6 +167,11 @@ function applyRandomOperation(engine, rng) {
     "undo",
     "redo",
     "loop",
+    "dual_toggle",
+    "dual_transport",
+    "dual_sync",
+    "dual_drift",
+    "dual_record",
     "switch_tape",
     "erase_tape",
   ]);
@@ -223,6 +249,67 @@ function applyRandomOperation(engine, rng) {
     engine.setLoop(start, end);
     if (rng.chance(0.5)) engine.loopOn();
     else engine.loopOff();
+    return;
+  }
+
+  if (op === "dual_toggle") {
+    engine.setDualMode(!engine.snapshot().dualTape.enabled);
+    return;
+  }
+
+  if (op === "dual_transport") {
+    if (!engine.snapshot().dualTape.enabled) engine.setDualMode(true);
+    const machine = rng.pick(["A", "B"]);
+    const action = rng.pick(["seek", "play", "stop", "speed", "direction", "loop"]);
+    if (action === "seek") engine.seekMachine(machine, rng.int(0, engine.tapeLengthSamples - 1));
+    else if (action === "play") engine.playMachine(machine);
+    else if (action === "stop") engine.stopMachine(machine);
+    else if (action === "speed") engine.setMachineSpeed(machine, rng.pick([0.5, 1, 1.5, 2, 4]));
+    else if (action === "direction") engine.setMachineDirection(machine, rng.pick([-1, 1]));
+    else {
+      const start = rng.int(0, 360);
+      engine.setMachineLoop(machine, start, rng.int(start + 2, 400));
+      if (rng.chance(0.5)) engine.machineLoopOn(machine);
+      else engine.machineLoopOff(machine);
+    }
+    return;
+  }
+
+  if (op === "dual_sync") {
+    if (!engine.snapshot().dualTape.enabled) engine.setDualMode(true);
+    const target = rng.pick(["A", "B"]);
+    const source = target === "A" ? "B" : "A";
+    if (rng.chance(0.5)) engine.syncMachine(target, source);
+    else engine.resyncMachine(target, source);
+    return;
+  }
+
+  if (op === "dual_drift") {
+    if (!engine.snapshot().dualTape.enabled) engine.setDualMode(true);
+    if (rng.chance(0.2)) {
+      engine.clearMachineDrift();
+      return;
+    }
+    const target = rng.pick(["A", "B"]);
+    const source = target === "A" ? "B" : "A";
+    const sourceHead = engine.snapshot().dualTape.machines[source].playheadSample;
+    const minOffset = -sourceHead;
+    const maxOffset = engine.tapeLengthSamples - 1 - sourceHead;
+    engine.setMachineDrift(target, source, rng.int(Math.max(minOffset, -40), Math.min(maxOffset, 40)));
+    return;
+  }
+
+  if (op === "dual_record") {
+    if (!engine.snapshot().dualTape.enabled) engine.setDualMode(true);
+    const track = rng.int(0, 3);
+    const len = rng.int(2, 12);
+    const machine = track < 2 ? "A" : "B";
+    engine.seekMachine(machine, rng.int(0, engine.tapeLengthSamples - len));
+    const left = Array.from({ length: len }, (_, i) => Number((rng.int(-2, 2) + i / 8).toFixed(6)));
+    const right = Array.from({ length: len }, (_, i) => Number((rng.int(-2, 2) - i / 8).toFixed(6)));
+    engine.startRecord({ track });
+    engine.recordSamples(left, right);
+    engine.stopRecord();
     return;
   }
 

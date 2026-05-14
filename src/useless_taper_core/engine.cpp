@@ -428,8 +428,13 @@ bool Engine::validDualTapeState(const DualTapeState& state) const {
   if (state.activeMachineId != 'A' && state.activeMachineId != 'B') {
     return false;
   }
+  if ((state.driftSourceMachineId != 'A' && state.driftSourceMachineId != 'B') ||
+      (state.driftTargetMachineId != 'A' && state.driftTargetMachineId != 'B') ||
+      state.driftSourceMachineId == state.driftTargetMachineId) {
+    return false;
+  }
   for (const DualMachineState& machine : state.machines) {
-    if ((machine.id != 'A' && machine.id != 'B') || machine.playheadSample < 0 ||
+    if ((machine.id != 'A' && machine.id != 'B') || machine.playheadSample < 0 || machine.startDelaySamples < 0 ||
         machine.playheadSample >= tapeLengthSamples_ || (machine.direction != 1 && machine.direction != -1) ||
         (machine.localDirection != 1 && machine.localDirection != -1) || !std::isfinite(machine.speed) ||
         machine.speed <= 0.0 || machine.speed > 8.0) {

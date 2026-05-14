@@ -49,6 +49,10 @@ public:
   [[nodiscard]] Result seekMachine(char machineId, int64_t sample);
   [[nodiscard]] Result setMachineSpeed(char machineId, double speed);
   [[nodiscard]] Result setMachineDirection(char machineId, int direction);
+  [[nodiscard]] Result syncMachine(char targetMachineId, char sourceMachineId);
+  [[nodiscard]] Result resyncMachine(char targetMachineId, char sourceMachineId);
+  [[nodiscard]] Result setMachineDrift(char targetMachineId, char sourceMachineId, int64_t offsetSamples);
+  [[nodiscard]] Result clearMachineDrift();
   [[nodiscard]] Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
   [[nodiscard]] Result toggleLoop();
   [[nodiscard]] Result toggleMachineLoop(char machineId);

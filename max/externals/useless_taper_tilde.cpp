@@ -156,10 +156,15 @@ void emit_transport_state(t_useless_taper* x, const useless_taper::UiSnapshot& s
 }
 
 void emit_dual_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) {
-  t_atom atoms[10];
+  t_atom atoms[11];
   atom_setlong(&atoms[0], snap.dualTape.enabled ? 1 : 0);
   atom_setsym(&atoms[1], gensym(snap.dualTape.activeMachineId == 'B' ? "B" : "A"));
   outlet_anything(x->snapshot_outlet, gensym("dual"), 2, atoms);
+  atom_setlong(&atoms[0], snap.dualTape.driftEnabled ? 1 : 0);
+  atom_setsym(&atoms[1], gensym(snap.dualTape.driftSourceMachineId == 'B' ? "B" : "A"));
+  atom_setsym(&atoms[2], gensym(snap.dualTape.driftTargetMachineId == 'A' ? "A" : "B"));
+  atom_setlong(&atoms[3], static_cast<long>(snap.dualTape.driftOffsetSamples));
+  outlet_anything(x->snapshot_outlet, gensym("dual_drift"), 4, atoms);
   for (const auto& machine : snap.dualTape.machines) {
     atom_setsym(&atoms[0], gensym(machine.id == 'A' ? "A" : "B"));
     atom_setlong(&atoms[1], static_cast<long>(machine.playheadSample));
@@ -171,7 +176,8 @@ void emit_dual_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) 
     atom_setlong(&atoms[7], static_cast<long>(machine.loopEndSample));
     atom_setlong(&atoms[8], machine.tracks[0]);
     atom_setlong(&atoms[9], machine.tracks[1]);
-    outlet_anything(x->snapshot_outlet, gensym("machine"), 10, atoms);
+    atom_setlong(&atoms[10], static_cast<long>(machine.startDelaySamples));
+    outlet_anything(x->snapshot_outlet, gensym("machine"), 11, atoms);
   }
 }
 
@@ -672,6 +678,41 @@ void useless_taper_machine_reverse(t_useless_taper* x, t_symbol* machine_symbol,
   if (result.ok()) {
     useless_taper_snapshot(x);
   }
+}
+
+void useless_taper_machine_sync(t_useless_taper* x, t_symbol* target_symbol, t_symbol* source_symbol) {
+  const char target = machine_id_from_symbol(target_symbol);
+  const char source = machine_id_from_symbol(source_symbol);
+  const auto result = x->state->engine.syncMachine(target, source);
+  static_cast<void>(post_result_and_snapshot(x, result, "machine_sync"));
+}
+
+void useless_taper_machine_resync(t_useless_taper* x, t_symbol* target_symbol, t_symbol* source_symbol) {
+  const char target = machine_id_from_symbol(target_symbol);
+  const char source = machine_id_from_symbol(source_symbol);
+  const auto result = x->state->engine.resyncMachine(target, source);
+  static_cast<void>(post_result_and_snapshot(x, result, "machine_resync"));
+}
+
+void useless_taper_machine_drift(t_useless_taper* x, t_symbol* target_symbol, t_symbol* source_symbol, long offset_samples) {
+  const char target = machine_id_from_symbol(target_symbol);
+  const char source = machine_id_from_symbol(source_symbol);
+  const auto result = x->state->engine.setMachineDrift(target, source, static_cast<int64_t>(offset_samples));
+  static_cast<void>(post_result_and_snapshot(x, result, "machine_drift"));
+}
+
+void useless_taper_machine_drift_ms(t_useless_taper* x, t_symbol* target_symbol, t_symbol* source_symbol, double offset_ms) {
+  const char target = machine_id_from_symbol(target_symbol);
+  const char source = machine_id_from_symbol(source_symbol);
+  const auto offset_samples =
+      static_cast<int64_t>(std::llround(offset_ms * static_cast<double>(x->state->engine.sampleRate()) / 1000.0));
+  const auto result = x->state->engine.setMachineDrift(target, source, offset_samples);
+  static_cast<void>(post_result_and_snapshot(x, result, "machine_drift_ms"));
+}
+
+void useless_taper_machine_drift_clear(t_useless_taper* x) {
+  const auto result = x->state->engine.clearMachineDrift();
+  static_cast<void>(post_result_and_snapshot(x, result, "machine_drift_clear"));
 }
 
 void useless_taper_machine_loop(t_useless_taper* x, t_symbol* machine_symbol, long enabled, long start, long end) {
@@ -1477,6 +1518,11 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_speed), "machine_speed", A_SYM, A_FLOAT, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_direction), "machine_direction", A_SYM, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_reverse), "machine_reverse", A_SYM, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_sync), "machine_sync", A_SYM, A_SYM, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_resync), "machine_resync", A_SYM, A_SYM, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_drift), "machine_drift", A_SYM, A_SYM, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_drift_ms), "machine_drift_ms", A_SYM, A_SYM, A_FLOAT, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_drift_clear), "machine_drift_clear", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_loop), "machine_loop", A_SYM, A_LONG, A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_loop_toggle), "machine_loop_toggle", A_SYM, 0);
   class_addmethod(c,

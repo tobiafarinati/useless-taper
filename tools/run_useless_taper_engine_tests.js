@@ -1859,6 +1859,98 @@ test("Dual Tape Mode recording follows independent machine loop", () => {
   assertArrayClose(engine.renderTrack(3, 20, 4).left, [3, 4, 1, 2]);
 });
 
+test("Dual Tape Mode sync and resync align target machine playheads", () => {
+  const engine = makeEngine();
+  engine.setDualMode(true);
+  engine.seekMachine("A", 40);
+  engine.seekMachine("B", 90);
+  assert.strictEqual(engine.syncMachine("B", "A"), 40);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.activeMachineId, "B");
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 40);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 40);
+
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(5);
+  engine.seekMachine("A", 70);
+  assert.strictEqual(engine.resyncMachine("B", "A"), 70);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 70);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 70);
+});
+
+test("Dual Tape Mode deterministic drift is saved and restored", () => {
+  const engine = makeEngine();
+  engine.setDualMode(true);
+  engine.seekMachine("A", 50);
+  const drift = engine.setMachineDrift("B", "A", 12);
+  assert.strictEqual(drift.enabled, true);
+  assert.strictEqual(drift.sourceMachineId, "A");
+  assert.strictEqual(drift.targetMachineId, "B");
+  assert.strictEqual(drift.offsetSamples, 12);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 62);
+
+  const restored = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  restored.restoreProject(engine.serializeProject());
+  snap = restored.snapshot();
+  assert.strictEqual(snap.dualTape.drift.enabled, true);
+  assert.strictEqual(snap.dualTape.drift.sourceMachineId, "A");
+  assert.strictEqual(snap.dualTape.drift.targetMachineId, "B");
+  assert.strictEqual(snap.dualTape.drift.offsetSamples, 12);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 62);
+
+  const cleared = restored.clearMachineDrift();
+  assert.strictEqual(cleared.enabled, false);
+  assert.strictEqual(restored.snapshot().dualTape.drift.offsetSamples, 0);
+});
+
+test("Dual Tape Mode sync and drift respect the target machine loop", () => {
+  const engine = makeEngine();
+  engine.setDualMode(true);
+  engine.setMachineLoop("B", 20, 30);
+  engine.machineLoopOn("B");
+  engine.seekMachine("A", 77);
+  assert.strictEqual(engine.syncMachine("B", "A"), 27);
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, 27);
+
+  const drift = engine.setMachineDrift("B", "A", 8);
+  assert.strictEqual(drift.offsetSamples, 8);
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, 25);
+
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(10);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 87);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 25);
+});
+
+test("Dual Tape Mode drift clamps at tape edges without failing", () => {
+  const engine = makeEngine();
+  engine.setDualMode(true);
+  engine.seekMachine("A", 2);
+  assert.strictEqual(engine.setMachineDrift("B", "A", -10).offsetSamples, -10);
+  assert.strictEqual(engine.snapshot().dualTape.machines.A.playheadSample, 2);
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, 0);
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.startDelaySamples, 8);
+  engine.resyncMachine("B", "A");
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.startDelaySamples, 0);
+  assert.strictEqual(engine.setMachineDrift("B", "A", -10).offsetSamples, -10);
+  engine.play();
+  engine.advanceDualTransport(8);
+  assert.strictEqual(engine.snapshot().dualTape.machines.A.playheadSample, 10);
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, 0);
+  engine.advanceDualTransport(1);
+  assert.strictEqual(engine.snapshot().dualTape.machines.A.playheadSample, 11);
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, 1);
+  engine.seekMachine("A", engine.tapeLengthSamples - 3);
+  assert.strictEqual(engine.setMachineDrift("B", "A", 10).offsetSamples, 10);
+  assert.strictEqual(engine.snapshot().dualTape.machines.A.playheadSample, engine.tapeLengthSamples - 3);
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, engine.tapeLengthSamples - 1);
+});
+
 let passed = 0;
 for (const { name, fn } of tests) {
   try {

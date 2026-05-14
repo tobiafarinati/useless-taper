@@ -412,6 +412,92 @@ void testDualTapeRecordingUsesMachineTransportAndLoop() {
   expectNear(renderedB.left[3], 5.0f, "dual record B loop render 23");
 }
 
+void testDualTapeSyncResyncAndDrift() {
+  Engine engine(48000, 100);
+  expect(engine.setDualMode(true).ok(), "dual sync enable");
+  expect(engine.seekMachine('A', 40).ok(), "dual sync seek A");
+  expect(engine.seekMachine('B', 90).ok(), "dual sync seek B");
+  expect(engine.syncMachine('B', 'A').ok(), "dual sync B to A");
+  auto snap = engine.snapshot();
+  expect(snap.dualTape.activeMachineId == 'B', "dual sync target becomes active");
+  expect(snap.dualTape.machines[0].playheadSample == 40, "dual sync keeps source");
+  expect(snap.dualTape.machines[1].playheadSample == 40, "dual sync aligns target");
+
+  expect(engine.setMachinePlay('A', true).ok(), "dual resync play A");
+  expect(engine.setMachinePlay('B', true).ok(), "dual resync play B");
+  expect(engine.advanceDualTransport(5).ok(), "dual resync advance");
+  expect(engine.seekMachine('A', 70).ok(), "dual resync move source");
+  expect(engine.resyncMachine('B', 'A').ok(), "dual resync B to A");
+  snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 70, "dual resync source");
+  expect(snap.dualTape.machines[1].playheadSample == 70, "dual resync target");
+
+  expect(engine.setMachineDrift('B', 'A', 12).ok(), "dual drift set");
+  snap = engine.snapshot();
+  expect(snap.dualTape.driftEnabled, "dual drift enabled");
+  expect(snap.dualTape.driftSourceMachineId == 'A', "dual drift source");
+  expect(snap.dualTape.driftTargetMachineId == 'B', "dual drift target");
+  expect(snap.dualTape.driftOffsetSamples == 12, "dual drift offset");
+  expect(snap.dualTape.machines[1].playheadSample == 82, "dual drift moves target");
+
+  const std::vector<uint8_t> bytes = engine.exportProjectBytes();
+  Engine restored(48000, 100);
+  expect(restored.restoreProjectBytes(bytes).ok(), "dual drift byte restore");
+  snap = restored.snapshot();
+  expect(snap.dualTape.driftEnabled, "dual drift restored enabled");
+  expect(snap.dualTape.driftOffsetSamples == 12, "dual drift restored offset");
+  expect(snap.dualTape.machines[1].playheadSample == 82, "dual drift restored target");
+
+  expect(restored.clearMachineDrift().ok(), "dual drift clear");
+  expect(!restored.snapshot().dualTape.driftEnabled, "dual drift cleared");
+
+  Engine looped(48000, 100);
+  expect(looped.setDualMode(true).ok(), "dual loop sync enable");
+  expect(looped.setMachineLoop('B', 20, 30, true).ok(), "dual loop sync target loop");
+  expect(looped.seekMachine('A', 77).ok(), "dual loop sync source");
+  expect(looped.syncMachine('B', 'A').ok(), "dual loop sync");
+  snap = looped.snapshot();
+  expect(snap.dualTape.machines[1].playheadSample == 27, "dual loop sync wraps target into loop");
+  expect(looped.setMachineDrift('B', 'A', 8).ok(), "dual loop drift");
+  snap = looped.snapshot();
+  expect(snap.dualTape.machines[1].playheadSample == 25, "dual loop drift wraps target into loop");
+  expect(looped.setMachinePlay('A', true).ok(), "dual loop drift play A");
+  expect(looped.setMachinePlay('B', true).ok(), "dual loop drift play B");
+  expect(looped.advanceDualTransport(10).ok(), "dual loop drift advance independently");
+  snap = looped.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 87, "dual loop drift source runs independently");
+  expect(snap.dualTape.machines[1].playheadSample == 25, "dual loop drift target loops independently");
+
+  Engine clamped(48000, 100);
+  expect(clamped.setDualMode(true).ok(), "dual drift clamp enable");
+  expect(clamped.seekMachine('A', 2).ok(), "dual drift clamp low source");
+  expect(clamped.setMachineDrift('B', 'A', -10).ok(), "dual drift clamp low");
+  snap = clamped.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 2, "dual drift keeps source at low edge");
+  expect(snap.dualTape.machines[1].playheadSample == 0, "dual drift clamps target at low edge");
+  expect(snap.dualTape.machines[1].startDelaySamples == 8, "dual drift stores delayed target start");
+  expect(clamped.resyncMachine('B', 'A').ok(), "dual drift resync clears delay");
+  snap = clamped.snapshot();
+  expect(snap.dualTape.machines[1].startDelaySamples == 0, "dual resync clears target delay");
+  expect(clamped.setMachineDrift('B', 'A', -10).ok(), "dual drift low after resync");
+  expect(clamped.play().ok(), "dual drift global play");
+  std::vector<float> left(9, -1.0f);
+  std::vector<float> right(9, -1.0f);
+  expect(clamped.processPlaybackBlock({left.data(), right.data(), 8}).ok(), "dual drift process consumes target start delay");
+  snap = clamped.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 10, "dual drift source moves while target waits");
+  expect(snap.dualTape.machines[1].playheadSample == 0, "dual drift target waits at tape start");
+  expect(clamped.processPlaybackBlock({left.data(), right.data(), 1}).ok(), "dual drift process advances after delay");
+  snap = clamped.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 11, "dual drift global play keeps shifted source");
+  expect(snap.dualTape.machines[1].playheadSample == 1, "dual drift global play keeps shifted target");
+  expect(clamped.seekMachine('A', 97).ok(), "dual drift clamp high source");
+  expect(clamped.setMachineDrift('B', 'A', 10).ok(), "dual drift clamp high");
+  snap = clamped.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 97, "dual drift keeps high-edge source");
+  expect(snap.dualTape.machines[1].playheadSample == 99, "dual drift clamps target at high edge");
+}
+
 void testPlaybackBlockMatchesRenderAndAdvances() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 16, 10.0f);
@@ -2078,6 +2164,7 @@ int main() {
   testDualTapeInheritsNormalTransportWhenEnabled();
   testDualTapeReverseAndEditPlayheadUseMachineState();
   testDualTapeRecordingUsesMachineTransportAndLoop();
+  testDualTapeSyncResyncAndDrift();
   testPlaybackBlockMatchesRenderAndAdvances();
   testPlaybackBlockStopsAtTapeEnd();
   testPlaybackBlockLoops();
@@ -2150,6 +2237,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "82/82 C++ core smoke tests passed\n";
+  std::cout << "83/83 C++ core smoke tests passed\n";
   return 0;
 }

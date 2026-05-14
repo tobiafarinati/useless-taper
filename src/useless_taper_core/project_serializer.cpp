@@ -230,11 +230,16 @@ void writeDualTape(std::vector<uint8_t>& bytes, const DualTapeState& dualTape) {
   writeU8(bytes, dualTape.enabled ? 1 : 0);
   writeI32(bytes, dualTape.globalDirection);
   writeU8(bytes, static_cast<uint8_t>(dualTape.activeMachineId));
+  writeU8(bytes, dualTape.driftEnabled ? 1 : 0);
+  writeU8(bytes, static_cast<uint8_t>(dualTape.driftSourceMachineId));
+  writeU8(bytes, static_cast<uint8_t>(dualTape.driftTargetMachineId));
+  writeI64(bytes, dualTape.driftOffsetSamples);
   for (const DualMachineState& machine : dualTape.machines) {
     writeU8(bytes, static_cast<uint8_t>(machine.id));
     writeI32(bytes, machine.tracks[0]);
     writeI32(bytes, machine.tracks[1]);
     writeI64(bytes, machine.playheadSample);
+    writeI64(bytes, machine.startDelaySamples);
     writeU8(bytes, machine.isPlaying ? 1 : 0);
     writeI32(bytes, machine.direction);
     writeI32(bytes, machine.localDirection);
@@ -269,6 +274,23 @@ bool readDualTape(ByteReader& reader, int formatVersion, DualTapeState* dualTape
     dualTape->globalDirection = 1;
     dualTape->activeMachineId = 'A';
   }
+  if (formatVersion >= 3) {
+    uint8_t driftEnabled = 0;
+    uint8_t driftSource = 0;
+    uint8_t driftTarget = 0;
+    if (!reader.readU8(&driftEnabled) || !reader.readU8(&driftSource) || !reader.readU8(&driftTarget) ||
+        !reader.readI64(&dualTape->driftOffsetSamples)) {
+      return false;
+    }
+    dualTape->driftEnabled = driftEnabled != 0;
+    dualTape->driftSourceMachineId = static_cast<char>(driftSource);
+    dualTape->driftTargetMachineId = static_cast<char>(driftTarget);
+  } else {
+    dualTape->driftEnabled = false;
+    dualTape->driftSourceMachineId = 'A';
+    dualTape->driftTargetMachineId = 'B';
+    dualTape->driftOffsetSamples = 0;
+  }
   for (DualMachineState& machine : dualTape->machines) {
     uint8_t id = 0;
     uint8_t playing = 0;
@@ -278,7 +300,17 @@ bool readDualTape(ByteReader& reader, int formatVersion, DualTapeState* dualTape
     int32_t direction = 0;
     int32_t localDirection = 0;
     if (!reader.readU8(&id) || !reader.readI32(&track0) || !reader.readI32(&track1) ||
-        !reader.readI64(&machine.playheadSample) || !reader.readU8(&playing) || !reader.readI32(&direction)) {
+        !reader.readI64(&machine.playheadSample)) {
+      return false;
+    }
+    if (formatVersion >= 4) {
+      if (!reader.readI64(&machine.startDelaySamples)) {
+        return false;
+      }
+    } else {
+      machine.startDelaySamples = 0;
+    }
+    if (!reader.readU8(&playing) || !reader.readI32(&direction)) {
       return false;
     }
     if (formatVersion >= 2) {

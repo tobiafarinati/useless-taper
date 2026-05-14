@@ -23,6 +23,7 @@ var loopStartSample = 0;
 var loopEndSample = 0;
 var dualEnabled = false;
 var activeMachineKey = "A";
+var dualDrift = { enabled: false, sourceMachineKey: "A", targetMachineKey: "B", offsetSamples: 0 };
 var machines = {
   A: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0, tracks: [0, 1] },
   B: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0, tracks: [2, 3] }
@@ -170,6 +171,17 @@ function dual(enabled, activeMachineId) {
   if (key === "A" || key === "B") {
     activeMachineKey = key;
   }
+  mgraphics.redraw();
+}
+function dual_drift(enabled, sourceMachineId, targetMachineId, offsetSamples) {
+  var sourceKey = String(sourceMachineId || "").toUpperCase();
+  var targetKey = String(targetMachineId || "").toUpperCase();
+  dualDrift = {
+    enabled: Number(enabled) !== 0,
+    sourceMachineKey: sourceKey === "B" ? "B" : "A",
+    targetMachineKey: targetKey === "A" ? "A" : "B",
+    offsetSamples: parseInt(Number(offsetSamples) || 0, 10) || 0
+  };
   mgraphics.redraw();
 }
 function machine(id, playhead, playing, direction, speed, machineLoopEnabled, loopStart, loopEnd, trackA, trackB) {

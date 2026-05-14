@@ -144,6 +144,7 @@ Result Engine::seekMachine(char machineId, int64_t sample) {
   }
   dualTape_.activeMachineId = machine->id;
   machine->playheadSample = std::min<int64_t>(sample, tapeLengthSamples_ - 1);
+  machine->startDelaySamples = 0;
   const int index = machine->id == 'A' ? 0 : 1;
   dualPlaybackPosition_[static_cast<size_t>(index)] = static_cast<double>(machine->playheadSample);
   return {};
@@ -168,6 +169,74 @@ Result Engine::setMachineDirection(char machineId, int direction) {
   return {};
 }
 
+Result Engine::syncMachine(char targetMachineId, char sourceMachineId) {
+  DualMachineState* target = findMachine(targetMachineId);
+  const DualMachineState* source = findMachine(sourceMachineId);
+  if (target == nullptr || source == nullptr || target->id == source->id) {
+    return {ErrorCode::InvalidArgument};
+  }
+  const double targetSample = wrapOrClampMachinePlayhead(*target, static_cast<double>(source->playheadSample));
+  for (DualMachineState& machine : dualTape_.machines) {
+    machine.startDelaySamples = 0;
+  }
+  return seekMachine(target->id, static_cast<int64_t>(std::llround(targetSample)));
+}
+
+Result Engine::resyncMachine(char targetMachineId, char sourceMachineId) {
+  return syncMachine(targetMachineId, sourceMachineId);
+}
+
+Result Engine::setMachineDrift(char targetMachineId, char sourceMachineId, int64_t offsetSamples) {
+  DualMachineState* target = findMachine(targetMachineId);
+  DualMachineState* source = findMachine(sourceMachineId);
+  if (target == nullptr || source == nullptr || target->id == source->id) {
+    return {ErrorCode::InvalidArgument};
+  }
+  int64_t targetSample = target->playheadSample;
+  int64_t targetDelaySamples = 0;
+  const int64_t maxSample = tapeLengthSamples_ - 1;
+  const long double rawTargetSample =
+      static_cast<long double>(source->playheadSample) + static_cast<long double>(offsetSamples);
+  if (target->loopEnabled) {
+    targetSample = static_cast<int64_t>(
+        std::llround(wrapOrClampMachinePlayhead(*target, static_cast<double>(rawTargetSample))));
+  } else {
+    long double desiredTarget = rawTargetSample;
+    if (desiredTarget < 0.0L) {
+      targetDelaySamples = static_cast<int64_t>(std::llround(-desiredTarget));
+      desiredTarget = 0.0L;
+    } else if (desiredTarget > static_cast<long double>(maxSample)) {
+      desiredTarget = static_cast<long double>(maxSample);
+    }
+    targetSample = static_cast<int64_t>(std::llround(desiredTarget));
+  }
+  dualTape_.driftEnabled = true;
+  dualTape_.driftSourceMachineId = source->id;
+  dualTape_.driftTargetMachineId = target->id;
+  dualTape_.driftOffsetSamples = offsetSamples;
+  source->startDelaySamples = 0;
+  Result result = seekMachine(target->id, targetSample);
+  if (!result.ok()) {
+    return result;
+  }
+  target = findMachine(targetMachineId);
+  if (target != nullptr) {
+    target->startDelaySamples = targetDelaySamples;
+  }
+  return {};
+}
+
+Result Engine::clearMachineDrift() {
+  dualTape_.driftEnabled = false;
+  dualTape_.driftSourceMachineId = 'A';
+  dualTape_.driftTargetMachineId = 'B';
+  dualTape_.driftOffsetSamples = 0;
+  for (DualMachineState& machine : dualTape_.machines) {
+    machine.startDelaySamples = 0;
+  }
+  return {};
+}
+
 Result Engine::advanceMachineTransport(char machineId, int64_t frames) {
   DualMachineState* machine = findMachine(machineId);
   if (machine == nullptr || frames < 0) {
@@ -176,10 +245,19 @@ Result Engine::advanceMachineTransport(char machineId, int64_t frames) {
   if (!machine->isPlaying || frames == 0) {
     return {};
   }
+  int64_t advanceFrames = frames;
+  if (machine->startDelaySamples > 0) {
+    const int64_t consumedDelay = std::min(machine->startDelaySamples, frames);
+    machine->startDelaySamples -= consumedDelay;
+    advanceFrames -= consumedDelay;
+    if (advanceFrames == 0) {
+      return {};
+    }
+  }
 
   const int index = machine->id == 'A' ? 0 : 1;
   const double next = dualPlaybackPosition_[static_cast<size_t>(index)] +
-                      static_cast<double>(frames) * machine->speed * static_cast<double>(machine->direction);
+                      static_cast<double>(advanceFrames) * machine->speed * static_cast<double>(machine->direction);
   const double wrapped = wrapOrClampMachinePlayhead(*machine, next);
   dualPlaybackPosition_[static_cast<size_t>(index)] = wrapped;
   machine->playheadSample = static_cast<int64_t>(std::llround(wrapped));

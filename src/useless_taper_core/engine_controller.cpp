@@ -65,6 +65,28 @@ Result EngineController::seekMachine(char machineId, int64_t sample) {
                      EngineEventKind::SnapshotRefreshed);
 }
 
+Result EngineController::syncMachine(char targetMachineId, char sourceMachineId) {
+  return runMutation([this, targetMachineId, sourceMachineId]() { return engine_.syncMachine(targetMachineId, sourceMachineId); },
+                     EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::resyncMachine(char targetMachineId, char sourceMachineId) {
+  return runMutation([this, targetMachineId, sourceMachineId]() { return engine_.resyncMachine(targetMachineId, sourceMachineId); },
+                     EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::setMachineDrift(char targetMachineId, char sourceMachineId, int64_t offsetSamples) {
+  return runMutation(
+      [this, targetMachineId, sourceMachineId, offsetSamples]() {
+        return engine_.setMachineDrift(targetMachineId, sourceMachineId, offsetSamples);
+      },
+      EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::clearMachineDrift() {
+  return runMutation([this]() { return engine_.clearMachineDrift(); }, EngineEventKind::SnapshotRefreshed);
+}
+
 Result EngineController::setMachineSpeed(char machineId, double speed) {
   return runMutation([this, machineId, speed]() { return engine_.setMachineSpeed(machineId, speed); },
                      EngineEventKind::SnapshotRefreshed);

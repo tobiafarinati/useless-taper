@@ -51,6 +51,15 @@ build/max/externals/useless.taper~.mxo
 Important: this output is not necessarily the bundle Max loads from the local package.
 Manual Max validation must use the installed/copy target below.
 
+Development workflow:
+
+- During active development, edit and test the live Max package under `max/`.
+- The installed Max package should be a symlink:
+  `~/Documents/Max 9/Packages/UselessTaper -> <repo>/max`.
+- Open the development patch from `max/patchers/useless_taper_ui_v0.maxpat`.
+- Do not update files under `dist/` for normal development/testing. `dist/` is the packaged/release copy and should only be refreshed when intentionally preparing a package or release.
+- Avoid whole-file rewrites of `.maxpat` files. Make targeted patcher edits so diffs stay reviewable.
+
 For local Max loading, use:
 
 ```text
@@ -163,6 +172,18 @@ machine_direction <A|B> <-1|1>
   diagnostic per-machine direction for Dual Tape Mode
 machine_reverse <A|B> <0|1>
   diagnostic per-machine reverse toggle for Dual Tape Mode
+machine_sync <target A|B> <source A|B>
+  diagnostic Dual Tape command that aligns the target machine playhead to the source machine playhead;
+  if the target loop is enabled, the target playhead wraps into the target loop.
+  Kept as a low-level diagnostic command; the UI exposes resync instead.
+machine_resync <target A|B> <source A|B>
+  rolling-safe resync command; currently the same deterministic playhead alignment as machine_sync
+machine_drift <target A|B> <source A|B> <offset samples>
+  diagnostic deterministic drift command; stores source/target/offset and moves target to source + offset;
+  if source + offset falls before tape start, the target stays at zero and starts after the missing samples
+  have elapsed; if the target loop is enabled, the target playhead wraps into the target loop
+machine_drift_clear
+  clears the stored deterministic Dual Tape drift relationship
 machine_loop <A|B> <0|1> <start> <end>
   diagnostic per-machine loop range for Dual Tape Mode
 ```

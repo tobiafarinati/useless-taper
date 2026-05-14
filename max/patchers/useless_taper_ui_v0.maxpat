@@ -994,7 +994,7 @@
 					"numoutlets" : 1,
 					"outlettype" : [ "" ],
 					"patching_rect" : [ 345.0, 230.0, 300.0, 22.0 ],
-					"text" : "101056 1 0 0 0 -1 1. 3"
+					"text" : "0 0 0 0 0 1 1. 0"
 				}
 
 			}
@@ -1006,7 +1006,7 @@
 					"numoutlets" : 1,
 					"outlettype" : [ "" ],
 					"patching_rect" : [ 345.0, 260.0, 220.0, 22.0 ],
-					"text" : "1 5393 113258"
+					"text" : "0 0 0"
 				}
 
 			}
@@ -1018,7 +1018,7 @@
 					"numoutlets" : 1,
 					"outlettype" : [ "" ],
 					"patching_rect" : [ 345.0, 290.0, 160.0, 22.0 ],
-					"text" : "1 0"
+					"text" : "0 0"
 				}
 
 			}
@@ -1030,7 +1030,7 @@
 					"numoutlets" : 1,
 					"outlettype" : [ "" ],
 					"patching_rect" : [ 345.0, 320.0, 160.0, 22.0 ],
-					"text" : "1 107865"
+					"text" : "0 0"
 				}
 
 			}
@@ -3399,7 +3399,7 @@
 					"parameter_enable" : 1,
 					"patching_rect" : [ 112.0, 1016.0, 44.0, 15.0 ],
 					"presentation" : 1,
-					"presentation_rect" : [ 210.459093153476715, 533.900900572538376, 44.0, 15.0 ],
+					"presentation_rect" : [ 231.53601747751236, 534.04504506289959, 44.0, 15.0 ],
 					"saved_attribute_attributes" : 					{
 						"valueof" : 						{
 							"parameter_enum" : [ "val1", "val2" ],
@@ -3441,7 +3441,7 @@
 					"parameter_enable" : 1,
 					"patching_rect" : [ 112.0, 1038.0, 38.0, 15.0 ],
 					"presentation" : 1,
-					"presentation_rect" : [ 262.612612456083298, 550.117116779088974, 44.0, 15.0 ],
+					"presentation_rect" : [ 284.53601747751236, 550.04504506289959, 44.0, 15.0 ],
 					"saved_attribute_attributes" : 					{
 						"valueof" : 						{
 							"parameter_enum" : [ "val1", "val2" ],
@@ -3483,7 +3483,7 @@
 					"parameter_enable" : 1,
 					"patching_rect" : [ 305.0, 1000.0, 44.0, 54.0 ],
 					"presentation" : 1,
-					"presentation_rect" : [ 308.612612456083298, 513.765765443444252, 44.0, 54.0 ],
+					"presentation_rect" : [ 330.53601747751236, 514.04504506289959, 44.0, 54.0 ],
 					"saved_attribute_attributes" : 					{
 						"valueof" : 						{
 							"parameter_initial" : [ 0 ],
@@ -3551,7 +3551,7 @@
 					"mode" : 0,
 					"numinlets" : 1,
 					"numoutlets" : 0,
-					"patching_rect" : [ 30.0, 900.0, 500.0, 82.0 ],
+					"patching_rect" : [ 30.0, 900.0, 610.0, 172.0 ],
 					"rounded" : 0
 				}
 
@@ -3606,7 +3606,7 @@
 					"parameter_enable" : 1,
 					"patching_rect" : [ 112.0, 1112.0, 44.0, 15.0 ],
 					"presentation" : 1,
-					"presentation_rect" : [ 210.459093153476715, 550.117116779088974, 44.0, 15.0 ],
+					"presentation_rect" : [ 231.53601747751236, 550.04504506289959, 44.0, 15.0 ],
 					"saved_attribute_attributes" : 					{
 						"valueof" : 						{
 							"parameter_enum" : [ "val1", "val2" ],
@@ -3683,13 +3683,187 @@
 			}
 , 			{
 				"box" : 				{
+					"id" : "dual-resync-b-to-a-live",
+					"maxclass" : "live.text",
+					"mode" : 0,
+					"numinlets" : 1,
+					"numoutlets" : 2,
+					"outlettype" : [ "", "" ],
+					"parameter_enable" : 1,
+					"patching_rect" : [ 545.0, 920.0, 58.0, 15.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 280.53601747751236, 533.04504506289959, 52.0, 15.0 ],
+					"saved_attribute_attributes" : 					{
+						"valueof" : 						{
+							"parameter_enum" : [ "val1", "val2" ],
+							"parameter_longname" : "dual-resync-b-to-a-live",
+							"parameter_mmax" : 1,
+							"parameter_modmode" : 0,
+							"parameter_osc_name" : "<default>",
+							"parameter_shortname" : "dual-resync-b-to-a-live",
+							"parameter_type" : 2
+						}
+
+					}
+,
+					"text" : "sync B > A",
+					"texton" : "re B<-A",
+					"varname" : "dual-resync-b-to-a-live"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "dual-resync-b-to-a-msg",
+					"maxclass" : "message",
+					"numinlets" : 2,
+					"numoutlets" : 1,
+					"outlettype" : [ "" ],
+					"patching_rect" : [ 650.0, 920.0, 130.0, 22.0 ],
+					"text" : "machine_resync B A"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "dual-resync-a-to-b-live",
+					"maxclass" : "live.text",
+					"mode" : 0,
+					"numinlets" : 1,
+					"numoutlets" : 2,
+					"outlettype" : [ "", "" ],
+					"parameter_enable" : 1,
+					"patching_rect" : [ 545.0, 940.0, 58.0, 15.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 77.981981933116913, 533.944400668144226, 52.0, 15.0 ],
+					"saved_attribute_attributes" : 					{
+						"valueof" : 						{
+							"parameter_enum" : [ "val1", "val2" ],
+							"parameter_longname" : "dual-resync-a-to-b-live",
+							"parameter_mmax" : 1,
+							"parameter_modmode" : 0,
+							"parameter_osc_name" : "<default>",
+							"parameter_shortname" : "dual-resync-a-to-b-live",
+							"parameter_type" : 2
+						}
+
+					}
+,
+					"text" : "sync A > B",
+					"texton" : "re A<-B",
+					"varname" : "dual-resync-a-to-b-live"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "dual-resync-a-to-b-msg",
+					"maxclass" : "message",
+					"numinlets" : 2,
+					"numoutlets" : 1,
+					"outlettype" : [ "" ],
+					"patching_rect" : [ 650.0, 940.0, 130.0, 22.0 ],
+					"text" : "machine_resync A B"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "dual-drift-b-ms-dial",
+					"maxclass" : "live.dial",
+					"numinlets" : 1,
+					"numoutlets" : 2,
+					"outlettype" : [ "", "float" ],
+					"parameter_enable" : 1,
+					"patching_rect" : [ 545.0, 970.0, 44.0, 54.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 372.843036532402039, 514.04504506289959, 44.0, 54.0 ],
+					"saved_attribute_attributes" : 					{
+						"valueof" : 						{
+							"parameter_initial" : [ 0 ],
+							"parameter_initial_enable" : 1,
+							"parameter_longname" : "dual B drift offset ms",
+							"parameter_mmax" : 250.0,
+							"parameter_mmin" : -250.0,
+							"parameter_modmode" : 3,
+							"parameter_osc_name" : "<default>",
+							"parameter_shortname" : "B drift",
+							"parameter_type" : 0,
+							"parameter_unitstyle" : 2
+						}
+
+					}
+,
+					"triangle" : 1,
+					"varname" : "dual-drift-b-ms-dial"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "dual-drift-b-to-a-msg",
+					"maxclass" : "message",
+					"numinlets" : 2,
+					"numoutlets" : 1,
+					"outlettype" : [ "" ],
+					"patching_rect" : [ 650.0, 970.0, 165.0, 22.0 ],
+					"text" : "machine_drift_ms B A $1"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "dual-drift-a-ms-dial",
+					"maxclass" : "live.dial",
+					"numinlets" : 1,
+					"numoutlets" : 2,
+					"outlettype" : [ "", "float" ],
+					"parameter_enable" : 1,
+					"patching_rect" : [ 545.0, 1030.0, 44.0, 54.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 172.0, 514.216215893626213, 44.0, 54.0 ],
+					"saved_attribute_attributes" : 					{
+						"valueof" : 						{
+							"parameter_initial" : [ 0 ],
+							"parameter_initial_enable" : 1,
+							"parameter_longname" : "dual A drift offset ms",
+							"parameter_mmax" : 250.0,
+							"parameter_mmin" : -250.0,
+							"parameter_modmode" : 3,
+							"parameter_osc_name" : "<default>",
+							"parameter_shortname" : "A drift",
+							"parameter_type" : 0,
+							"parameter_unitstyle" : 2
+						}
+
+					}
+,
+					"triangle" : 1,
+					"varname" : "dual-drift-a-ms-dial"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "dual-drift-a-to-b-msg",
+					"maxclass" : "message",
+					"numinlets" : 2,
+					"numoutlets" : 1,
+					"outlettype" : [ "" ],
+					"patching_rect" : [ 650.0, 1030.0, 165.0, 22.0 ],
+					"text" : "machine_drift_ms A B $1"
+				}
+
+			}
+, 			{
+				"box" : 				{
 					"id" : "obj-17",
 					"maxclass" : "panel",
 					"numinlets" : 1,
 					"numoutlets" : 0,
 					"patching_rect" : [ 87.116568207740784, 90.797549962997437, 128.0, 128.0 ],
 					"presentation" : 1,
-					"presentation_rect" : [ 21.621621608734131, 511.261260956525803, 150.360360324382782, 59.909909874200821 ]
+					"presentation_rect" : [ 22.0, 511.0, 200.0, 60.0 ]
 				}
 
 			}
@@ -3701,7 +3875,7 @@
 					"numoutlets" : 0,
 					"patching_rect" : [ 201.351351231336594, 511.261260956525803, 128.0, 128.0 ],
 					"presentation" : 1,
-					"presentation_rect" : [ 202.252252131700516, 510.810810506343842, 150.360360324382782, 59.909909874200821 ]
+					"presentation_rect" : [ 224.0, 511.0, 192.843036532402039, 60.0 ]
 				}
 
 			}
@@ -3943,6 +4117,34 @@
 			}
 , 			{
 				"patchline" : 				{
+					"destination" : [ "dual-drift-a-to-b-msg", 0 ],
+					"source" : [ "dual-drift-a-ms-dial", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "dual-drift-a-to-b-msg", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "dual-drift-b-to-a-msg", 0 ],
+					"source" : [ "dual-drift-b-ms-dial", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "dual-drift-b-to-a-msg", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
 					"destination" : [ "dual-enable-msg", 0 ],
 					"source" : [ "dual-enable-live", 0 ]
 				}
@@ -3952,6 +4154,34 @@
 				"patchline" : 				{
 					"destination" : [ "engine", 0 ],
 					"source" : [ "dual-enable-msg", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "dual-resync-a-to-b-msg", 0 ],
+					"source" : [ "dual-resync-a-to-b-live", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "dual-resync-a-to-b-msg", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "dual-resync-b-to-a-msg", 0 ],
+					"source" : [ "dual-resync-b-to-a-live", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "dual-resync-b-to-a-msg", 0 ]
 				}
 
 			}
@@ -4066,6 +4296,13 @@
 			}
 , 			{
 				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "grid-division-prepend", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
 					"destination" : [ "grid-division", 0 ],
 					"source" : [ "grid-division-snap", 1 ]
 				}
@@ -4073,22 +4310,17 @@
 			}
 , 			{
 				"patchline" : 				{
-					"destination" : [ "split-grid-store", 1 ],
-					"source" : [ "grid-division-snap", 0 ]
-				}
-
-			}
-, 			{
-				"patchline" : 				{
 					"destination" : [ "grid-division-prepend", 0 ],
+					"order" : 0,
 					"source" : [ "grid-division-snap", 0 ]
 				}
 
 			}
 , 			{
 				"patchline" : 				{
-					"destination" : [ "engine", 0 ],
-					"source" : [ "grid-division-prepend", 0 ]
+					"destination" : [ "split-grid-store", 1 ],
+					"order" : 1,
+					"source" : [ "grid-division-snap", 0 ]
 				}
 
 			}
@@ -4970,7 +5202,7 @@
 
 			}
  ],
-		"originid" : "pat-6",
+		"originid" : "pat-4",
 		"parameters" : 		{
 			"bounce-live" : [ "bounce-live", "bounce", 0 ],
 			"drop-live" : [ "drop-live", "drop", 0 ],
@@ -4982,7 +5214,11 @@
 			"dual-b-rev-live" : [ "dual-b-rev-live", "B rev", 0 ],
 			"dual-b-speed-dial" : [ "dual B speed offset", "B spd", 0 ],
 			"dual-b-stop-live" : [ "dual-b-stop-live", "B stop", 0 ],
+			"dual-drift-a-ms-dial" : [ "dual A drift offset ms", "A drift", 0 ],
+			"dual-drift-b-ms-dial" : [ "dual B drift offset ms", "B drift", 0 ],
 			"dual-enable-live" : [ "dual-enable-live", "dual", 0 ],
+			"dual-resync-a-to-b-live" : [ "dual-resync-a-to-b-live", "dual-resync-a-to-b-live", 0 ],
+			"dual-resync-b-to-a-live" : [ "dual-resync-b-to-a-live", "dual-resync-b-to-a-live", 0 ],
 			"grid-bars-live" : [ "grid-bars-live", "bar", 0 ],
 			"grid-bpm-live" : [ "grid-bpm-live", "bpm", 0 ],
 			"grid-division-dial" : [ "grid division", "division", 0 ],

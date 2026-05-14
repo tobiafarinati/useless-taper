@@ -40,6 +40,10 @@ public:
   Result seekMachine(char machineId, int64_t sample);
   Result setMachineSpeed(char machineId, double speed);
   Result setMachineDirection(char machineId, int direction);
+  Result syncMachine(char targetMachineId, char sourceMachineId);
+  Result resyncMachine(char targetMachineId, char sourceMachineId);
+  Result setMachineDrift(char targetMachineId, char sourceMachineId, int64_t offsetSamples);
+  Result clearMachineDrift();
   Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
   Result toggleLoop();
   Result toggleMachineLoop(char machineId);

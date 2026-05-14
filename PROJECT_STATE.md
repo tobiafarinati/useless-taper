@@ -315,6 +315,8 @@ The C++ core scaffold currently proves:
 - Max audio import, high-resolution waveform rendering, and zoom-adaptive grid behavior have been manually validated.
 - Max timeline playhead scrubbing now keeps seeking with clamped x coordinates while dragging outside the timeline bounds, so fast drags toward the left edge land precisely at the viewport start instead of stopping slightly short.
 - The active Max package lives inside the repo at `max/`; `~/Documents/Max 9/Packages/UselessTaper` is only a symlink to that folder.
+- During active development, test from `max/patchers/useless_taper_ui_v0.maxpat` and do not update `dist/`; `dist/` is only refreshed for intentional package/release work.
+- Avoid whole-file rewrites of `.maxpat` files. Use targeted patcher edits or smaller helper files so diffs stay reviewable and token usage stays bounded.
 - After changing C++ external methods/messages, Max must be quit with `Cmd+Q` before testing or it may keep the old in-memory class.
 - `tools/build_max_external.sh` builds the Max external and copies it into `max/externals` for local Max loading. `tools/run_all_tests.sh` alone is not enough for manual Max validation because it only leaves the freshly built bundle under `build/max/externals`.
 - JS golden fixture export for empty engine, take/gap read, multitrack mute mix, source/tape-time mapping, loop wrap, and a more audio-like level/pan phrase.
@@ -434,9 +436,9 @@ cmake --build build/max
 Current result:
 
 ```text
-128/128 tests passed
+132/132 tests passed
 10/10 JS fuzz sequences passed
-76/76 C++ core smoke tests passed
+83/83 C++ core smoke tests passed
 8 golden fixture cases exported
 8/8 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
@@ -539,7 +541,7 @@ Functions/features that still need deeper functional design:
    - define UI grouping for two machines without turning the product into a generic four-independent-track DAW;
    - roadmap from Dual Tape v0 to vFinal is tracked in `docs/04-projects/useless_taper_roadmap.md`;
    - implementation must start in the pure JS oracle, then golden fixtures, then C++ parity, then Max diagnostic UI.
-   - Dual Tape v0/v1 JS oracle, C++ parity, and Max diagnostics have started: opt-in mode, Machine A/B state, independent playheads/speed/direction/loop, A+B render mix, realtime playback block, snapshot/project byte state, Dual recording routed by selected T1/T2 versus T3/T4 track, machine-loop-aware record commit, C++ edit-playhead routing for grid jump/split/drop based on the last moved A/B playhead rather than only the active track, grid jump snapping to previous/next selected grid-division line instead of adding a fixed offset, Dual enable inheriting the current normal transport speed/reverse state, Dual stop/rewind semantics for global and per-machine stop, scrub preview from the active machine group, separate local/global reverse state, 15 JS Dual tests, 7 C++ Dual smoke tests, 2 golden fixture parity cases, Max messages for A/B control, and JSUI timeline feedback/control with separate A/B playheads plus independent A/B loop bars.
+   - Dual Tape v0/v1 JS oracle, C++ parity, and Max diagnostics have started: opt-in mode, Machine A/B state, independent playheads/speed/direction/loop, A+B render mix, realtime playback block, snapshot/project byte state, Dual recording routed by selected T1/T2 versus T3/T4 track, machine-loop-aware record commit, C++ edit-playhead routing for grid jump/split/drop based on the last moved A/B playhead rather than only the active track, grid jump snapping to previous/next selected grid-division line instead of adding a fixed offset, Dual enable inheriting the current normal transport speed/reverse state, Dual stop/rewind semantics for global and per-machine stop, scrub preview from the active machine group, separate local/global reverse state, sync/resync, target-loop-aware saved deterministic drift offset, Dual fuzz transitions, 18 JS Dual tests, 9 C++ Dual smoke tests, 2 golden fixture parity cases, Max messages/UI for A/B control and sync/drift control, and JSUI timeline feedback/control with separate A/B playheads plus independent A/B loop bars.
 
 15. Drift Head / Loose Heads:
    - deepen per-track or per-machine head drift, phase drift, head spread, speed spread, and stable seeds;

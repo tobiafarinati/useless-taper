@@ -66,6 +66,12 @@
         "enabled": false,
         "globalDirection": 1,
         "activeMachineId": "A",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -411,6 +417,12 @@
         "enabled": false,
         "globalDirection": 1,
         "activeMachineId": "A",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -649,6 +661,12 @@
         "enabled": false,
         "globalDirection": 1,
         "activeMachineId": "A",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -809,6 +827,12 @@
         "enabled": false,
         "globalDirection": 1,
         "activeMachineId": "A",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -929,6 +953,12 @@
         "enabled": false,
         "globalDirection": 1,
         "activeMachineId": "A",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -1209,6 +1239,12 @@
         "enabled": false,
         "globalDirection": 1,
         "activeMachineId": "A",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -1464,6 +1500,12 @@
         "enabled": true,
         "globalDirection": 1,
         "activeMachineId": "B",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -1698,6 +1740,12 @@
         "enabled": true,
         "globalDirection": 1,
         "activeMachineId": "B",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
