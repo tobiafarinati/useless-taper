@@ -26,6 +26,12 @@ enum class GridMode {
   Bar = 2,
 };
 
+enum class TransferMode {
+  None = 0,
+  Bounce = 1,
+  Resample = 2,
+};
+
 enum class ErrorCode {
   Ok,
   InvalidArgument,
@@ -102,6 +108,13 @@ struct DualTapeState {
   std::array<DualMachineState, 2> machines{DualMachineState{'A', {0, 1}}, DualMachineState{'B', {2, 3}}};
 };
 
+struct TransferState {
+  TransferMode mode = TransferMode::None;
+  int targetTrack = 0;
+  uint8_t sourceTrackMask = 0;
+  int phase = 0;
+};
+
 struct TakeSnapshot {
   int id = 0;
   int tapeId = 0;
@@ -123,6 +136,7 @@ struct TakeSnapshot {
 struct Snapshot {
   Transport transport;
   DualTapeState dualTape;
+  TransferState transfer;
   std::array<TrackMixer, kTracks> mixer;
   TapeGrid grid;
   std::vector<TakeSnapshot> takes;
@@ -133,6 +147,7 @@ struct Snapshot {
 struct UiSnapshot {
   Transport transport;
   DualTapeState dualTape;
+  TransferState transfer;
   std::array<TrackMixer, kTracks> mixer;
   TapeGrid grid;
   std::array<TakeSnapshot, kMaxTakes> takes;
@@ -208,6 +223,7 @@ public:
   [[nodiscard]] int64_t tapeLengthSamples() const { return tapeLengthSamples_; }
   [[nodiscard]] const Transport& transport() const { return transport_; }
   [[nodiscard]] const DualTapeState& dualTape() const { return dualTape_; }
+  [[nodiscard]] const TransferState& transfer() const { return transfer_; }
 
   Result createSource(const std::vector<float>& left, const std::vector<float>& right, int* sourceIdOut);
   Result createTake(int track,
@@ -230,6 +246,12 @@ public:
   Result setMachineSpeed(char machineId, double speed);
   Result setMachineDirection(char machineId, int direction);
   Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
+  Result toggleLoop();
+  Result toggleMachineLoop(char machineId);
+  Result beginLoopEdit(int mode, int64_t sample);
+  Result beginMachineLoopEdit(char machineId, int mode, int64_t sample);
+  Result updateLoopEdit(int64_t sample);
+  Result endLoopEdit();
   Result advanceMachineTransport(char machineId, int64_t frames);
   Result advanceDualTransport(int64_t frames);
   Result setActiveTrack(int track);
@@ -256,6 +278,8 @@ public:
   Result splitSelectedAtPlayhead(int* leftTakeIdOut, int* rightTakeIdOut);
   Result splitSelectedByGrid(GridMode mode = GridMode::Off);
   Result splitSelectedByGridDivision(int denominator);
+  Result clickTake(int takeId);
+  Result releaseTakeClick(int takeId, bool dragged);
   Result liftSelectedTake();
   Result dropClipboardAtPlayhead(int* takeIdOut);
   Result mergeDropClipboardAtPlayhead(int* takeIdOut);
@@ -272,6 +296,16 @@ public:
   Result beginSlideGesture();
   Result slideSelection(int64_t deltaSamples);
   Result endSlideGesture();
+  Result beginTransfer(TransferMode mode);
+  Result cancelTransfer();
+  Result toggleTransferSourceTrack(int track);
+  Result completeTransferSelection();
+  Result completeBounceTransfer(int* takeIdOut);
+  Result startResampleTransfer(int64_t* startSampleOut);
+  void finishTransfer();
+  [[nodiscard]] int64_t transferStartSample() const;
+  [[nodiscard]] int64_t transferLengthSamples() const;
+  [[nodiscard]] bool transferRangeValid() const;
   Result undo();
   Result redo();
 
@@ -406,6 +440,27 @@ private:
     ClipboardTake afterClipboard;
   };
 
+  enum class LoopEditTarget {
+    Main,
+    Machine,
+  };
+
+  struct LoopEditState {
+    bool active = false;
+    LoopEditTarget target = LoopEditTarget::Main;
+    char machineId = 'A';
+    int mode = 0;
+    int64_t anchorSample = 0;
+    int64_t baseStart = 0;
+    int64_t baseEnd = 0;
+  };
+
+  struct PendingTakeClick {
+    bool active = false;
+    int takeId = 0;
+    bool togglesOff = false;
+  };
+
   [[nodiscard]] const Source* findSource(int sourceId) const;
   [[nodiscard]] Take* findTake(int takeId);
   [[nodiscard]] const Take* findTake(int takeId) const;
@@ -420,9 +475,12 @@ private:
   [[nodiscard]] DualMachineState* findMachine(char machineId);
   [[nodiscard]] const DualMachineState* activeEditMachine() const;
   [[nodiscard]] DualMachineState* activeEditMachine();
+  [[nodiscard]] int64_t loopEditDefaultStartSample(char machineId) const;
   [[nodiscard]] int64_t editPlayheadSample() const;
   void setEditPlayheadSample(int64_t sample);
   void syncDualMachineDirections();
+  void applyLoopEditSample(int64_t sample);
+  void clearPendingTakeClick();
   [[nodiscard]] std::array<float, kWaveformBins> waveformForTake(const Take& take) const;
   [[nodiscard]] std::array<float, kWaveformBins> waveformForSourceRange(int64_t sourceStartFrame, int64_t frames) const;
   [[nodiscard]] int64_t activeTapeContentEnd() const;
@@ -451,9 +509,12 @@ private:
   int64_t tapeLengthSamples_ = 0;
   Transport transport_;
   DualTapeState dualTape_;
+  TransferState transfer_;
   std::array<double, 2> dualPlaybackPosition_{0.0, 0.0};
   double playbackPosition_ = 0.0;
   Recording recording_;
+  LoopEditState loopEdit_;
+  PendingTakeClick pendingTakeClick_;
   ClipboardTake clipboard_;
   std::array<TrackMixer, kTracks> mixer_;
   std::array<TapeGrid, kMaxTapes> grids_;

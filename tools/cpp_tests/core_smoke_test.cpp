@@ -1290,6 +1290,47 @@ void testSlideGestureUndoRestoresOriginalPosition() {
   expect(engine.transport().playheadSample == 5, "undo slide gesture keeps playhead stable");
 }
 
+void testSlideSelectionSupportsMultitrackSelection() {
+  Engine engine(48000, 200);
+  const int sourceId = addSource(engine, 64, 0.0f);
+  int takeA = 0;
+  int takeB = 0;
+  int blocker = 0;
+  expect(engine.createTake(0, 20, 6, sourceId, 0, 6, &takeA).ok(), "multitrack slide take A");
+  expect(engine.createTake(2, 40, 6, sourceId, 10, 6, &takeB).ok(), "multitrack slide take B");
+  expect(engine.createTake(2, 55, 6, sourceId, 20, 6, &blocker).ok(), "multitrack slide blocker");
+  expect(engine.toggleTakeSelection(takeA).ok(), "multitrack slide select A");
+  expect(engine.toggleTakeSelection(takeB).ok(), "multitrack slide select B");
+  expect(engine.beginSlideGesture().ok(), "multitrack slide begin");
+  expect(engine.slideSelection(20).ok(), "multitrack slide move");
+  expect(engine.endSlideGesture().ok(), "multitrack slide end");
+  const auto snap = engine.snapshot();
+  const useless_taper::TakeSnapshot* movedA = nullptr;
+  const useless_taper::TakeSnapshot* movedB = nullptr;
+  for (const auto& take : snap.takes) {
+    if (take.id == takeA) {
+      movedA = &take;
+    } else if (take.id == takeB) {
+      movedB = &take;
+    }
+  }
+  expect(movedA != nullptr && movedA->startSample == 29, "multitrack slide moves A by shared clamped delta");
+  expect(movedB != nullptr && movedB->startSample == 49, "multitrack slide moves B by shared clamped delta");
+  expect(engine.undo().ok(), "multitrack slide undo");
+  const auto undone = engine.snapshot();
+  const useless_taper::TakeSnapshot* undoA = nullptr;
+  const useless_taper::TakeSnapshot* undoB = nullptr;
+  for (const auto& take : undone.takes) {
+    if (take.id == takeA) {
+      undoA = &take;
+    } else if (take.id == takeB) {
+      undoB = &take;
+    }
+  }
+  expect(undoA != nullptr && undoA->startSample == 20, "multitrack slide undo restores A");
+  expect(undoB != nullptr && undoB->startSample == 40, "multitrack slide undo restores B");
+}
+
 void testJoinSourceContiguousAdjacentTakes() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 32, 100.0f);
@@ -1635,6 +1676,82 @@ void testRedoInvalidatedByNewDelta() {
   expect(engine.redo().code == ErrorCode::RedoEmpty, "redo empty after invalidation");
 }
 
+void testLoopEditingAndTakeClickBehaviorLiveInEngine() {
+  Engine engine(100, 1000);
+  expect(engine.seek(120).ok(), "loop engine seek");
+  expect(engine.toggleLoop().ok(), "loop engine toggle on");
+  auto snap = engine.snapshot();
+  expect(snap.transport.loopEnabled, "loop engine enabled");
+  expect(snap.transport.loopStartSample == 120 && snap.transport.loopEndSample == 220, "loop engine default range");
+
+  expect(engine.beginLoopEdit(0, 180).ok(), "loop engine begin new");
+  expect(engine.updateLoopEdit(260).ok(), "loop engine update new");
+  expect(engine.endLoopEdit().ok(), "loop engine end new");
+  snap = engine.snapshot();
+  expect(snap.transport.loopStartSample == 180 && snap.transport.loopEndSample == 260, "loop engine stores new range");
+
+  expect(engine.beginLoopEdit(1, 200).ok(), "loop engine begin move");
+  expect(engine.updateLoopEdit(260).ok(), "loop engine update move");
+  expect(engine.endLoopEdit().ok(), "loop engine end move");
+  snap = engine.snapshot();
+  expect(snap.transport.loopStartSample == 240 && snap.transport.loopEndSample == 320, "loop engine moves range by delta");
+
+  expect(engine.setDualMode(true).ok(), "take click dual enable");
+  const int sourceId = addSource(engine, 32, 1.0f);
+  int takeA = 0;
+  int takeB = 0;
+  expect(engine.createTake(0, 0, 8, sourceId, 0, 8, &takeA).ok(), "take click create A");
+  expect(engine.createTake(2, 40, 8, sourceId, 8, 8, &takeB).ok(), "take click create B");
+  expect(engine.clickTake(takeB).ok(), "take click select B");
+  snap = engine.snapshot();
+  expect(snap.transport.selectedTakeId == takeB, "take click selects take");
+  expect(snap.transport.activeTrack == 2, "take click updates active track");
+  expect(snap.dualTape.activeMachineId == 'B', "take click updates active machine");
+
+  expect(engine.releaseTakeClick(takeB, false).ok(), "take click release keeps new selection");
+  expect(engine.clickTake(takeB).ok(), "take click on selected take prepares toggle off");
+  expect(engine.releaseTakeClick(takeB, false).ok(), "take click release toggles off");
+  snap = engine.snapshot();
+  expect(snap.transport.selectedTakeId == 0, "take release deselects selected take");
+  expect(snap.transport.activeTrack == 2, "take release preserves track focus");
+}
+
+void testTransferStateLivesInEngine() {
+  Engine engine(100, 1000);
+  const int sourceA = addSource(engine, 16, 1.0f);
+  const int sourceB = addSource(engine, 16, 10.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 8, sourceA, 0, 8, &takeId).ok(), "transfer source A");
+  expect(engine.createTake(1, 0, 8, sourceB, 0, 8, &takeId).ok(), "transfer source B");
+  expect(engine.setActiveTrack(2).ok(), "transfer target track");
+  expect(engine.seek(3).ok(), "transfer seek");
+
+  expect(engine.beginTransfer(useless_taper::TransferMode::Bounce).ok(), "transfer begin bounce");
+  expect(engine.toggleTransferSourceTrack(0).ok(), "transfer source 0");
+  expect(engine.toggleTransferSourceTrack(1).ok(), "transfer source 1");
+  auto ui = engine.uiSnapshot();
+  expect(ui.transfer.mode == useless_taper::TransferMode::Bounce, "transfer snapshot mode");
+  expect(ui.transfer.targetTrack == 2, "transfer snapshot target");
+  expect(ui.transfer.sourceTrackMask == static_cast<uint8_t>((1 << 0) | (1 << 1)), "transfer snapshot mask");
+  expect(ui.transfer.phase == 2, "transfer snapshot phase when sources chosen");
+  expect(engine.transferStartSample() == 3, "transfer uses engine playhead for start");
+
+  int bouncedId = 0;
+  expect(engine.completeBounceTransfer(&bouncedId).ok(), "transfer bounce complete");
+  ui = engine.uiSnapshot();
+  expect(ui.transfer.mode == useless_taper::TransferMode::None && ui.transfer.phase == 0, "transfer clears after bounce");
+  expect(bouncedId > 0, "transfer bounce returns take id");
+
+  expect(engine.beginTransfer(useless_taper::TransferMode::Resample).ok(), "transfer begin resample");
+  expect(engine.toggleTransferSourceTrack(0).ok(), "transfer resample source");
+  int64_t startSample = -1;
+  expect(engine.startResampleTransfer(&startSample).ok(), "transfer start resample");
+  ui = engine.uiSnapshot();
+  expect(ui.transfer.mode == useless_taper::TransferMode::Resample && ui.transfer.phase == 3, "transfer enters resample armed phase");
+  expect(startSample == engine.transferStartSample(), "transfer resample start matches engine range");
+  engine.finishTransfer();
+}
+
 void testUiSnapshotIsRenderReadyAndBounded() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 32, 10.0f);
@@ -1820,6 +1937,7 @@ int main() {
   testToggleTakeSelectionAccumulatesAcrossTracks();
   testSlideSelectionClampsAtNeighboringRegions();
   testSlideGestureUndoRestoresOriginalPosition();
+  testSlideSelectionSupportsMultitrackSelection();
   testJoinSourceContiguousAdjacentTakes();
   testJoinRendersNonContiguousSource();
   testReverseSelectedTakeRendersUndoRedo();
@@ -1839,6 +1957,8 @@ int main() {
   testUndoRedoSplit();
   testUndoRedoLiftDropAndJoin();
   testRedoInvalidatedByNewDelta();
+  testLoopEditingAndTakeClickBehaviorLiveInEngine();
+  testTransferStateLivesInEngine();
   testUiSnapshotIsRenderReadyAndBounded();
   testProjectExportRestoreRoundTrip();
   testProjectRestoreRejectsInvalidWithoutMutation();

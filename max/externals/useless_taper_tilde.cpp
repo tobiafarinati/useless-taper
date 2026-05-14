@@ -29,12 +29,6 @@ struct t_useless_taper {
 };
 
 struct State {
-  enum class TransferMode {
-    None,
-    Bounce,
-    Resample,
-  };
-
   Engine engine;
   std::vector<float> input_left;
   std::vector<float> input_right;
@@ -48,10 +42,6 @@ struct State {
   std::atomic<int64_t> record_preview_start{0};
   std::atomic<int64_t> record_preview_length{0};
   std::atomic<int64_t> record_preview_frames{0};
-  TransferMode transfer_mode = TransferMode::None;
-  int transfer_phase = 0;
-  int transfer_target_track = 0;
-  uint8_t transfer_source_mask = 0;
   bool resample_recording = false;
   uint8_t resample_source_mask = 0;
   double resample_position = 0.0;
@@ -90,38 +80,36 @@ void ensure_block_buffers(t_useless_taper* x, long frames) {
 
 void useless_taper_snapshot(t_useless_taper* x);
 
-int transfer_mode_number(State::TransferMode mode) {
+int transfer_mode_number(useless_taper::TransferMode mode) {
   switch (mode) {
-  case State::TransferMode::Bounce:
+  case useless_taper::TransferMode::Bounce:
     return 1;
-  case State::TransferMode::Resample:
+  case useless_taper::TransferMode::Resample:
     return 2;
-  case State::TransferMode::None:
+  case useless_taper::TransferMode::None:
     return 0;
   }
   return 0;
 }
 
 void emit_transfer_state(t_useless_taper* x) {
+  const auto& transfer = x->state->engine.transfer();
   t_atom atoms[4];
-  atom_setlong(&atoms[0], transfer_mode_number(x->state->transfer_mode));
-  atom_setlong(&atoms[1], x->state->transfer_target_track);
-  atom_setlong(&atoms[2], x->state->transfer_source_mask);
-  atom_setlong(&atoms[3], x->state->transfer_phase);
+  atom_setlong(&atoms[0], transfer_mode_number(transfer.mode));
+  atom_setlong(&atoms[1], transfer.targetTrack);
+  atom_setlong(&atoms[2], transfer.sourceTrackMask);
+  atom_setlong(&atoms[3], transfer.phase);
   outlet_anything(x->snapshot_outlet, gensym("transfer"), 4, atoms);
 }
 
 void clear_transfer_state(t_useless_taper* x) {
-  x->state->transfer_mode = State::TransferMode::None;
-  x->state->transfer_phase = 0;
-  x->state->transfer_target_track = x->state->engine.transport().activeTrack;
-  x->state->transfer_source_mask = 0;
+  x->state->engine.finishTransfer();
   emit_transfer_state(x);
 }
 
 bool cancel_transfer_prepare(t_useless_taper* x) {
-  if (x->state->transfer_mode == State::TransferMode::None || x->state->transfer_phase <= 0 ||
-      x->state->transfer_phase >= 3) {
+  const auto& transfer = x->state->engine.transfer();
+  if (transfer.mode == useless_taper::TransferMode::None || transfer.phase <= 0 || transfer.phase >= 3) {
     return false;
   }
   clear_transfer_state(x);
@@ -388,6 +376,38 @@ void useless_taper_loop(t_useless_taper* x, long enabled, long start, long end) 
   }
 }
 
+void useless_taper_loop_toggle(t_useless_taper* x) {
+  const auto result = x->state->engine.toggleLoop();
+  post_result(x, result, "loop_toggle");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_loop_edit_begin(t_useless_taper* x, long mode, long sample) {
+  const auto result = x->state->engine.beginLoopEdit(static_cast<int>(mode), sample);
+  post_result(x, result, "loop_edit_begin");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_loop_edit_update(t_useless_taper* x, long sample) {
+  const auto result = x->state->engine.updateLoopEdit(sample);
+  post_result(x, result, "loop_edit_update");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_loop_edit_end(t_useless_taper* x) {
+  const auto result = x->state->engine.endLoopEdit();
+  post_result(x, result, "loop_edit_end");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
 void useless_taper_dual(t_useless_taper* x, long enabled) {
   const auto result = x->state->engine.setDualMode(enabled != 0);
   post_result(x, result, "dual");
@@ -447,6 +467,24 @@ void useless_taper_machine_loop(t_useless_taper* x, t_symbol* machine_symbol, lo
   const char machine = machine_id_from_symbol(machine_symbol);
   const auto result = x->state->engine.setMachineLoop(machine, start, end, enabled != 0);
   post_result(x, result, "machine_loop");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_machine_loop_toggle(t_useless_taper* x, t_symbol* machine_symbol) {
+  const char machine = machine_id_from_symbol(machine_symbol);
+  const auto result = x->state->engine.toggleMachineLoop(machine);
+  post_result(x, result, "machine_loop_toggle");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_machine_loop_edit_begin(t_useless_taper* x, t_symbol* machine_symbol, long mode, long sample) {
+  const char machine = machine_id_from_symbol(machine_symbol);
+  const auto result = x->state->engine.beginMachineLoopEdit(machine, static_cast<int>(mode), sample);
+  post_result(x, result, "machine_loop_edit_begin");
   if (result.ok()) {
     useless_taper_snapshot(x);
   }
@@ -776,83 +814,72 @@ void useless_taper_request_waveform(t_useless_taper* x, long take_id, long start
   outlet_anything(x->snapshot_outlet, gensym("waveform_view"), static_cast<short>(atoms.size()), atoms.data());
 }
 
-void begin_transfer_prepare(t_useless_taper* x, State::TransferMode mode) {
-  x->state->transfer_mode = mode;
-  x->state->transfer_phase = 1;
-  x->state->transfer_target_track = x->state->engine.transport().activeTrack;
-  x->state->transfer_source_mask = 0;
-  emit_transfer_state(x);
-}
-
-bool transfer_range(t_useless_taper* x, int64_t* start, int64_t* length) {
-  const auto transport = x->state->engine.transport();
-  if (transport.loopEnabled && transport.loopEndSample > transport.loopStartSample) {
-    *start = transport.loopStartSample;
-    *length = transport.loopEndSample - transport.loopStartSample;
-    return *length > 0;
+void begin_transfer_prepare(t_useless_taper* x, useless_taper::TransferMode mode) {
+  const auto result = x->state->engine.beginTransfer(mode);
+  post_result(x, result, mode == useless_taper::TransferMode::Bounce ? "bounce" : "resample");
+  if (result.ok()) {
+    emit_transfer_state(x);
   }
-  const int64_t contentEnd = x->state->engine.contentEndSample();
-  *start = transport.playheadSample;
-  *length = contentEnd - *start;
-  return *length > 0;
 }
 
 void confirm_bounce(t_useless_taper* x) {
-  int64_t start = 0;
-  int64_t length = 0;
-  if (!transfer_range(x, &start, &length)) {
+  if (!x->state->engine.transferRangeValid()) {
     object_error(reinterpret_cast<t_object*>(x), "bounce failed: empty bounce range");
     return;
   }
   int take_id = 0;
-  const auto result = x->state->engine.bounceToTrack(x->state->transfer_target_track,
-                                                     x->state->transfer_source_mask,
-                                                     start,
-                                                     length,
-                                                     &take_id);
+  const auto result = x->state->engine.completeBounceTransfer(&take_id);
   post_result(x, result, "bounce");
   if (result.ok()) {
     object_post(reinterpret_cast<t_object*>(x), "bounced take %d", take_id);
-    clear_transfer_state(x);
+    emit_transfer_state(x);
     useless_taper_snapshot(x);
   }
 }
 
 void confirm_resample(t_useless_taper* x) {
   const auto transport = x->state->engine.transport();
+  const auto& transfer = x->state->engine.transfer();
   float probePeak = 0.0f;
   for (int i = 0; i < 64; ++i) {
-    const auto sample = x->state->engine.readMixAtFromTracks(static_cast<double>(transport.playheadSample + i),
-                                                             x->state->transfer_source_mask);
+    const auto sample =
+        x->state->engine.readMixAtFromTracks(static_cast<double>(x->state->engine.transferStartSample() + i),
+                                            transfer.sourceTrackMask);
     probePeak = std::max(probePeak, std::max(std::abs(sample[0]), std::abs(sample[1])));
   }
+  int64_t startSample = 0;
+  const auto transferResult = x->state->engine.startResampleTransfer(&startSample);
+  post_result(x, transferResult, "resample");
+  if (!transferResult.ok()) {
+    return;
+  }
   static_cast<void>(x->state->engine.stop());
-  static_cast<void>(x->state->engine.seek(transport.playheadSample));
+  static_cast<void>(x->state->engine.seek(startSample));
   x->state->resample_direction = transport.direction;
   x->state->resample_speed = transport.actualSpeed;
   static_cast<void>(x->state->engine.setTransportDirection(1));
   static_cast<void>(x->state->engine.setTransportSpeed(1.0));
-  const auto result = x->state->engine.startRecordReplacing(x->state->transfer_target_track, transport.playheadSample);
+  const auto result = x->state->engine.startRecordReplacing(transfer.targetTrack, startSample);
   if (result.ok()) {
     x->state->resample_recording = true;
-    x->state->resample_source_mask = x->state->transfer_source_mask;
-    x->state->resample_position = static_cast<double>(transport.playheadSample);
+    x->state->resample_source_mask = transfer.sourceTrackMask;
+    x->state->resample_position = static_cast<double>(startSample);
     x->state->record_peak = 0.0f;
-    x->state->transfer_phase = 3;
-    reset_record_preview(x, x->state->transfer_target_track, transport.playheadSample);
+    reset_record_preview(x, transfer.targetTrack, startSample);
     emit_transfer_state(x);
     object_post(reinterpret_cast<t_object*>(x),
                 "resample started target T%d sources 0x%X at %lld source peak %.4f",
-                x->state->transfer_target_track + 1,
-                x->state->transfer_source_mask,
-                static_cast<long long>(transport.playheadSample),
+                transfer.targetTrack + 1,
+                transfer.sourceTrackMask,
+                static_cast<long long>(startSample),
                 probePeak);
   }
   post_result(x, result, "resample");
 }
 
-void handle_transfer_button(t_useless_taper* x, State::TransferMode mode, const char* name) {
-  if (x->state->resample_recording && x->state->transfer_mode == mode) {
+void handle_transfer_button(t_useless_taper* x, useless_taper::TransferMode mode, const char* name) {
+  const auto& transfer = x->state->engine.transfer();
+  if (x->state->resample_recording && transfer.mode == mode) {
     static_cast<void>(try_commit_record(x, name));
     return;
   }
@@ -860,29 +887,29 @@ void handle_transfer_button(t_useless_taper* x, State::TransferMode mode, const 
     object_error(reinterpret_cast<t_object*>(x), "%s failed: already recording", name);
     return;
   }
-  if (x->state->transfer_mode != mode || x->state->transfer_phase == 0) {
+  if (transfer.mode != mode || transfer.phase == 0) {
     begin_transfer_prepare(x, mode);
     return;
   }
-  if (x->state->transfer_source_mask == 0) {
+  if (transfer.sourceTrackMask == 0) {
     object_error(reinterpret_cast<t_object*>(x), "%s failed: choose at least one source track", name);
     return;
   }
-  x->state->transfer_phase = 2;
+  static_cast<void>(x->state->engine.completeTransferSelection());
   emit_transfer_state(x);
-  if (mode == State::TransferMode::Bounce) {
+  if (mode == useless_taper::TransferMode::Bounce) {
     confirm_bounce(x);
-  } else if (mode == State::TransferMode::Resample) {
+  } else if (mode == useless_taper::TransferMode::Resample) {
     confirm_resample(x);
   }
 }
 
 void useless_taper_bounce(t_useless_taper* x) {
-  handle_transfer_button(x, State::TransferMode::Bounce, "bounce");
+  handle_transfer_button(x, useless_taper::TransferMode::Bounce, "bounce");
 }
 
 void useless_taper_resample(t_useless_taper* x) {
-  handle_transfer_button(x, State::TransferMode::Resample, "resample");
+  handle_transfer_button(x, useless_taper::TransferMode::Resample, "resample");
 }
 
 void useless_taper_split(t_useless_taper* x) {
@@ -1088,22 +1115,37 @@ void useless_taper_select_toggle(t_useless_taper* x, long take_id) {
   }
 }
 
+void useless_taper_take_click(t_useless_taper* x, long take_id) {
+  const auto result = x->state->engine.clickTake(static_cast<int>(take_id));
+  post_result(x, result, "take_click");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
+void useless_taper_take_release(t_useless_taper* x, long take_id, long dragged) {
+  const auto result = x->state->engine.releaseTakeClick(static_cast<int>(take_id), dragged != 0);
+  post_result(x, result, "take_release");
+  if (result.ok()) {
+    useless_taper_snapshot(x);
+  }
+}
+
 void useless_taper_track(t_useless_taper* x, long track) {
   const int trackIndex = static_cast<int>(track);
-  if (x->state->transfer_mode != State::TransferMode::None && x->state->transfer_phase > 0 &&
-      x->state->transfer_phase < 3) {
+  const auto& transfer = x->state->engine.transfer();
+  if (transfer.mode != useless_taper::TransferMode::None && transfer.phase > 0 && transfer.phase < 3) {
     if (trackIndex < 0 || trackIndex >= useless_taper::kTracks) {
       object_error(reinterpret_cast<t_object*>(x), "source track failed: invalid track");
       return;
     }
-    if (trackIndex == x->state->transfer_target_track) {
+    if (trackIndex == transfer.targetTrack) {
       object_post(reinterpret_cast<t_object*>(x), "target track is excluded from bounce/resample sources");
       emit_transfer_state(x);
       return;
     }
-    x->state->transfer_source_mask ^= static_cast<uint8_t>(1u << trackIndex);
-    x->state->transfer_phase = x->state->transfer_source_mask == 0 ? 1 : 2;
-    emit_transfer_state(x);
+    post_result(x, x->state->engine.toggleTransferSourceTrack(trackIndex), "source track");
+    useless_taper_snapshot(x);
     return;
   }
   post_result(x, x->state->engine.setActiveTrack(static_cast<int>(track)), "track");
@@ -1373,6 +1415,10 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub), "scrub", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub_end), "scrub_end", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_loop), "loop", A_LONG, A_LONG, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_toggle), "loop_toggle", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_edit_begin), "loop_edit_begin", A_LONG, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_edit_update), "loop_edit_update", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_edit_end), "loop_edit_end", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_dual), "dual", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_play), "machine_play", A_SYM, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_seek), "machine_seek", A_SYM, A_LONG, 0);
@@ -1380,6 +1426,14 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_direction), "machine_direction", A_SYM, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_reverse), "machine_reverse", A_SYM, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_loop), "machine_loop", A_SYM, A_LONG, A_LONG, A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_loop_toggle), "machine_loop_toggle", A_SYM, 0);
+  class_addmethod(c,
+                  reinterpret_cast<method>(useless_taper_machine_loop_edit_begin),
+                  "machine_loop_edit_begin",
+                  A_SYM,
+                  A_LONG,
+                  A_LONG,
+                  0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record), "record", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record_start), "record_start", A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_record_stop), "record_stop", 0);
@@ -1411,6 +1465,8 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_slide_end), "slide_end", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_undo), "undo", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_redo), "redo", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_take_click), "take_click", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_take_release), "take_release", A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_select), "select", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_select_toggle), "select_toggle", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_track), "track", A_LONG, 0);

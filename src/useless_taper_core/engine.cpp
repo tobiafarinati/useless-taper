@@ -606,6 +606,85 @@ Result Engine::setMachineLoop(char machineId, int64_t startSample, int64_t endSa
   return {};
 }
 
+Result Engine::toggleLoop() {
+  if (!transport_.loopEnabled || transport_.loopEndSample <= transport_.loopStartSample) {
+    const int64_t startSample = loopEditDefaultStartSample('\0');
+    const int64_t endSample = std::min<int64_t>(tapeLengthSamples_, startSample + sampleRate_);
+    return setLoop(startSample, std::max(startSample + 1, endSample), true);
+  }
+  transport_.loopEnabled = false;
+  return {};
+}
+
+Result Engine::toggleMachineLoop(char machineId) {
+  DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (!machine->loopEnabled || machine->loopEndSample <= machine->loopStartSample) {
+    const int64_t startSample = loopEditDefaultStartSample(machineId);
+    const int64_t endSample = std::min<int64_t>(tapeLengthSamples_, startSample + sampleRate_);
+    return setMachineLoop(machineId, startSample, std::max(startSample + 1, endSample), true);
+  }
+  machine->loopEnabled = false;
+  return {};
+}
+
+Result Engine::beginLoopEdit(int mode, int64_t sample) {
+  if (sample < 0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  loopEdit_.active = true;
+  loopEdit_.target = LoopEditTarget::Main;
+  loopEdit_.machineId = '\0';
+  loopEdit_.mode = mode;
+  loopEdit_.anchorSample = std::max<int64_t>(0, std::min<int64_t>(sample, tapeLengthSamples_));
+  loopEdit_.baseStart = transport_.loopStartSample;
+  loopEdit_.baseEnd = transport_.loopEndSample;
+  applyLoopEditSample(loopEdit_.anchorSample);
+  return {};
+}
+
+Result Engine::beginMachineLoopEdit(char machineId, int mode, int64_t sample) {
+  DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr || sample < 0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  loopEdit_.active = true;
+  loopEdit_.target = LoopEditTarget::Machine;
+  loopEdit_.machineId = machineId;
+  loopEdit_.mode = mode;
+  loopEdit_.anchorSample = std::max<int64_t>(0, std::min<int64_t>(sample, tapeLengthSamples_));
+  loopEdit_.baseStart = machine->loopStartSample;
+  loopEdit_.baseEnd = machine->loopEndSample;
+  applyLoopEditSample(loopEdit_.anchorSample);
+  return {};
+}
+
+Result Engine::updateLoopEdit(int64_t sample) {
+  if (!loopEdit_.active || sample < 0) {
+    return {ErrorCode::InvalidState};
+  }
+  applyLoopEditSample(sample);
+  return {};
+}
+
+Result Engine::endLoopEdit() {
+  if (!loopEdit_.active) {
+    return {ErrorCode::InvalidState};
+  }
+  if (loopEdit_.target == LoopEditTarget::Machine) {
+    DualMachineState* machine = findMachine(loopEdit_.machineId);
+    if (machine != nullptr && machine->loopEndSample <= machine->loopStartSample) {
+      machine->loopEnabled = false;
+    }
+  } else if (transport_.loopEndSample <= transport_.loopStartSample) {
+    transport_.loopEnabled = false;
+  }
+  loopEdit_ = {};
+  return {};
+}
+
 Result Engine::advanceMachineTransport(char machineId, int64_t frames) {
   DualMachineState* machine = findMachine(machineId);
   if (machine == nullptr || frames < 0) {
@@ -642,6 +721,7 @@ Result Engine::setActiveTrack(int track) {
   if (track < 0 || track >= kTracks) {
     return {ErrorCode::InvalidArgument};
   }
+  clearPendingTakeClick();
   transport_.activeTrack = track;
   transport_.selectedTakeId = 0;
   clearTakeSelection();
@@ -1218,6 +1298,77 @@ Result Engine::setLoop(int64_t startSample, int64_t endSample, bool enabled) {
   return {};
 }
 
+Result Engine::beginTransfer(TransferMode mode) {
+  if (mode == TransferMode::None || transport_.isRecording) {
+    return {ErrorCode::InvalidState};
+  }
+  transfer_.mode = mode;
+  transfer_.phase = 1;
+  transfer_.targetTrack = transport_.activeTrack;
+  transfer_.sourceTrackMask = 0;
+  return {};
+}
+
+Result Engine::cancelTransfer() {
+  transfer_ = {};
+  transfer_.targetTrack = transport_.activeTrack;
+  return {};
+}
+
+Result Engine::toggleTransferSourceTrack(int track) {
+  if (transfer_.mode == TransferMode::None || transfer_.phase <= 0 || transfer_.phase >= 3) {
+    return {ErrorCode::InvalidState};
+  }
+  if (track < 0 || track >= kTracks || track == transfer_.targetTrack) {
+    return {ErrorCode::InvalidArgument};
+  }
+  transfer_.sourceTrackMask ^= static_cast<uint8_t>(1u << track);
+  transfer_.phase = transfer_.sourceTrackMask == 0 ? 1 : 2;
+  return {};
+}
+
+Result Engine::completeTransferSelection() {
+  if (transfer_.mode == TransferMode::None || transfer_.sourceTrackMask == 0) {
+    return {ErrorCode::InvalidState};
+  }
+  transfer_.phase = 2;
+  return {};
+}
+
+Result Engine::completeBounceTransfer(int* takeIdOut) {
+  if (takeIdOut == nullptr || transfer_.mode != TransferMode::Bounce || transfer_.sourceTrackMask == 0) {
+    return {ErrorCode::InvalidState};
+  }
+  const int64_t startSample = transferStartSample();
+  const int64_t lengthSamples = transferLengthSamples();
+  if (lengthSamples <= 0) {
+    return {ErrorCode::InvalidState};
+  }
+  const Result result = bounceToTrack(transfer_.targetTrack, transfer_.sourceTrackMask, startSample, lengthSamples, takeIdOut);
+  if (result.ok()) {
+    finishTransfer();
+  }
+  return result;
+}
+
+Result Engine::startResampleTransfer(int64_t* startSampleOut) {
+  if (startSampleOut == nullptr || transfer_.mode != TransferMode::Resample || transfer_.sourceTrackMask == 0) {
+    return {ErrorCode::InvalidState};
+  }
+  const int64_t startSample = transferStartSample();
+  if (startSample < 0 || startSample >= tapeLengthSamples_) {
+    return {ErrorCode::InvalidState};
+  }
+  transfer_.phase = 3;
+  *startSampleOut = startSample;
+  return {};
+}
+
+void Engine::finishTransfer() {
+  transfer_ = {};
+  transfer_.targetTrack = transport_.activeTrack;
+}
+
 Result Engine::setTrackMixer(int track, const TrackMixer& mixer) {
   if (track < 0 || track >= kTracks) {
     return {ErrorCode::InvalidArgument};
@@ -1402,6 +1553,7 @@ Result Engine::selectTake(int takeId) {
   if (take == nullptr || take->tapeId != transport_.activeTapeId) {
     return {ErrorCode::TakeNotFound};
   }
+  clearPendingTakeClick();
   transport_.selectedTakeId = takeId;
   transport_.activeTrack = take->track;
   clearTakeSelection();
@@ -1417,6 +1569,7 @@ Result Engine::toggleTakeSelection(int takeId) {
   if (take == nullptr || take->tapeId != transport_.activeTapeId) {
     return {ErrorCode::TakeNotFound};
   }
+  clearPendingTakeClick();
 
   take->selected = !take->selected;
   if (take->selected) {
@@ -1433,6 +1586,42 @@ Result Engine::toggleTakeSelection(int takeId) {
   }
   transport_.activeTrack = take->track;
   return {};
+}
+
+Result Engine::clickTake(int takeId) {
+  Take* take = findTake(takeId);
+  if (take == nullptr || take->tapeId != transport_.activeTapeId) {
+    return {ErrorCode::TakeNotFound};
+  }
+  pendingTakeClick_ = {true, takeId, take->selected || takeId == transport_.selectedTakeId};
+  if (!pendingTakeClick_.togglesOff) {
+    take->selected = true;
+    transport_.selectedTakeId = take->id;
+    transport_.activeTrack = take->track;
+    if (dualTape_.enabled) {
+      dualTape_.activeMachineId = take->track < 2 ? 'A' : 'B';
+    }
+    pendingTakeClick_ = {};
+    return {};
+  }
+  transport_.selectedTakeId = take->id;
+  transport_.activeTrack = take->track;
+  if (dualTape_.enabled) {
+    dualTape_.activeMachineId = take->track < 2 ? 'A' : 'B';
+  }
+  return {};
+}
+
+Result Engine::releaseTakeClick(int takeId, bool dragged) {
+  if (!pendingTakeClick_.active || pendingTakeClick_.takeId != takeId) {
+    return {};
+  }
+  const bool shouldToggleOff = pendingTakeClick_.togglesOff && !dragged;
+  pendingTakeClick_ = {};
+  if (!shouldToggleOff) {
+    return {};
+  }
+  return toggleTakeSelection(takeId);
 }
 
 Result Engine::splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, int* rightTakeIdOut) {
@@ -3311,29 +3500,25 @@ Result Engine::slideSelection(int64_t deltaSamples) {
     return {ErrorCode::InvalidArgument};
   }
 
-  int64_t minStart = selected[0]->start;
-  int64_t maxEnd = selected[0]->start + selected[0]->length;
-  int track = selected[0]->track;
+  int64_t minDelta = std::numeric_limits<int64_t>::min();
+  int64_t maxDelta = std::numeric_limits<int64_t>::max();
   for (const Take* take : selected) {
-    if (take->track != track) {
-      return {ErrorCode::InvalidArgument};
+    int64_t takeMinDelta = -take->start;
+    int64_t takeMaxDelta = tapeLengthSamples_ - (take->start + take->length);
+    for (const Take& blocker : takes_) {
+      if (!blocker.active || blocker.tapeId != transport_.activeTapeId || blocker.track != take->track || blocker.selected ||
+          blocker.id == take->id) {
+        continue;
+      }
+      const int64_t blockerEnd = blocker.start + blocker.length;
+      if (blockerEnd <= take->start) {
+        takeMinDelta = std::max(takeMinDelta, blockerEnd - take->start);
+      } else if (blocker.start >= take->start + take->length) {
+        takeMaxDelta = std::min(takeMaxDelta, blocker.start - (take->start + take->length));
+      }
     }
-    minStart = std::min(minStart, take->start);
-    maxEnd = std::max(maxEnd, take->start + take->length);
-  }
-
-  int64_t minDelta = -minStart;
-  int64_t maxDelta = tapeLengthSamples_ - maxEnd;
-  for (const Take& blocker : takes_) {
-    if (!blocker.active || blocker.tapeId != transport_.activeTapeId || blocker.track != track || blocker.selected) {
-      continue;
-    }
-    const int64_t blockerEnd = blocker.start + blocker.length;
-    if (blockerEnd <= minStart) {
-      minDelta = std::max(minDelta, blockerEnd - minStart);
-    } else if (blocker.start >= maxEnd) {
-      maxDelta = std::min(maxDelta, blocker.start - maxEnd);
-    }
+    minDelta = std::max(minDelta, takeMinDelta);
+    maxDelta = std::min(maxDelta, takeMaxDelta);
   }
 
   const int64_t clampedDelta = std::max(minDelta, std::min(maxDelta, deltaSamples));
@@ -3734,6 +3919,7 @@ Snapshot Engine::snapshot() const {
   Snapshot snap;
   snap.transport = transport_;
   snap.dualTape = dualTape_;
+  snap.transfer = transfer_;
   snap.mixer = mixer_;
   snap.grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
   snap.canUndo = undoDepth_ > 0;
@@ -3777,6 +3963,7 @@ UiSnapshot Engine::uiSnapshot() const {
   UiSnapshot snap;
   snap.transport = transport_;
   snap.dualTape = dualTape_;
+  snap.transfer = transfer_;
   snap.mixer = mixer_;
   snap.grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
   snap.clipboardValid = clipboard_.valid;
@@ -4292,6 +4479,34 @@ DualMachineState* Engine::activeEditMachine() {
   return machine != nullptr ? machine : findMachine(transport_.activeTrack < 2 ? 'A' : 'B');
 }
 
+int64_t Engine::loopEditDefaultStartSample(char machineId) const {
+  if (machineId == 'A' || machineId == 'B') {
+    const DualMachineState* machine = findMachine(machineId);
+    if (machine != nullptr) {
+      return std::max<int64_t>(0, std::min<int64_t>(machine->playheadSample, tapeLengthSamples_ - 1));
+    }
+  }
+  return std::max<int64_t>(0, std::min<int64_t>(editPlayheadSample(), tapeLengthSamples_ - 1));
+}
+
+int64_t Engine::transferStartSample() const {
+  if (transport_.loopEnabled && transport_.loopEndSample > transport_.loopStartSample) {
+    return transport_.loopStartSample;
+  }
+  return editPlayheadSample();
+}
+
+int64_t Engine::transferLengthSamples() const {
+  if (transport_.loopEnabled && transport_.loopEndSample > transport_.loopStartSample) {
+    return transport_.loopEndSample - transport_.loopStartSample;
+  }
+  return contentEndSample() - transferStartSample();
+}
+
+bool Engine::transferRangeValid() const {
+  return transferLengthSamples() > 0;
+}
+
 int64_t Engine::editPlayheadSample() const {
   const DualMachineState* machine = activeEditMachine();
   return machine != nullptr ? machine->playheadSample : transport_.playheadSample;
@@ -4314,6 +4529,44 @@ void Engine::syncDualMachineDirections() {
   for (DualMachineState& machine : dualTape_.machines) {
     machine.direction = (globalReverse || machine.localDirection < 0) ? -1 : 1;
   }
+}
+
+void Engine::applyLoopEditSample(int64_t sample) {
+  const int64_t clampedSample = std::max<int64_t>(0, std::min<int64_t>(sample, tapeLengthSamples_));
+  int64_t* start = &transport_.loopStartSample;
+  int64_t* end = &transport_.loopEndSample;
+  bool* enabled = &transport_.loopEnabled;
+  if (loopEdit_.target == LoopEditTarget::Machine) {
+    if (DualMachineState* machine = findMachine(loopEdit_.machineId)) {
+      start = &machine->loopStartSample;
+      end = &machine->loopEndSample;
+      enabled = &machine->loopEnabled;
+    }
+  }
+
+  if (loopEdit_.mode == 1) {
+    const int64_t delta = clampedSample - loopEdit_.anchorSample;
+    const int64_t length = std::max<int64_t>(1, loopEdit_.baseEnd - loopEdit_.baseStart);
+    *start = std::max<int64_t>(0, std::min<int64_t>(tapeLengthSamples_ - length, loopEdit_.baseStart + delta));
+    *end = *start + length;
+  } else if (loopEdit_.mode == 2) {
+    *start = std::max<int64_t>(0, std::min<int64_t>(clampedSample, loopEdit_.baseEnd - 1));
+    *end = loopEdit_.baseEnd;
+  } else if (loopEdit_.mode == 3) {
+    *start = loopEdit_.baseStart;
+    *end = std::min<int64_t>(tapeLengthSamples_, std::max<int64_t>(clampedSample, loopEdit_.baseStart + 1));
+  } else {
+    *start = std::min(loopEdit_.anchorSample, clampedSample);
+    *end = std::max(loopEdit_.anchorSample, clampedSample);
+    if (*end <= *start) {
+      *end = std::min<int64_t>(tapeLengthSamples_, *start + 1);
+    }
+  }
+  *enabled = *end > *start;
+}
+
+void Engine::clearPendingTakeClick() {
+  pendingTakeClick_ = {};
 }
 
 Engine::Take* Engine::findLeftAdjacent(const Take& take) {

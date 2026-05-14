@@ -40,6 +40,7 @@ var loopDragMachineKey = "";
 var regionDragActive = false;
 var regionDragPending = false;
 var regionDragPendingToggleOff = false;
+var regionDragTakeId = 0;
 var regionDragStartX = 0;
 var regionDragStartSample = 0;
 var regionDragLastDelta = 0;
@@ -249,36 +250,21 @@ function onclick(x, y) {
   var take = takeAtPoint(x, y, metrics);
   if (take) {
     var takeId = take.id;
-    var alreadySelected = take.selected || takeId === selectedTakeId;
-    selectedTakeId = takeId;
-    for (var i = 0; i < takes.length; i++) {
-      if (takes[i].id === takeId) {
-        if (activeTrack !== takes[i].track) {
-          activeTrack = takes[i].track;
-          outlet(0, "track", activeTrack);
-        }
-        break;
-      }
-    }
-    if (!alreadySelected) {
-      outlet(0, "select_toggle", takeId);
-    }
+    outlet(0, "take_click", takeId);
     regionDragPending = true;
-    regionDragPendingToggleOff = alreadySelected;
+    regionDragPendingToggleOff = false;
+    regionDragTakeId = takeId;
     regionDragActive = false;
     regionDragStartX = x;
     regionDragStartSample = sampleFromX(x, metrics);
     regionDragLastDelta = 0;
-    mgraphics.redraw();
     return;
   }
 
   if (x >= metrics.pad && x < metrics.timelineX && y >= metrics.lanesY && y <= metrics.height - metrics.pad) {
     var lane = trackAtY(y, metrics);
     if (lane >= 0 && lane < 4) {
-      activeTrack = lane;
       outlet(0, "track", lane);
-      mgraphics.redraw();
     }
     return;
   }
@@ -371,17 +357,17 @@ function onwheel(x, y, scrollx, scrolly) {
 
 function endRegionDrag() {
   var wasActive = regionDragActive;
-  var shouldToggleOff = regionDragPending && !regionDragActive && regionDragPendingToggleOff && selectedTakeId > 0;
+  var releasedTakeId = regionDragTakeId;
   regionDragActive = false;
   regionDragPending = false;
   regionDragPendingToggleOff = false;
+  regionDragTakeId = 0;
   regionDragLastDelta = 0;
   if (wasActive) {
     outlet(0, "slide_end");
-  } else if (shouldToggleOff) {
-    outlet(0, "select_toggle", selectedTakeId);
-    selectedTakeId = 0;
-    mgraphics.redraw();
+  }
+  if (releasedTakeId > 0) {
+    outlet(0, "take_release", releasedTakeId, wasActive ? 1 : 0);
   }
 }
 
@@ -391,17 +377,8 @@ function endLoopDrag() {
   }
   loopDragActive = false;
   loopDragMode = "";
-  if (loopDragMachineKey) {
-    var machine = machines[loopDragMachineKey];
-    if (machine && machine.loopEndSample <= machine.loopStartSample) {
-      machine.loopEnabled = false;
-      outlet(0, "machine_loop", loopDragMachineKey, 0, 0, 1);
-    }
-    loopDragMachineKey = "";
-  } else if (loopEndSample <= loopStartSample) {
-    loopEnabled = false;
-    outlet(0, "loop", 0, 0, 1);
-  }
+  loopDragMachineKey = "";
+  outlet(0, "loop_edit_end");
 }
 
 function endScrub() {
@@ -473,27 +450,11 @@ function isPlayheadPoint(x, y, metrics) {
 }
 
 function toggleLoop() {
-  if (loopEndSample <= loopStartSample) {
-    loopStartSample = Math.max(0, Math.min(playheadSample, tapeLengthSamples - 1));
-    loopEndSample = Math.max(loopStartSample + 1, Math.min(tapeLengthSamples, loopStartSample + 48000));
-  }
-  loopEnabled = !loopEnabled;
-  outlet(0, "loop", loopEnabled ? 1 : 0, loopStartSample, loopEndSample);
-  mgraphics.redraw();
+  outlet(0, "loop_toggle");
 }
 
 function toggleMachineLoop(key) {
-  var machine = machines[key];
-  if (!machine) {
-    return;
-  }
-  if (machine.loopEndSample <= machine.loopStartSample) {
-    machine.loopStartSample = Math.max(0, Math.min(machine.playheadSample, tapeLengthSamples - 1));
-    machine.loopEndSample = Math.max(machine.loopStartSample + 1, Math.min(tapeLengthSamples, machine.loopStartSample + 48000));
-  }
-  machine.loopEnabled = !machine.loopEnabled;
-  outlet(0, "machine_loop", key, machine.loopEnabled ? 1 : 0, machine.loopStartSample, machine.loopEndSample);
-  mgraphics.redraw();
+  outlet(0, "machine_loop_toggle", key);
 }
 
 function takeAtPoint(x, y, metrics) {
@@ -508,15 +469,12 @@ function takeAtPoint(x, y, metrics) {
 
 function seekFromX(x, metrics, scrub) {
   var sample = sampleFromX(x, metrics);
-  playheadSample = sample;
   outlet(0, scrub ? "scrub" : "seek", sample);
-  mgraphics.redraw();
 }
 
 function selectTrackAtY(y, metrics) {
   var lane = trackAtY(y, metrics);
   if (lane >= 0 && lane < 4 && activeTrack !== lane) {
-    activeTrack = lane;
     outlet(0, "track", lane);
   }
 }
@@ -543,12 +501,9 @@ function seekMachineFromX(key, x, y, metrics) {
   }
   var track = activeTrackForMachinePoint(key, y, metrics);
   if (activeTrack !== track) {
-    activeTrack = track;
     outlet(0, "track", track);
   }
-  machines[key].playheadSample = sample;
   outlet(0, "machine_seek", key, sample);
-  mgraphics.redraw();
 }
 
 function machineAtTimelinePoint(y, metrics) {
@@ -603,58 +558,14 @@ function sampleFromX(x, metrics) {
 function updateLoopDrag(x, metrics) {
   var sample = sampleFromX(x, metrics);
   if (loopDragMachineKey) {
-    updateMachineLoopDrag(loopDragMachineKey, sample);
+    outlet(0, "loop_edit_update", sample);
     return;
   }
-  if (loopDragMode === "move") {
-    var delta = sample - loopDragStartSample;
-    var length = loopDragBaseEnd - loopDragBaseStart;
-    loopStartSample = Math.max(0, Math.min(viewEndSample - length, loopDragBaseStart + delta));
-    loopEndSample = loopStartSample + length;
-  } else if (loopDragMode === "start") {
-    loopStartSample = Math.max(0, Math.min(sample, loopDragBaseEnd - 1));
-    loopEndSample = loopDragBaseEnd;
-  } else if (loopDragMode === "end") {
-    loopStartSample = loopDragBaseStart;
-    loopEndSample = Math.min(viewEndSample, Math.max(sample, loopDragBaseStart + 1));
-  } else {
-    loopStartSample = Math.min(loopDragStartSample, sample);
-    loopEndSample = Math.max(loopDragStartSample, sample);
-  }
-  if (loopEndSample <= loopStartSample) {
-    loopEndSample = loopStartSample + 1;
-  }
-  loopEnabled = true;
-  outlet(0, "loop", 1, loopStartSample, loopEndSample);
-  mgraphics.redraw();
+  outlet(0, "loop_edit_update", sample);
 }
 
 function updateMachineLoopDrag(key, sample) {
-  var machine = machines[key];
-  if (!machine) {
-    return;
-  }
-  if (loopDragMode === "move") {
-    var delta = sample - loopDragStartSample;
-    var length = loopDragBaseEnd - loopDragBaseStart;
-    machine.loopStartSample = Math.max(0, Math.min(viewEndSample - length, loopDragBaseStart + delta));
-    machine.loopEndSample = machine.loopStartSample + length;
-  } else if (loopDragMode === "start") {
-    machine.loopStartSample = Math.max(0, Math.min(sample, loopDragBaseEnd - 1));
-    machine.loopEndSample = loopDragBaseEnd;
-  } else if (loopDragMode === "end") {
-    machine.loopStartSample = loopDragBaseStart;
-    machine.loopEndSample = Math.min(viewEndSample, Math.max(sample, loopDragBaseStart + 1));
-  } else {
-    machine.loopStartSample = Math.min(loopDragStartSample, sample);
-    machine.loopEndSample = Math.max(loopDragStartSample, sample);
-  }
-  if (machine.loopEndSample <= machine.loopStartSample) {
-    machine.loopEndSample = machine.loopStartSample + 1;
-  }
-  machine.loopEnabled = true;
-  outlet(0, "machine_loop", key, 1, machine.loopStartSample, machine.loopEndSample);
-  mgraphics.redraw();
+  outlet(0, "loop_edit_update", sample);
 }
 
 function startLoopDrag(x, metrics) {
@@ -675,13 +586,8 @@ function startLoopDrag(x, metrics) {
     loopDragMode = "move";
   } else {
     loopDragMode = "new";
-    loopStartSample = sample;
-    loopEndSample = Math.min(viewEndSample, sample + 1);
   }
-
-  loopEnabled = true;
-  outlet(0, "loop", 1, loopStartSample, loopEndSample);
-  mgraphics.redraw();
+  outlet(0, "loop_edit_begin", loopDragMode === "move" ? 1 : loopDragMode === "start" ? 2 : loopDragMode === "end" ? 3 : 0, sample);
 }
 
 function startMachineLoopDrag(key, x, metrics) {
@@ -707,13 +613,8 @@ function startMachineLoopDrag(key, x, metrics) {
     loopDragMode = "move";
   } else {
     loopDragMode = "new";
-    machine.loopStartSample = sample;
-    machine.loopEndSample = Math.min(viewEndSample, sample + 1);
   }
-
-  machine.loopEnabled = true;
-  outlet(0, "machine_loop", key, 1, machine.loopStartSample, machine.loopEndSample);
-  mgraphics.redraw();
+  outlet(0, "machine_loop_edit_begin", key, loopDragMode === "move" ? 1 : loopDragMode === "start" ? 2 : loopDragMode === "end" ? 3 : 0, sample);
 }
 
 function xFromSample(sample, metrics) {
@@ -873,7 +774,13 @@ function paint() {
     drawWaveform(waveformData.item, rect, clipped, waveformData.peaks, metrics, selected ? 2 : 0);
 
     if (selected) {
-      selectedOutlines.push(clipped);
+      selectedOutlines.push({
+        x: clipped.x,
+        y: clipped.y,
+        w: clipped.w,
+        h: clipped.h,
+        color: dualEnabled ? (item.track < 2 ? colors.machineA : colors.machineB) : colors.selectedStroke
+      });
     }
   }
 
@@ -889,7 +796,7 @@ function paint() {
 
   for (var outlineIndex = 0; outlineIndex < selectedOutlines.length; outlineIndex++) {
     var outline = selectedOutlines[outlineIndex];
-    setColor(colors.selectedStroke);
+    setColor(outline.color || colors.selectedStroke);
     mgraphics.set_line_width(2);
     strokeRoundedRect(outline.x, outline.y, outline.w, outline.h, 5);
   }
@@ -1030,7 +937,8 @@ function drawDualMachinePlayhead(key, startLane, endLane, metrics) {
     return;
   }
   var x = xFromSample(sample, metrics);
-  var y1 = laneYForTrack(startLane, metrics);
+  var machineBar = key === "A" ? metrics.machineBarA : metrics.machineBarB;
+  var y1 = machineBar && machineBar.h > 0 ? machineBar.y : laneYForTrack(startLane, metrics);
   var y2 = laneYForTrack(endLane, metrics) + metrics.laneHeight;
   var color = key === "A" ? colors.machineA : colors.machineB;
 
