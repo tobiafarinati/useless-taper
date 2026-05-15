@@ -53,6 +53,17 @@ public:
   [[nodiscard]] Result resyncMachine(char targetMachineId, char sourceMachineId);
   [[nodiscard]] Result setMachineDrift(char targetMachineId, char sourceMachineId, int64_t offsetSamples);
   [[nodiscard]] Result clearMachineDrift();
+  [[nodiscard]] Result setPhaseProcess(bool enabled,
+                                       char referenceMachineId,
+                                       char targetMachineId,
+                                       int64_t amountSamples,
+                                       int64_t cycleSamples,
+                                       int direction,
+                                       PhaseReturnMode returnMode,
+                                       int64_t returnSamples);
+  [[nodiscard]] Result setPhaseEnabled(bool enabled);
+  [[nodiscard]] Result phaseReset();
+  [[nodiscard]] Result phaseResync();
   [[nodiscard]] Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
   [[nodiscard]] Result toggleLoop();
   [[nodiscard]] Result toggleMachineLoop(char machineId);
@@ -76,6 +87,19 @@ public:
   [[nodiscard]] Result liftSelectedTake();
   [[nodiscard]] Result dropClipboardAtPlayhead(int* takeIdOut);
   [[nodiscard]] Result mergeDropClipboardAtPlayhead(int* takeIdOut);
+  [[nodiscard]] Result phasePrint(char sourceMachineId,
+                                  char destinationMachineId,
+                                  int destinationTrack,
+                                  int64_t startSample,
+                                  int64_t sourceStartSample,
+                                  int64_t lengthSamples,
+                                  PhaseWaveform waveform,
+                                  double valueAMs,
+                                  double valueBMs,
+                                  int64_t cycleSamples,
+                                  double depth,
+                                  PhasePrintTarget target,
+                                  int* takeIdOut);
   [[nodiscard]] Result importAudioToTrack(const StereoBuffer& audio,
                                           int track,
                                           int64_t startSample,

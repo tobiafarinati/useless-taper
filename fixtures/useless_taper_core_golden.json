@@ -72,6 +72,20 @@
           "targetMachineId": "B",
           "offsetSamples": 0
         },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -80,6 +94,7 @@
               1
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -97,6 +112,7 @@
               3
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -423,6 +439,20 @@
           "targetMachineId": "B",
           "offsetSamples": 0
         },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -431,6 +461,7 @@
               1
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -448,6 +479,7 @@
               3
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -667,6 +699,20 @@
           "targetMachineId": "B",
           "offsetSamples": 0
         },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -675,6 +721,7 @@
               1
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -692,6 +739,7 @@
               3
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -833,6 +881,20 @@
           "targetMachineId": "B",
           "offsetSamples": 0
         },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -841,6 +903,7 @@
               1
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -858,6 +921,7 @@
               3
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -959,6 +1023,20 @@
           "targetMachineId": "B",
           "offsetSamples": 0
         },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -967,6 +1045,7 @@
               1
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -984,6 +1063,7 @@
               3
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -1245,6 +1325,20 @@
           "targetMachineId": "B",
           "offsetSamples": 0
         },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -1253,6 +1347,7 @@
               1
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -1270,6 +1365,7 @@
               3
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -1506,6 +1602,20 @@
           "targetMachineId": "B",
           "offsetSamples": 0
         },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -1514,6 +1624,7 @@
               1
             ],
             "playheadSample": 0,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -1531,6 +1642,7 @@
               3
             ],
             "playheadSample": 4,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -1746,6 +1858,20 @@
           "targetMachineId": "B",
           "offsetSamples": 0
         },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
         "machines": {
           "A": {
             "id": "A",
@@ -1754,6 +1880,7 @@
               1
             ],
             "playheadSample": 3,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": -1,
             "localDirection": -1,
@@ -1771,6 +1898,7 @@
               3
             ],
             "playheadSample": 2,
+            "startDelaySamples": 0,
             "isPlaying": false,
             "direction": 1,
             "localDirection": 1,
@@ -1801,6 +1929,986 @@
             -51,
             -52,
             -53
+          ]
+        }
+      }
+    },
+    {
+      "name": "dual_tape_phase_forward_advance",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [],
+      "takes": [],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "dualTape": {
+        "enabled": true,
+        "globalDirection": 1,
+        "activeMachineId": "B",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
+        "phase": {
+          "enabled": true,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 480,
+          "cycleSamples": 4800,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 2400,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 1000,
+            "startDelaySamples": 0,
+            "isPlaying": true,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 1000,
+            "startDelaySamples": 0,
+            "isPlaying": true,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
+      "expectations": {
+        "advanceDualTransport": {
+          "frames": 7200,
+          "machinePlayheads": {
+            "A": 8200,
+            "B": 8680
+          },
+          "phase": {
+            "elapsedSamples": 4800,
+            "returning": false
+          }
+        }
+      }
+    },
+    {
+      "name": "dual_tape_phase_return_cycle_advance",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [],
+      "takes": [],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": -1
+      },
+      "dualTape": {
+        "enabled": true,
+        "globalDirection": 1,
+        "activeMachineId": "B",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
+        "phase": {
+          "enabled": true,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 480,
+          "cycleSamples": 4800,
+          "direction": 1,
+          "returnMode": "cycle",
+          "returnSamples": 2400,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 1000,
+            "startDelaySamples": 0,
+            "isPlaying": true,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 1000,
+            "startDelaySamples": 0,
+            "isPlaying": true,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
+      "expectations": {
+        "advanceDualTransport": {
+          "frames": 8400,
+          "machinePlayheads": {
+            "A": 9400,
+            "B": 9520
+          },
+          "phase": {
+            "elapsedSamples": 1200,
+            "returning": false
+          }
+        }
+      }
+    },
+    {
+      "name": "dual_tape_phase_print_a_to_b",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [
+        {
+          "id": 1,
+          "left": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31
+          ],
+          "right": [
+            0,
+            -1,
+            -2,
+            -3,
+            -4,
+            -5,
+            -6,
+            -7,
+            -8,
+            -9,
+            -10,
+            -11,
+            -12,
+            -13,
+            -14,
+            -15,
+            -16,
+            -17,
+            -18,
+            -19,
+            -20,
+            -21,
+            -22,
+            -23,
+            -24,
+            -25,
+            -26,
+            -27,
+            -28,
+            -29,
+            -30,
+            -31
+          ]
+        },
+        {
+          "id": 2,
+          "left": [
+            900,
+            901,
+            902,
+            903,
+            904,
+            905,
+            906,
+            907,
+            908,
+            909,
+            910,
+            911
+          ],
+          "right": [
+            -900,
+            -901,
+            -902,
+            -903,
+            -904,
+            -905,
+            -906,
+            -907,
+            -908,
+            -909,
+            -910,
+            -911
+          ]
+        },
+        {
+          "id": 3,
+          "left": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "right": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "takes": [
+        {
+          "id": 1,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 0,
+          "lengthSamples": 32,
+          "sourceId": 1,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 32,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 3,
+          "active": true,
+          "tapeId": 0,
+          "track": 2,
+          "startSample": 0,
+          "lengthSamples": 2,
+          "sourceId": 2,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 2,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 5,
+          "active": true,
+          "tapeId": 0,
+          "track": 2,
+          "startSample": 2,
+          "lengthSamples": 8,
+          "sourceId": 3,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 8,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 4,
+          "active": true,
+          "tapeId": 0,
+          "track": 2,
+          "startSample": 10,
+          "lengthSamples": 2,
+          "sourceId": 2,
+          "sourceStartSample": 10,
+          "sourceLengthSamples": 2,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        }
+      ],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": 5
+      },
+      "dualTape": {
+        "enabled": true,
+        "globalDirection": 1,
+        "activeMachineId": "B",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 0,
+            "startDelaySamples": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 10,
+            "startDelaySamples": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
+      "expectations": {
+        "phasePrint": {
+          "sourceMachineId": "A",
+          "destinationMachineId": "B",
+          "destinationTrack": 2,
+          "startSample": 2,
+          "lengthSamples": 8,
+          "waveform": "triangle",
+          "valueA": 0,
+          "valueB": 3,
+          "cycleSamples": 8
+        },
+        "renderTrack": {
+          "track": 2,
+          "startSample": 0,
+          "lengthSamples": 12,
+          "left": [
+            900,
+            901,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            910,
+            911
+          ],
+          "right": [
+            -900,
+            -901,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -910,
+            -911
+          ]
+        }
+      }
+    },
+    {
+      "name": "dual_tape_phase_print_b_to_a",
+      "engine": {
+        "sampleRate": 48000,
+        "tapeLengthSamples": 2880000
+      },
+      "sources": [
+        {
+          "id": 1,
+          "left": [
+            100,
+            101,
+            102,
+            103,
+            104,
+            105,
+            106,
+            107,
+            108,
+            109,
+            110,
+            111,
+            112,
+            113,
+            114,
+            115,
+            116,
+            117,
+            118,
+            119,
+            120,
+            121,
+            122,
+            123,
+            124,
+            125,
+            126,
+            127,
+            128,
+            129,
+            130,
+            131
+          ],
+          "right": [
+            -100,
+            -101,
+            -102,
+            -103,
+            -104,
+            -105,
+            -106,
+            -107,
+            -108,
+            -109,
+            -110,
+            -111,
+            -112,
+            -113,
+            -114,
+            -115,
+            -116,
+            -117,
+            -118,
+            -119,
+            -120,
+            -121,
+            -122,
+            -123,
+            -124,
+            -125,
+            -126,
+            -127,
+            -128,
+            -129,
+            -130,
+            -131
+          ]
+        },
+        {
+          "id": 2,
+          "left": [
+            -50,
+            -49,
+            -48,
+            -47,
+            -46,
+            -45,
+            -44,
+            -43,
+            -42,
+            -41
+          ],
+          "right": [
+            50,
+            49,
+            48,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41
+          ]
+        },
+        {
+          "id": 3,
+          "left": [
+            100,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "right": [
+            -100,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "takes": [
+        {
+          "id": 3,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 0,
+          "lengthSamples": 1,
+          "sourceId": 2,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 1,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 5,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 1,
+          "lengthSamples": 6,
+          "sourceId": 3,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 6,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 4,
+          "active": true,
+          "tapeId": 0,
+          "track": 0,
+          "startSample": 7,
+          "lengthSamples": 3,
+          "sourceId": 2,
+          "sourceStartSample": 7,
+          "sourceLengthSamples": 3,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        },
+        {
+          "id": 1,
+          "active": true,
+          "tapeId": 0,
+          "track": 2,
+          "startSample": 0,
+          "lengthSamples": 32,
+          "sourceId": 1,
+          "sourceStartSample": 0,
+          "sourceLengthSamples": 32,
+          "gain": 1,
+          "pan": 0,
+          "fadeInSamples": 0,
+          "fadeOutSamples": 0,
+          "flags": {}
+        }
+      ],
+      "tracks": [
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        },
+        {
+          "active": true,
+          "mute": false,
+          "solo": false,
+          "level": 1,
+          "pan": 0
+        }
+      ],
+      "loop": {
+        "enabled": false,
+        "startSample": 0,
+        "endSample": 0
+      },
+      "transport": {
+        "activeTapeId": 0,
+        "activeTrack": 0,
+        "playheadSample": 0,
+        "isPlaying": false,
+        "isRecording": false,
+        "isArmed": false,
+        "direction": 1,
+        "speed": 1,
+        "targetSpeed": 1,
+        "actualSpeed": 1,
+        "physicsEnabled": false,
+        "accelerationPerSample": 0.01,
+        "decelerationPerSample": 0.02,
+        "selectedTakeId": 5
+      },
+      "dualTape": {
+        "enabled": true,
+        "globalDirection": 1,
+        "activeMachineId": "A",
+        "drift": {
+          "enabled": false,
+          "sourceMachineId": "A",
+          "targetMachineId": "B",
+          "offsetSamples": 0
+        },
+        "phase": {
+          "enabled": false,
+          "referenceMachineId": "A",
+          "targetMachineId": "B",
+          "amountSamples": 0,
+          "cycleSamples": 1,
+          "direction": 1,
+          "returnMode": "off",
+          "returnSamples": 1,
+          "elapsedSamples": 0,
+          "returning": false,
+          "returnElapsedSamples": 0,
+          "returnStartOffsetSamples": 0
+        },
+        "machines": {
+          "A": {
+            "id": "A",
+            "tracks": [
+              0,
+              1
+            ],
+            "playheadSample": 7,
+            "startDelaySamples": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          },
+          "B": {
+            "id": "B",
+            "tracks": [
+              2,
+              3
+            ],
+            "playheadSample": 0,
+            "startDelaySamples": 0,
+            "isPlaying": false,
+            "direction": 1,
+            "localDirection": 1,
+            "speed": 1,
+            "loop": {
+              "enabled": false,
+              "startSample": 0,
+              "endSample": 0
+            }
+          }
+        }
+      },
+      "expectations": {
+        "phasePrint": {
+          "sourceMachineId": "B",
+          "destinationMachineId": "A",
+          "destinationTrack": 0,
+          "startSample": 1,
+          "lengthSamples": 6,
+          "waveform": "ramp_up",
+          "valueA": 0,
+          "valueB": 4,
+          "cycleSamples": 6
+        },
+        "renderTrack": {
+          "track": 0,
+          "startSample": 0,
+          "lengthSamples": 10,
+          "left": [
+            -50,
+            100,
+            0,
+            0,
+            0,
+            0,
+            0,
+            -43,
+            -42,
+            -41
+          ],
+          "right": [
+            50,
+            -100,
+            0,
+            0,
+            0,
+            0,
+            0,
+            43,
+            42,
+            41
           ]
         }
       }

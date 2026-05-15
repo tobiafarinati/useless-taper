@@ -24,6 +24,32 @@ var loopEndSample = 0;
 var dualEnabled = false;
 var activeMachineKey = "A";
 var dualDrift = { enabled: false, sourceMachineKey: "A", targetMachineKey: "B", offsetSamples: 0 };
+var phasePrintView = {
+  sourceMachineKey: "A",
+  destinationMachineKey: "B",
+  waveform: "triangle",
+  valueAMs: 0,
+  valueBMs: 100,
+  cycleMs: 8000,
+  depth: 1,
+  active: false,
+  startedAtMs: 0
+};
+var phaseProcess = {
+  enabled: false,
+  referenceMachineKey: "A",
+  targetMachineKey: "B",
+  amountSamples: 0,
+  cycleSamples: 1,
+  direction: 1,
+  returnMode: "off",
+  returnSamples: 1,
+  elapsedSamples: 0,
+  returning: false,
+  returnElapsedSamples: 0,
+  returnStartOffsetSamples: 0
+};
+var phasePreviewStartedAtMs = 0;
 var machines = {
   A: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0, tracks: [0, 1] },
   B: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0, tracks: [2, 3] }
@@ -181,6 +207,55 @@ function dual_drift(enabled, sourceMachineId, targetMachineId, offsetSamples) {
     sourceMachineKey: sourceKey === "B" ? "B" : "A",
     targetMachineKey: targetKey === "A" ? "A" : "B",
     offsetSamples: parseInt(Number(offsetSamples) || 0, 10) || 0
+  };
+  mgraphics.redraw();
+}
+function phase(enabled, referenceMachineId, targetMachineId, amountSamples, cycleSamples, direction, returnMode, returnSamples, elapsedSamples, returning, returnElapsedSamples, returnStartOffsetSamples) {
+  var referenceKey = String(referenceMachineId || "").toUpperCase();
+  var targetKey = String(targetMachineId || "").toUpperCase();
+  var mode = String(returnMode || "off").toLowerCase();
+  var isEnabled = Number(enabled) !== 0;
+  if (isEnabled && !phaseProcess.enabled) {
+    phasePreviewStartedAtMs = (new Date()).getTime();
+  }
+  if (!isEnabled) {
+    phasePreviewStartedAtMs = 0;
+  }
+  phaseProcess = {
+    enabled: isEnabled,
+    referenceMachineKey: referenceKey === "B" ? "B" : "A",
+    targetMachineKey: targetKey === "A" ? "A" : "B",
+    amountSamples: Math.max(0, Number(amountSamples) || 0),
+    cycleSamples: Math.max(1, Number(cycleSamples) || 1),
+    direction: Number(direction) < 0 ? -1 : 1,
+    returnMode: mode === "cycle" || mode === "manual" ? mode : "off",
+    returnSamples: Math.max(1, Number(returnSamples) || 1),
+    elapsedSamples: Math.max(0, Number(elapsedSamples) || 0),
+    returning: Number(returning) !== 0,
+    returnElapsedSamples: Math.max(0, Number(returnElapsedSamples) || 0),
+    returnStartOffsetSamples: Number(returnStartOffsetSamples) || 0
+  };
+  mgraphics.redraw();
+}
+function phase_print_view(sourceMachineId, destinationMachineId, waveform, valueAMs, valueBMs, cycleMs, depth, active) {
+  var sourceKey = String(sourceMachineId || "").toUpperCase();
+  var destinationKey = String(destinationMachineId || "").toUpperCase();
+  var shape = String(waveform || "triangle").toLowerCase();
+  var isActive = Number(active) !== 0;
+  var startedAtMs = phasePrintView.startedAtMs || 0;
+  if (isActive && !phasePrintView.active) {
+    startedAtMs = (new Date()).getTime();
+  }
+  phasePrintView = {
+    sourceMachineKey: sourceKey === "B" ? "B" : "A",
+    destinationMachineKey: destinationKey === "A" ? "A" : "B",
+    waveform: shape,
+    valueAMs: Number(valueAMs) || 0,
+    valueBMs: Number(valueBMs) || 0,
+    cycleMs: Math.max(1, Number(cycleMs) || 1),
+    depth: Math.max(0, Math.min(1, Number(depth) || 0)),
+    active: isActive,
+    startedAtMs: startedAtMs
   };
   mgraphics.redraw();
 }
@@ -863,6 +938,8 @@ function paint() {
   if (dualEnabled) {
     drawDualMachineLoop("A", metrics);
     drawDualMachineLoop("B", metrics);
+    drawPhasePrintView(metrics);
+    drawPhaseProcess(metrics);
     drawDualMachinePlayhead("A", metrics);
     drawDualMachinePlayhead("B", metrics);
   }
@@ -892,10 +969,112 @@ function drawDualMachineBar(key, bar, metrics) {
       h: bar.h
     }, metrics);
     if (loopRect.w > 0) {
-      setColor(loopColor);
-      fillRoundedRect(loopRect.x, loopRect.y, Math.max(2, loopRect.w), loopRect.h, 4);
+      setColor([loopColor[0], loopColor[1], loopColor[2], 0.95]);
+      mgraphics.set_line_width(1.5);
+      mgraphics.move_to(loopRect.x, loopRect.y + loopRect.h * 0.5);
+      mgraphics.line_to(loopRect.x + Math.max(2, loopRect.w), loopRect.y + loopRect.h * 0.5);
+      mgraphics.stroke();
     }
   }
+}
+
+function drawPhaseProcess(metrics) {
+  if (!phaseProcess.enabled) {
+    return;
+  }
+  var source = machines[phaseProcess.referenceMachineKey] || machines.A;
+  var target = machines[phaseProcess.targetMachineKey] || machines.B;
+  var referenceX = xFromSample(source.playheadSample || 0, metrics);
+  var targetX = xFromSample(target.playheadSample || 0, metrics);
+  var midY = (metrics.machineBarA.y + metrics.machineBarB.y + metrics.machineBarB.h) * 0.5;
+  var color = machineColor(phaseProcess.targetMachineKey);
+  setColor([color[0], color[1], color[2], 0.24]);
+  mgraphics.set_line_width(5);
+  mgraphics.move_to(referenceX, midY);
+  mgraphics.line_to(targetX, midY);
+  mgraphics.stroke();
+
+  setColor(color);
+  mgraphics.set_line_width(1.5);
+  mgraphics.move_to(referenceX, midY);
+  mgraphics.line_to(targetX, midY);
+  mgraphics.stroke();
+
+  var progress = phaseProcess.returning
+    ? Math.min(1, phaseProcess.returnElapsedSamples / Math.max(1, phaseProcess.returnSamples))
+    : Math.min(1, phaseProcess.elapsedSamples / Math.max(1, phaseProcess.cycleSamples));
+  var progressW = Math.max(2, metrics.timelineW * progress);
+  var y = metrics.machineBarB.y - 4;
+  setColor([color[0], color[1], color[2], 0.72]);
+  fillRoundedRect(metrics.timelineX, y, progressW, 3, 1.5);
+
+  mgraphics.select_font_face("Arial");
+  mgraphics.set_font_size(9);
+  var label = "PHASE " + phaseProcess.referenceMachineKey + ">" + phaseProcess.targetMachineKey +
+    (phaseProcess.returning ? " RETURN" : phaseProcess.direction < 0 ? " SLOW" : " FAST");
+  setColor(colors.cream);
+  mgraphics.move_to(metrics.pad + 2, metrics.machineBarB.y - 3);
+  mgraphics.show_text(label);
+}
+
+function drawPhasePrintView(metrics) {
+  var color = machineColor(phasePrintView.destinationMachineKey);
+  var x = metrics.timelineX;
+  var w = metrics.timelineW;
+  var y = Math.max(metrics.pad + metrics.loopBarHeight + 1, metrics.machineBarB.y - 15);
+  var h = 10;
+  var cycleMs = Math.max(1, phasePrintView.cycleMs);
+  var phase = phasePrintPhase();
+  var markerValue = phaseWaveValue(phasePrintView.waveform, phase);
+  var markerX = x + markerValue * w;
+
+  setColor([color[0], color[1], color[2], 0.86]);
+  mgraphics.set_line_width(1);
+  mgraphics.new_path();
+  for (var i = 0; i <= 80; i++) {
+    var p = i / 80;
+    var value = phaseWaveValue(phasePrintView.waveform, p);
+    var px = x + p * w;
+    var py = y + h - 2 - value * (h - 4);
+    if (i === 0) {
+      mgraphics.move_to(px, py);
+    } else {
+      mgraphics.line_to(px, py);
+    }
+  }
+  mgraphics.stroke();
+
+  setColor(colors.cream);
+  mgraphics.set_line_width(2);
+  mgraphics.move_to(markerX, y - 1);
+  mgraphics.line_to(markerX, y + h + 1);
+  mgraphics.stroke();
+}
+
+function phasePrintPhase() {
+  if (!phasePrintView.active && !phaseProcess.enabled) {
+    return 0;
+  }
+  var startedAt = phasePrintView.active ? phasePrintView.startedAtMs : phasePreviewStartedAtMs;
+  var elapsed = (new Date()).getTime() - (startedAt || (new Date()).getTime());
+  return (elapsed % Math.max(1, phasePrintView.cycleMs)) / Math.max(1, phasePrintView.cycleMs);
+}
+
+function phaseWaveValue(waveform, phase) {
+  var p = phase - Math.floor(phase);
+  if (waveform === "sine") {
+    return (1 - Math.cos(p * Math.PI * 2)) * 0.5;
+  }
+  if (waveform === "ramp_up" || waveform === "ramp") {
+    return p;
+  }
+  if (waveform === "ramp_down") {
+    return 1 - p;
+  }
+  if (waveform === "square") {
+    return p < 0.5 ? 0 : 1;
+  }
+  return p < 0.5 ? p * 2 : (1 - p) * 2;
 }
 
 function drawDualGridInBar(y, h, metrics) {

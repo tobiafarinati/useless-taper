@@ -27,6 +27,25 @@ enum class TransferPhase {
   RecordingResample = 3,
 };
 
+enum class PhaseReturnMode {
+  Off = 0,
+  Cycle = 1,
+  Manual = 2,
+};
+
+enum class PhaseWaveform {
+  Triangle = 0,
+  Sine = 1,
+  RampUp = 2,
+  RampDown = 3,
+  Square = 4,
+};
+
+enum class PhasePrintTarget {
+  ReadOffset = 0,
+  ReadSpeed = 1,
+};
+
 enum class ErrorCode {
   Ok,
   InvalidArgument,
@@ -97,6 +116,21 @@ struct DualMachineState {
   int64_t loopEndSample = 0;
 };
 
+struct DualPhaseState {
+  bool enabled = false;
+  char referenceMachineId = 'A';
+  char targetMachineId = 'B';
+  int64_t amountSamples = 0;
+  int64_t cycleSamples = 1;
+  int direction = 1;
+  PhaseReturnMode returnMode = PhaseReturnMode::Off;
+  int64_t returnSamples = 1;
+  int64_t elapsedSamples = 0;
+  bool returning = false;
+  int64_t returnElapsedSamples = 0;
+  double returnStartOffsetSamples = 0.0;
+};
+
 struct DualTapeState {
   bool enabled = false;
   int globalDirection = 1;
@@ -105,6 +139,7 @@ struct DualTapeState {
   char driftSourceMachineId = 'A';
   char driftTargetMachineId = 'B';
   int64_t driftOffsetSamples = 0;
+  DualPhaseState phase;
   std::array<DualMachineState, 2> machines{DualMachineState{'A', {0, 1}}, DualMachineState{'B', {2, 3}}};
 };
 

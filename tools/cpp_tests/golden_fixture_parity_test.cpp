@@ -12,6 +12,7 @@
 #include <vector>
 
 using useless_taper::Engine;
+using useless_taper::PhaseReturnMode;
 using useless_taper::TrackMixer;
 
 namespace {
@@ -265,6 +266,26 @@ std::vector<float> asFloatVector(const Json& value) {
   return out;
 }
 
+PhaseReturnMode phaseReturnModeFromJson(const Json& value) {
+  if (value.type == Json::Type::String) {
+    if (value.string == "cycle") {
+      return PhaseReturnMode::Cycle;
+    }
+    if (value.string == "manual") {
+      return PhaseReturnMode::Manual;
+    }
+    return PhaseReturnMode::Off;
+  }
+  const int mode = static_cast<int>(asInt(value));
+  if (mode == static_cast<int>(PhaseReturnMode::Cycle)) {
+    return PhaseReturnMode::Cycle;
+  }
+  if (mode == static_cast<int>(PhaseReturnMode::Manual)) {
+    return PhaseReturnMode::Manual;
+  }
+  return PhaseReturnMode::Off;
+}
+
 std::string readFile(const char* path) {
   std::ifstream file(path);
   if (!file) {
@@ -383,6 +404,20 @@ Engine buildEngineFromCase(const Json& fixtureCase) {
       }
       expect(engine.setMachinePlay(id, machine.at("isPlaying").boolean).ok(), "set machine play");
     }
+    if (dual.has("phase")) {
+      const Json& phase = dual.at("phase");
+      expect(engine
+                 .setPhaseProcess(phase.at("enabled").boolean,
+                                  phase.at("referenceMachineId").string.empty() ? 'A' : phase.at("referenceMachineId").string[0],
+                                  phase.at("targetMachineId").string.empty() ? 'B' : phase.at("targetMachineId").string[0],
+                                  asInt(phase.at("amountSamples")),
+                                  asInt(phase.at("cycleSamples")),
+                                  static_cast<int>(asInt(phase.at("direction"))),
+                                  phaseReturnModeFromJson(phase.at("returnMode")),
+                                  asInt(phase.at("returnSamples")))
+                 .ok(),
+             "set phase process");
+    }
   }
   return engine;
 }
@@ -428,6 +463,20 @@ void runCase(const Json& fixtureCase) {
     const auto actual = engine.renderDualMix(asInt(render.at("lengthSamples")));
     expectBufferNear(actual.left, render.at("left"), name + " renderDualMix left");
     expectBufferNear(actual.right, render.at("right"), name + " renderDualMix right");
+  }
+
+  if (expectations.has("advanceDualTransport")) {
+    const Json& advance = expectations.at("advanceDualTransport");
+    expect(engine.advanceDualTransport(asInt(advance.at("frames"))).ok(), name + " advanceDualTransport");
+    const auto snap = engine.snapshot();
+    const Json& playheads = advance.at("machinePlayheads");
+    expect(snap.dualTape.machines[0].playheadSample == asInt(playheads.at("A")), name + " phase A playhead");
+    expect(snap.dualTape.machines[1].playheadSample == asInt(playheads.at("B")), name + " phase B playhead");
+    if (advance.has("phase")) {
+      const Json& phase = advance.at("phase");
+      expect(snap.dualTape.phase.elapsedSamples == asInt(phase.at("elapsedSamples")), name + " phase elapsed");
+      expect(snap.dualTape.phase.returning == phase.at("returning").boolean, name + " phase returning");
+    }
   }
 
   if (expectations.has("playheadSample")) {

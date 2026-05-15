@@ -27,6 +27,10 @@ Quick test:
 Troubleshooting:
 
 - If Max says that useless.taper~ is missing, quit Max with Cmd+Q and reopen it.
+- If the patch opens but the interface is stuck or Max reports a quarantine/security
+  problem, quit Max and run this in Terminal:
+  xattr -dr com.apple.quarantine "$HOME/Documents/Max 9/Packages/UselessTaper"
+  Then reopen Max.
 - If you see the patch but hear nothing, make sure Max audio is on and your input/output device is correct.
 - This package already contains the compiled external. The recipient does not need the Max SDK or a local build setup.
 

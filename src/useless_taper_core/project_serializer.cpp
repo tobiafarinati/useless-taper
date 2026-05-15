@@ -234,6 +234,18 @@ void writeDualTape(std::vector<uint8_t>& bytes, const DualTapeState& dualTape) {
   writeU8(bytes, static_cast<uint8_t>(dualTape.driftSourceMachineId));
   writeU8(bytes, static_cast<uint8_t>(dualTape.driftTargetMachineId));
   writeI64(bytes, dualTape.driftOffsetSamples);
+  writeU8(bytes, dualTape.phase.enabled ? 1 : 0);
+  writeU8(bytes, static_cast<uint8_t>(dualTape.phase.referenceMachineId));
+  writeU8(bytes, static_cast<uint8_t>(dualTape.phase.targetMachineId));
+  writeI64(bytes, dualTape.phase.amountSamples);
+  writeI64(bytes, dualTape.phase.cycleSamples);
+  writeI32(bytes, dualTape.phase.direction);
+  writeI32(bytes, static_cast<int32_t>(dualTape.phase.returnMode));
+  writeI64(bytes, dualTape.phase.returnSamples);
+  writeI64(bytes, dualTape.phase.elapsedSamples);
+  writeU8(bytes, dualTape.phase.returning ? 1 : 0);
+  writeI64(bytes, dualTape.phase.returnElapsedSamples);
+  writeDouble(bytes, dualTape.phase.returnStartOffsetSamples);
   for (const DualMachineState& machine : dualTape.machines) {
     writeU8(bytes, static_cast<uint8_t>(machine.id));
     writeI32(bytes, machine.tracks[0]);
@@ -290,6 +302,30 @@ bool readDualTape(ByteReader& reader, int formatVersion, DualTapeState* dualTape
     dualTape->driftSourceMachineId = 'A';
     dualTape->driftTargetMachineId = 'B';
     dualTape->driftOffsetSamples = 0;
+  }
+  if (formatVersion >= 5) {
+    uint8_t phaseEnabled = 0;
+    uint8_t phaseReference = 0;
+    uint8_t phaseTarget = 0;
+    int32_t phaseDirection = 0;
+    int32_t phaseReturnMode = 0;
+    uint8_t phaseReturning = 0;
+    if (!reader.readU8(&phaseEnabled) || !reader.readU8(&phaseReference) || !reader.readU8(&phaseTarget) ||
+        !reader.readI64(&dualTape->phase.amountSamples) || !reader.readI64(&dualTape->phase.cycleSamples) ||
+        !reader.readI32(&phaseDirection) || !reader.readI32(&phaseReturnMode) ||
+        !reader.readI64(&dualTape->phase.returnSamples) || !reader.readI64(&dualTape->phase.elapsedSamples) ||
+        !reader.readU8(&phaseReturning) || !reader.readI64(&dualTape->phase.returnElapsedSamples) ||
+        !reader.readDouble(&dualTape->phase.returnStartOffsetSamples)) {
+      return false;
+    }
+    dualTape->phase.enabled = phaseEnabled != 0;
+    dualTape->phase.referenceMachineId = static_cast<char>(phaseReference);
+    dualTape->phase.targetMachineId = static_cast<char>(phaseTarget);
+    dualTape->phase.direction = phaseDirection;
+    dualTape->phase.returnMode = static_cast<PhaseReturnMode>(phaseReturnMode);
+    dualTape->phase.returning = phaseReturning != 0;
+  } else {
+    dualTape->phase = {};
   }
   for (DualMachineState& machine : dualTape->machines) {
     uint8_t id = 0;

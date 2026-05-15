@@ -41,9 +41,13 @@ cp "$root_dir/max/patchers/useless_taper_timeline.js" "$package_dir/patchers/"
 cp "$root_dir/max/patchers/useless_taper_grid_division.js" "$package_dir/patchers/"
 cp "$readme_path" "$package_dir/README.txt"
 
+if [[ "$(uname)" == "Darwin" ]]; then
+  xattr -cr "$package_dir" >/dev/null 2>&1 || true
+fi
+
 (
   cd "$dist_dir"
-  ditto -c -k --sequesterRsrc --keepParent "$package_name" "$zip_path"
+  ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent "$package_name" "$zip_path"
 )
 
 echo "Packaged prototype:"

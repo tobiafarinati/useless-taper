@@ -1951,6 +1951,310 @@ test("Dual Tape Mode drift clamps at tape edges without failing", () => {
   assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, engine.tapeLengthSamples - 1);
 });
 
+test("Dual Tape Phase Process requires Dual Tape Mode", () => {
+  const engine = makeEngine();
+  assert.throws(
+    () => engine.setPhaseEnabled(true),
+    (error) => error.code === ErrorCodes.INVALID_COMMAND
+  );
+  engine.setDualMode(true);
+  const phase = engine.setPhaseEnabled(true);
+  assert.strictEqual(phase.enabled, true);
+});
+
+test("Dual Tape Phase Process slips target by amount over cycle", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 1000 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 100);
+  engine.seekMachine("B", 100);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountMs: 10,
+    cycleMs: 100,
+    direction: 1,
+    enabled: true,
+  });
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(100);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 200);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 210) < 1e-9);
+  assert.strictEqual(snap.dualTape.phase.elapsedSamples, 100);
+});
+
+test("Dual Tape Phase Process only applies slip until cycle completion", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 1000 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 100);
+  engine.seekMachine("B", 100);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 10,
+    cycleSamples: 100,
+    direction: 1,
+    enabled: true,
+  });
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(150);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 250);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 260) < 1e-9);
+  assert.strictEqual(snap.dualTape.phase.elapsedSamples, 100);
+});
+
+test("Dual Tape Phase Process supports slower slip direction", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 1000 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 100);
+  engine.seekMachine("B", 100);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 10,
+    cycleSamples: 100,
+    direction: -1,
+    enabled: true,
+  });
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(100);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 200);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 190) < 1e-9);
+});
+
+test("Dual Tape Phase Process can return to sync", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 1000 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 100);
+  engine.seekMachine("B", 100);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 10,
+    cycleSamples: 100,
+    direction: 1,
+    returnMode: "cycle",
+    returnSamples: 50,
+    enabled: true,
+  });
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(100);
+  engine.advanceDualTransport(50);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 250);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 250) < 1e-9);
+  assert.strictEqual(snap.dualTape.phase.returning, false);
+});
+
+test("Dual Tape Phase Process return only applies for the return span before cycling again", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 1000 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 100);
+  engine.seekMachine("B", 100);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 10,
+    cycleSamples: 100,
+    direction: 1,
+    returnMode: "cycle",
+    returnSamples: 50,
+    enabled: true,
+  });
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(175);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 275);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 277.5) < 1e-9);
+  assert.strictEqual(snap.dualTape.phase.returning, false);
+  assert.strictEqual(snap.dualTape.phase.elapsedSamples, 25);
+});
+
+test("Dual Tape Phase Process is saved and restored", () => {
+  const engine = makeEngine();
+  engine.setDualMode(true);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 7,
+    cycleSamples: 70,
+    direction: -1,
+    returnMode: "manual",
+    returnSamples: 12,
+    enabled: true,
+  });
+  engine.play();
+  engine.advanceDualTransport(10);
+
+  const restored = makeEngine();
+  restored.restoreProject(engine.serializeProject());
+  const phase = restored.snapshot().dualTape.phase;
+  assert.strictEqual(phase.enabled, true);
+  assert.strictEqual(phase.referenceMachineId, "A");
+  assert.strictEqual(phase.targetMachineId, "B");
+  assert.strictEqual(phase.amountSamples, 7);
+  assert.strictEqual(phase.cycleSamples, 70);
+  assert.strictEqual(phase.direction, -1);
+  assert.strictEqual(phase.returnMode, "manual");
+  assert.strictEqual(phase.elapsedSamples, 10);
+});
+
+test("Dual Tape Phase Process can reset and manually resync", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 1000 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 100);
+  engine.seekMachine("B", 400);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 10,
+    cycleSamples: 100,
+    returnMode: "manual",
+    returnSamples: 10,
+    enabled: true,
+  });
+  engine.phaseReset();
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, 100);
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(50);
+  engine.phaseResync();
+  engine.advanceDualTransport(10);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 160);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 160) < 1e-9);
+});
+
+test("Dual Tape Phase Process pauses while either machine is stopped", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 1000 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 100);
+  engine.seekMachine("B", 100);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 10,
+    cycleSamples: 100,
+    enabled: true,
+  });
+  engine.playMachine("A");
+  engine.advanceDualTransport(50);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 150);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 100);
+  assert.strictEqual(snap.dualTape.phase.elapsedSamples, 0);
+  engine.playMachine("B");
+  engine.advanceDualTransport(50);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 200);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 155) < 1e-9);
+  assert.strictEqual(snap.dualTape.phase.elapsedSamples, 50);
+});
+
+test("Dual Tape Phase Process wraps the target through its machine loop", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 1000 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 100);
+  engine.setMachineLoop("B", 100, 120);
+  engine.machineLoopOn("B");
+  engine.seekMachine("B", 100);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 5,
+    cycleSamples: 50,
+    enabled: true,
+  });
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(50);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 150);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 115) < 1e-9);
+});
+
+test("Dual Tape Phase Process disable preserves playheads and resumes normal Dual transport", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 1000 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 100);
+  engine.seekMachine("B", 100);
+  engine.setPhaseProcess({
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 10,
+    cycleSamples: 100,
+    enabled: true,
+  });
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.advanceDualTransport(50);
+  engine.setPhaseEnabled(false);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.phase.enabled, false);
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 150);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 155) < 1e-9);
+  engine.advanceDualTransport(10);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 160);
+  assert.ok(Math.abs(snap.dualTape.machines.B.playheadSample - 165) < 1e-9);
+});
+
+test("Dual Tape Phase Print A to B writes modulated source read into destination", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 100 });
+  const a = source(engine, 20);
+  const old = constantSource(engine, 8, 9);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 20, sourceId: a });
+  engine.createTake({ track: 2, startSample: 0, lengthSamples: 8, sourceId: old });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 0);
+  engine.seekMachine("B", 2);
+  const printed = engine.phasePrint({
+    sourceMachineId: "A",
+    destinationMachineId: "B",
+    startSample: 2,
+    lengthSamples: 4,
+    waveform: "triangle",
+    valueA: 0,
+    valueB: 2,
+    cycleSamples: 4,
+  });
+  const take = engine.snapshot().takes.find((candidate) => candidate.id === printed);
+  assert.strictEqual(take.track, 2);
+  assertArrayClose(engine.renderTrack(2, 0, 8).left, [9, 9, 0, 2, 4, 4, 9, 9]);
+  assert.strictEqual(engine.snapshot().dualTape.machines.B.playheadSample, 6);
+});
+
+test("Dual Tape Phase Print B to A supports inverse direction and undo", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 100 });
+  const b = source(engine, 20, 100);
+  const old = constantSource(engine, 6, -1);
+  engine.createTake({ track: 2, startSample: 0, lengthSamples: 20, sourceId: b });
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 6, sourceId: old });
+  engine.setDualMode(true);
+  engine.seekMachine("B", 0);
+  engine.seekMachine("A", 1);
+  engine.phasePrint({
+    sourceMachineId: "B",
+    destinationMachineId: "A",
+    startSample: 1,
+    lengthSamples: 4,
+    waveform: "ramp_up",
+    valueA: 0,
+    valueB: 3,
+    cycleSamples: 4,
+  });
+  assertArrayClose(engine.renderTrack(0, 0, 6).left, [-1, 100, 101.75, 103.5, 105.25, -1]);
+  engine.undo();
+  assertArrayClose(engine.renderTrack(0, 0, 6).left, [-1, -1, -1, -1, -1, -1]);
+});
+
 let passed = 0;
 for (const { name, fn } of tests) {
   try {

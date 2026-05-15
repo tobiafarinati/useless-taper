@@ -15,10 +15,15 @@ cmake --build "$root_dir/build/max"
 
 if [[ "$(uname)" == "Darwin" ]]; then
   codesign --force --deep -s - "$root_dir/build/max/externals/useless.taper~.mxo" >/dev/null 2>&1 || true
+  xattr -cr "$root_dir/build/max/externals/useless.taper~.mxo" >/dev/null 2>&1 || true
 fi
 
 rm -rf "$root_dir/max/externals/useless.taper~.mxo"
 cp -R "$root_dir/build/max/externals/useless.taper~.mxo" "$root_dir/max/externals/useless.taper~.mxo"
+
+if [[ "$(uname)" == "Darwin" ]]; then
+  xattr -cr "$root_dir/max/externals/useless.taper~.mxo" >/dev/null 2>&1 || true
+fi
 
 echo "Built: $root_dir/build/max/externals/useless.taper~.mxo"
 echo "Copied: $root_dir/max/externals/useless.taper~.mxo"

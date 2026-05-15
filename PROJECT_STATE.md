@@ -315,7 +315,7 @@ The C++ core scaffold currently proves:
 - Max audio import, high-resolution waveform rendering, and zoom-adaptive grid behavior have been manually validated.
 - Max timeline playhead scrubbing now keeps seeking with clamped x coordinates while dragging outside the timeline bounds, so fast drags toward the left edge land precisely at the viewport start instead of stopping slightly short.
 - The active Max package lives inside the repo at `max/`; `~/Documents/Max 9/Packages/UselessTaper` is only a symlink to that folder.
-- During active development, test from `max/patchers/useless_taper_ui_v0.maxpat` and do not update `dist/`; `dist/` is only refreshed for intentional package/release work.
+- During active development, test from `max/patchers/useless_taper_ui_v0.maxpat` and do not update `dist/`; `dist/` is ignored by git and only refreshed for intentional package/release work.
 - Avoid whole-file rewrites of `.maxpat` files. Use targeted patcher edits or smaller helper files so diffs stay reviewable and token usage stays bounded.
 - After changing C++ external methods/messages, Max must be quit with `Cmd+Q` before testing or it may keep the old in-memory class.
 - `tools/build_max_external.sh` builds the Max external and copies it into `max/externals` for local Max loading. `tools/run_all_tests.sh` alone is not enough for manual Max validation because it only leaves the freshly built bundle under `build/max/externals`.
@@ -436,11 +436,11 @@ cmake --build build/max
 Current result:
 
 ```text
-132/132 tests passed
+145/145 tests passed
 10/10 JS fuzz sequences passed
-83/83 C++ core smoke tests passed
-8 golden fixture cases exported
-8/8 C++ golden fixture parity cases passed
+85/85 C++ core smoke tests passed
+12 golden fixture cases exported
+12/12 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
@@ -537,11 +537,13 @@ Functions/features that still need deeper functional design:
    - deepen the idea of splitting T1+T2 and T3+T4 into two separate tape recorders / machines;
    - define whether each machine has its own playhead, speed, reverse, loop, grid, transport tricks, and record state;
    - define sync/drift behavior between Machine A and Machine B;
-   - define A/B print operations, for example print A to B, print B to A, resync, or drift capture;
+   - define Phase Process as an intentional source/read-machine to destination/write-machine process, where the source read position/speed/phase can be modulated and printed into the other machine;
+   - define A/B print operations, for example direct print A to B, direct print B to A, Phase Print A to B, Phase Print B to A, resync, or drift capture;
    - define UI grouping for two machines without turning the product into a generic four-independent-track DAW;
    - roadmap from Dual Tape v0 to vFinal is tracked in `docs/04-projects/useless_taper_roadmap.md`;
    - implementation must start in the pure JS oracle, then golden fixtures, then C++ parity, then Max diagnostic UI.
    - Dual Tape v0/v1 JS oracle, C++ parity, and Max diagnostics have started: opt-in mode, Machine A/B state, independent playheads/speed/direction/loop, A+B render mix, realtime playback block, snapshot/project byte state, Dual recording routed by selected T1/T2 versus T3/T4 track, machine-loop-aware record commit, C++ edit-playhead routing for grid jump/split/drop based on the last moved A/B playhead rather than only the active track, grid jump snapping to previous/next selected grid-division line instead of adding a fixed offset, Dual enable inheriting the current normal transport speed/reverse state, Dual stop/rewind semantics for global and per-machine stop, scrub preview from the active machine group, separate local/global reverse state, sync/resync, target-loop-aware saved deterministic drift offset, Dual fuzz transitions, 18 JS Dual tests, 9 C++ Dual smoke tests, 2 golden fixture parity cases, Max messages/UI for A/B control and sync/drift control, and JSUI timeline feedback/control with separate A/B playheads plus independent A/B loop bars.
+   - Dual Tape Phase Process v0 has started in the JS oracle, C++ core, and Max diagnostics: saved phase state, reference/target machine relationship, amount/cycle controls in samples or milliseconds, faster/slower slip direction, optional cycle return-to-sync, live nondestructive speed modulation, project restore normalization, segmented transport advancement across phase/return boundaries, loop-aware target advancement, 11 JS Phase tests, C++ smoke coverage, 2 golden fixture parity cases, Max `phase`/`phase_set`/`phase_reset`/`phase_resync` messages, snapshot `phase` output, and JSUI `phase` handler/timeline overlay. The first B fast/B slow/off/reset/return presentation controls were removed because they were only diagnostic and did not expose the intended Phase workflow. The roadmap now supersedes that UI with a Phase Print model: modulated source/read machine into destination/write machine, with waveform, target, value A/B, cycle, depth, and A->B/B->A print direction. The JS oracle and C++ core now have first `phasePrint` behavior for read-offset modulation, A->B/B->A direction, destination edge preservation, and undo/redo coverage; golden fixtures include simple Phase Print A->B and B->A resulting-audio parity cases. Max now exposes a first `phase_print` command plus A>B/B>A toggle presets. The current Max preset uses read-speed modulation, initially 0.75x -> 1.25x over 8 seconds, because it is more audible than read-offset modulation. Active print temporarily moves both A/B playheads for visual feedback and commits on the second toggle press. The JSUI Phase Print visualizer is now deliberately minimal: just a modulation curve and vertical marker, with no filled background or text block. Full editable Phase Print controls and JS/golden read-speed parity remain pending.
 
 15. Drift Head / Loose Heads:
    - deepen per-track or per-machine head drift, phase drift, head spread, speed spread, and stable seeds;
@@ -581,7 +583,7 @@ For Useless Taper, keep analog character as toggles while borrowing the stronger
 Exploratory future concepts are tracked in the roadmap and mirrored above as functions to deepen, not as active implementation tasks:
 
 - Drift Head / Loose Heads: small per-track head drift, phase drift, and micro-speed differences with Live and Print forms.
-- Dual Tape Mode: T1+T2 as Machine A and T3+T4 as Machine B, with independent playhead/speed/reverse/loop, sync/drift, and A/B print operations.
+- Dual Tape Mode: T1+T2 as Machine A and T3+T4 as Machine B, with independent playhead/speed/reverse/loop, sync/drift, Phase Process, and A/B print operations.
 - Fragment Head / Micro-Splice Head: alternate tape head that reads tiny fragments around the playhead, with Live and Print forms.
 - Generation Loss: analog print-stage wear/decay/saturation/noise/high-cut for overdub, bounce, resample, merge drop, and album print.
 - Product-mode framing to explore: Machine, Drift, Dual, Fragment.

@@ -87,6 +87,34 @@ Result EngineController::clearMachineDrift() {
   return runMutation([this]() { return engine_.clearMachineDrift(); }, EngineEventKind::SnapshotRefreshed);
 }
 
+Result EngineController::setPhaseProcess(bool enabled,
+                                         char referenceMachineId,
+                                         char targetMachineId,
+                                         int64_t amountSamples,
+                                         int64_t cycleSamples,
+                                         int direction,
+                                         PhaseReturnMode returnMode,
+                                         int64_t returnSamples) {
+  return runMutation(
+      [this, enabled, referenceMachineId, targetMachineId, amountSamples, cycleSamples, direction, returnMode, returnSamples]() {
+        return engine_.setPhaseProcess(
+            enabled, referenceMachineId, targetMachineId, amountSamples, cycleSamples, direction, returnMode, returnSamples);
+      },
+      EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::setPhaseEnabled(bool enabled) {
+  return runMutation([this, enabled]() { return engine_.setPhaseEnabled(enabled); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::phaseReset() {
+  return runMutation([this]() { return engine_.phaseReset(); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::phaseResync() {
+  return runMutation([this]() { return engine_.phaseResync(); }, EngineEventKind::SnapshotRefreshed);
+}
+
 Result EngineController::setMachineSpeed(char machineId, double speed) {
   return runMutation([this, machineId, speed]() { return engine_.setMachineSpeed(machineId, speed); },
                      EngineEventKind::SnapshotRefreshed);
@@ -198,6 +226,51 @@ Result EngineController::dropClipboardAtPlayhead(int* takeIdOut) {
 Result EngineController::mergeDropClipboardAtPlayhead(int* takeIdOut) {
   return runMutation([this, takeIdOut]() { return engine_.mergeDropClipboardAtPlayhead(takeIdOut); },
                      EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::phasePrint(char sourceMachineId,
+                                    char destinationMachineId,
+                                    int destinationTrack,
+                                    int64_t startSample,
+                                    int64_t sourceStartSample,
+                                    int64_t lengthSamples,
+                                    PhaseWaveform waveform,
+                                    double valueAMs,
+                                    double valueBMs,
+                                    int64_t cycleSamples,
+                                    double depth,
+                                    PhasePrintTarget target,
+                                    int* takeIdOut) {
+  return runMutation(
+      [this,
+       sourceMachineId,
+       destinationMachineId,
+       destinationTrack,
+       startSample,
+       sourceStartSample,
+       lengthSamples,
+       waveform,
+       valueAMs,
+       valueBMs,
+       cycleSamples,
+       depth,
+       target,
+       takeIdOut]() {
+        return engine_.phasePrint(sourceMachineId,
+                                  destinationMachineId,
+                                  destinationTrack,
+                                  startSample,
+                                  sourceStartSample,
+                                  lengthSamples,
+                                  waveform,
+                                  valueAMs,
+                                  valueBMs,
+                                  cycleSamples,
+                                  depth,
+                                  target,
+                                  takeIdOut);
+      },
+      EngineEventKind::SnapshotRefreshed);
 }
 
 Result EngineController::importAudioToTrack(const StereoBuffer& audio,

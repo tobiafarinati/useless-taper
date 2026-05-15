@@ -6,6 +6,7 @@
 #include "useless_taper_core/project_data.hpp"
 
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace useless_taper {
@@ -44,6 +45,17 @@ public:
   Result resyncMachine(char targetMachineId, char sourceMachineId);
   Result setMachineDrift(char targetMachineId, char sourceMachineId, int64_t offsetSamples);
   Result clearMachineDrift();
+  Result setPhaseProcess(bool enabled,
+                         char referenceMachineId,
+                         char targetMachineId,
+                         int64_t amountSamples,
+                         int64_t cycleSamples,
+                         int direction,
+                         PhaseReturnMode returnMode,
+                         int64_t returnSamples);
+  Result setPhaseEnabled(bool enabled);
+  Result phaseReset();
+  Result phaseResync();
   Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
   Result toggleLoop();
   Result toggleMachineLoop(char machineId);
@@ -88,6 +100,19 @@ public:
                             bool replaceOverlap,
                             int* takeIdOut);
   Result bounceToTrack(int targetTrack, uint8_t sourceTrackMask, int64_t startSample, int64_t lengthSamples, int* takeIdOut);
+  Result phasePrint(char sourceMachineId,
+                    char destinationMachineId,
+                    int destinationTrack,
+                    int64_t startSample,
+                    int64_t sourceStartSample,
+                    int64_t lengthSamples,
+                    PhaseWaveform waveform,
+                    double valueAMs,
+                    double valueBMs,
+                    int64_t cycleSamples,
+                    double depth,
+                    PhasePrintTarget target,
+                    int* takeIdOut);
   Result joinSelectedTake(int* takeIdOut);
   Result reverseSelectedTake(int* takeIdOut);
   Result applyGainToSelectedTake(float gain, int* takeIdOut);
@@ -237,6 +262,9 @@ private:
     Transport afterTransport;
     ClipboardTake beforeClipboard;
     ClipboardTake afterClipboard;
+    bool hasDualTapeChange = false;
+    DualTapeState beforeDualTape;
+    DualTapeState afterDualTape;
   };
 
   enum class LoopEditTarget {
@@ -283,6 +311,7 @@ private:
   [[nodiscard]] bool overlapsExistingTakeExcept(int excludedTakeId, int track, int64_t startSample, int64_t endSample) const;
   [[nodiscard]] std::array<float, kChannels> readAtInterpolated(int track, double timelineSample) const;
   [[nodiscard]] std::array<float, kChannels> readMixAt(double timelineSample) const;
+  [[nodiscard]] std::array<float, kChannels> readMachineAt(char machineId, double timelineSample) const;
   [[nodiscard]] const DualMachineState* findMachine(char machineId) const;
   [[nodiscard]] DualMachineState* findMachine(char machineId);
   [[nodiscard]] const DualMachineState* activeEditMachine() const;
@@ -302,6 +331,7 @@ private:
   [[nodiscard]] double wrapOrClampPlayhead(double sample) const;
   [[nodiscard]] double wrapOrClampMachinePlayhead(const DualMachineState& machine, double sample) const;
   [[nodiscard]] bool validDualTapeState(const DualTapeState& state) const;
+  [[nodiscard]] std::pair<int64_t, double> phaseSegmentForMachine(const DualMachineState& machine, int64_t maxFrames);
   void syncPlaybackPositionToTransport();
   Result jumpByGridToStep(int steps, int64_t step);
   Result startRecordingSegment();

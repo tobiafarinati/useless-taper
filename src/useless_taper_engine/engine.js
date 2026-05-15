@@ -67,6 +67,30 @@ function panGainsLinear(level, pan) {
   };
 }
 
+function phaseWaveformUnit(waveform, phase) {
+  const p = ((phase % 1) + 1) % 1;
+  switch (waveform) {
+    case "sine":
+      return (1 - Math.cos(p * Math.PI * 2)) * 0.5;
+    case "ramp_up":
+      return p;
+    case "ramp_down":
+      return 1 - p;
+    case "square":
+      return p < 0.5 ? 0 : 1;
+    case "triangle":
+    default:
+      return p < 0.5 ? p * 2 : (1 - p) * 2;
+  }
+}
+
+function phaseModValue({ waveform, valueA, valueB, cycleSamples, depth }, sampleOffset) {
+  const cycle = Math.max(1, cycleSamples);
+  const center = (valueA + valueB) * 0.5;
+  const raw = valueA + (valueB - valueA) * phaseWaveformUnit(waveform, sampleOffset / cycle);
+  return center + (raw - center) * depth;
+}
+
 function defaultTrackState() {
   return Array.from({ length: TRACKS }, () => ({
     active: true,
@@ -128,10 +152,28 @@ function defaultDualTapeState() {
       targetMachineId: "B",
       offsetSamples: 0,
     },
+    phase: defaultPhaseProcessState(),
     machines: {
       A: defaultDualMachineState("A", [0, 1]),
       B: defaultDualMachineState("B", [2, 3]),
     },
+  };
+}
+
+function defaultPhaseProcessState() {
+  return {
+    enabled: false,
+    referenceMachineId: "A",
+    targetMachineId: "B",
+    amountSamples: 0,
+    cycleSamples: 1,
+    direction: 1,
+    returnMode: "off",
+    returnSamples: 1,
+    elapsedSamples: 0,
+    returning: false,
+    returnElapsedSamples: 0,
+    returnStartOffsetSamples: 0,
   };
 }
 
@@ -698,6 +740,137 @@ class UselessTaperEngine {
     }, { destructive: false });
   }
 
+  setPhaseProcess(options = {}) {
+    return this.transact("set_phase_process", () => {
+      const phase = this.dualTape.phase || defaultPhaseProcessState();
+      const next = { ...phase };
+      if (Object.prototype.hasOwnProperty.call(options, "referenceMachineId")) {
+        next.referenceMachineId = this.machine(options.referenceMachineId).id;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "targetMachineId")) {
+        next.targetMachineId = this.machine(options.targetMachineId).id;
+      }
+      if (next.referenceMachineId === next.targetMachineId) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase reference and target must differ");
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "amountSamples")) {
+        const value = Math.trunc(Number(options.amountSamples));
+        if (!Number.isFinite(value) || value < 0) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase amount must be non-negative");
+        }
+        next.amountSamples = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "amountMs")) {
+        const value = Number(options.amountMs);
+        if (!Number.isFinite(value) || value < 0) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase amount ms must be non-negative");
+        }
+        next.amountSamples = Math.round((value * this.sampleRate) / 1000);
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "cycleSamples")) {
+        const value = Math.trunc(Number(options.cycleSamples));
+        if (!Number.isFinite(value) || value <= 0) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase cycle must be positive");
+        }
+        next.cycleSamples = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "cycleMs")) {
+        const value = Number(options.cycleMs);
+        if (!Number.isFinite(value) || value <= 0) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase cycle ms must be positive");
+        }
+        next.cycleSamples = Math.max(1, Math.round((value * this.sampleRate) / 1000));
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "direction")) {
+        const value = Number(options.direction);
+        if (value !== 1 && value !== -1) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase direction must be 1 or -1");
+        }
+        next.direction = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "returnMode")) {
+        const value = String(options.returnMode || "off");
+        if (!["off", "cycle", "manual"].includes(value)) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "invalid phase return mode");
+        }
+        next.returnMode = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "returnSamples")) {
+        const value = Math.trunc(Number(options.returnSamples));
+        if (!Number.isFinite(value) || value <= 0) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase return must be positive");
+        }
+        next.returnSamples = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "returnMs")) {
+        const value = Number(options.returnMs);
+        if (!Number.isFinite(value) || value <= 0) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase return ms must be positive");
+        }
+        next.returnSamples = Math.max(1, Math.round((value * this.sampleRate) / 1000));
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "enabled")) {
+        if (options.enabled && !this.dualTape.enabled) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase process requires Dual Tape Mode");
+        }
+        next.enabled = Boolean(options.enabled);
+      }
+      if (!next.enabled) {
+        next.returning = false;
+        next.returnElapsedSamples = 0;
+        next.returnStartOffsetSamples = 0;
+      }
+      this.dualTape.phase = next;
+      this.emit("dual_tape_changed", {});
+      return cloneJson(this.dualTape.phase);
+    }, { destructive: false });
+  }
+
+  setPhaseEnabled(enabled) {
+    return this.setPhaseProcess({ enabled });
+  }
+
+  phaseReset() {
+    return this.transact("phase_reset", () => {
+      const phase = this.dualTape.phase || defaultPhaseProcessState();
+      if (!this.dualTape.enabled) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase process requires Dual Tape Mode");
+      }
+      const reference = this.machine(phase.referenceMachineId);
+      const target = this.machine(phase.targetMachineId);
+      if (reference.id === target.id) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase reference and target must differ");
+      }
+      target.playheadSample = this.wrapMachineSample(target, reference.playheadSample);
+      target.startDelaySamples = 0;
+      phase.elapsedSamples = 0;
+      phase.returning = false;
+      phase.returnElapsedSamples = 0;
+      phase.returnStartOffsetSamples = 0;
+      this.dualTape.activeMachineId = target.id;
+      this.dualTape.phase = phase;
+      this.emit("dual_tape_changed", { machine: target.id });
+      return cloneJson(phase);
+    }, { destructive: false });
+  }
+
+  phaseResync() {
+    return this.transact("phase_resync", () => {
+      const phase = this.dualTape.phase || defaultPhaseProcessState();
+      if (!this.dualTape.enabled) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase process requires Dual Tape Mode");
+      }
+      const reference = this.machine(phase.referenceMachineId);
+      const target = this.machine(phase.targetMachineId);
+      phase.returning = true;
+      phase.returnElapsedSamples = 0;
+      phase.returnStartOffsetSamples = target.playheadSample - reference.playheadSample;
+      this.dualTape.phase = phase;
+      this.emit("dual_tape_changed", { machine: target.id });
+      return cloneJson(phase);
+    }, { destructive: false });
+  }
+
   setMachineLoop(machineId, startSample, endSample) {
     return this.transact("set_machine_loop", () => {
       const machine = this.machine(machineId);
@@ -747,6 +920,47 @@ class UselessTaperEngine {
     return machine.loop.startSample + offset;
   }
 
+  phaseSegmentForMachine(machine, maxFrames) {
+    const phase = this.dualTape.phase || defaultPhaseProcessState();
+    if (!this.dualTape.enabled || !phase.enabled || machine.id !== phase.targetMachineId || maxFrames <= 0) {
+      return { frames: maxFrames, speedOffset: 0 };
+    }
+    const reference = this.machine(phase.referenceMachineId);
+    const target = this.machine(phase.targetMachineId);
+    if (reference.id === target.id || !reference.isPlaying || !target.isPlaying) {
+      return { frames: maxFrames, speedOffset: 0 };
+    }
+    if (phase.returning) {
+      const remaining = Math.max(1, phase.returnSamples - phase.returnElapsedSamples);
+      const frames = Math.min(maxFrames, remaining);
+      const speedOffset = -phase.returnStartOffsetSamples / remaining;
+      phase.returnElapsedSamples += frames;
+      if (phase.returnElapsedSamples >= phase.returnSamples) {
+        phase.returning = false;
+        phase.returnElapsedSamples = 0;
+        phase.returnStartOffsetSamples = 0;
+        phase.elapsedSamples = 0;
+      }
+      return { frames, speedOffset };
+    }
+    const cycleRemaining = Math.max(0, phase.cycleSamples - phase.elapsedSamples);
+    if (cycleRemaining <= 0) {
+      return { frames: maxFrames, speedOffset: 0 };
+    }
+    const frames = Math.min(maxFrames, cycleRemaining);
+    const speedOffset = phase.direction * (phase.amountSamples / phase.cycleSamples);
+    phase.elapsedSamples += frames;
+    if (phase.elapsedSamples >= phase.cycleSamples) {
+      phase.elapsedSamples = phase.cycleSamples;
+      if (phase.returnMode === "cycle") {
+        phase.returning = true;
+        phase.returnElapsedSamples = 0;
+        phase.returnStartOffsetSamples = phase.direction * phase.amountSamples;
+      }
+    }
+    return { frames, speedOffset };
+  }
+
   advanceMachineTransport(machineId, sampleCount = 1) {
     return this.transact("advance_machine_transport", () => {
       const machine = this.machine(machineId);
@@ -762,18 +976,25 @@ class UselessTaperEngine {
           return machine.playheadSample;
         }
       }
-      const next = machine.playheadSample + advanceCount * machine.direction * machine.speed;
-      if (machine.loop.enabled) {
-        machine.playheadSample = this.wrapMachineSample(machine, next);
-      } else {
-        const clamped = this.clampToTape(next);
-        machine.playheadSample = clamped;
-        const hitEnd = next >= this.getTape(this.transport.activeTapeId).lengthSamples - 1;
-        const hitStart = next <= 0;
-        if ((machine.direction >= 0 && hitEnd) || (machine.direction < 0 && hitStart)) {
-          machine.isPlaying = false;
-          this.emit("dual_machine_stopped", { machine: machine.id, reason: machine.direction >= 0 ? "tape_end" : "tape_start" });
+      let remaining = advanceCount;
+      while (remaining > 0 && machine.isPlaying) {
+        const segment = this.phaseSegmentForMachine(machine, remaining);
+        const frames = Math.max(1, Math.min(remaining, Math.trunc(segment.frames)));
+        const effectiveSpeed = Math.max(1e-9, machine.speed + segment.speedOffset);
+        const next = machine.playheadSample + frames * machine.direction * effectiveSpeed;
+        if (machine.loop.enabled) {
+          machine.playheadSample = this.wrapMachineSample(machine, next);
+        } else {
+          const clamped = this.clampToTape(next);
+          machine.playheadSample = clamped;
+          const hitEnd = next >= this.getTape(this.transport.activeTapeId).lengthSamples - 1;
+          const hitStart = next <= 0;
+          if ((machine.direction >= 0 && hitEnd) || (machine.direction < 0 && hitStart)) {
+            machine.isPlaying = false;
+            this.emit("dual_machine_stopped", { machine: machine.id, reason: machine.direction >= 0 ? "tape_end" : "tape_start" });
+          }
         }
+        remaining -= frames;
       }
       this.emit("dual_tape_changed", { machine: machine.id });
       return machine.playheadSample;
@@ -1595,6 +1816,106 @@ class UselessTaperEngine {
     });
   }
 
+  phasePrint({
+    sourceMachineId = "A",
+    destinationMachineId = "B",
+    destinationTrack = null,
+    startSample = null,
+    sourceStartSample = null,
+    lengthSamples,
+    replaceOverlap = true,
+    target = "read_offset_ms",
+    waveform = "triangle",
+    valueA = 0,
+    valueB = 0,
+    cycleSamples = null,
+    cycleMs = null,
+    depth = 1,
+  } = {}) {
+    return this.transact("phase_print", () => {
+      if (!this.dualTape.enabled) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase print requires Dual Tape Mode");
+      }
+      const sourceMachine = this.machine(sourceMachineId);
+      const destinationMachine = this.machine(destinationMachineId);
+      if (sourceMachine.id === destinationMachine.id) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase print source and destination must differ");
+      }
+      if (target !== "read_offset_ms") {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "unsupported phase print target");
+      }
+      const allowedWaveforms = ["sine", "triangle", "ramp_up", "ramp_down", "square"];
+      if (!allowedWaveforms.includes(waveform)) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "unsupported phase waveform");
+      }
+      const track = destinationTrack == null ? destinationMachine.tracks[0] : Math.trunc(destinationTrack);
+      this.assertTrack(track);
+      if (!destinationMachine.tracks.includes(track)) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase print destination track must belong to destination machine");
+      }
+      const start = Math.trunc(startSample == null ? destinationMachine.playheadSample : startSample);
+      const sourceStart = Number(sourceStartSample == null ? sourceMachine.playheadSample : sourceStartSample);
+      const len = Math.trunc(lengthSamples);
+      const tape = this.getTape(this.transport.activeTapeId);
+      if (start < 0 || len <= 0 || start + len > tape.lengthSamples) {
+        throw new EngineError(ErrorCodes.INVALID_SELECTION, "invalid phase print range");
+      }
+      const a = Number(valueA);
+      const b = Number(valueB);
+      const d = Math.max(0, Math.min(1, Number(depth)));
+      if (!Number.isFinite(sourceStart) || !Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(d)) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase print values must be finite");
+      }
+      const cycle = cycleSamples == null
+        ? cycleMs == null
+          ? len
+          : Math.max(1, Math.round((Number(cycleMs) * this.sampleRate) / 1000))
+        : Math.trunc(cycleSamples);
+      if (!Number.isFinite(cycle) || cycle <= 0) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase print cycle must be positive");
+      }
+      const valueASamples = Math.round((a * this.sampleRate) / 1000);
+      const valueBSamples = Math.round((b * this.sampleRate) / 1000);
+      const left = new Array(len).fill(0);
+      const right = new Array(len).fill(0);
+      for (let i = 0; i < len; i += 1) {
+        const offset = phaseModValue({
+          waveform,
+          valueA: valueASamples,
+          valueB: valueBSamples,
+          cycleSamples: cycle,
+          depth: d,
+        }, i);
+        const readSample = sourceStart + i * sourceMachine.speed * sourceMachine.direction + offset;
+        const frame = this.readMachineAt(sourceMachine.id, readSample);
+        left[i] = frame[0];
+        right[i] = frame[1];
+      }
+      if (replaceOverlap) {
+        this.removeRangeOnTrack(this.transport.activeTapeId, track, start, start + len);
+      } else if (this.hasOverlap(this.transport.activeTapeId, track, start, start + len)) {
+        throw new EngineError(ErrorCodes.COLLISION_BLOCKED, "phase print would overlap existing take");
+      }
+      const sourceId = this.createSourceInternal({ left, right, type: "phase_print" });
+      const takeId = this.createTakeInternal({
+        tapeId: this.transport.activeTapeId,
+        track,
+        startSample: start,
+        lengthSamples: len,
+        sourceId,
+        sourceStartSample: 0,
+        sourceLengthSamples: len,
+      });
+      destinationMachine.playheadSample = destinationMachine.loop.enabled
+        ? this.wrapMachineSample(destinationMachine, start + len)
+        : this.clampToTape(start + len);
+      this.dualTape.activeMachineId = destinationMachine.id;
+      this.selectTakeInternal(takeId);
+      this.emit("dual_tape_changed", { machine: destinationMachine.id });
+      return takeId;
+    });
+  }
+
   renderMixWithSpeedAutomation(startSample, lengthSamples, { excludeTracks = [], speedAutomation = [] } = {}) {
     const events = speedAutomation
       .map((event) => ({ atSample: Math.max(0, Math.trunc(event.atSample ?? event.at ?? 0)), speed: Number(event.speed) }))
@@ -2097,6 +2418,25 @@ class UselessTaperEngine {
     ];
   }
 
+  readMachineAt(machineId, sample) {
+    const machine = this.machine(machineId);
+    const normalizedSample = machine.loop.enabled
+      ? this.wrapMachineSample(machine, sample)
+      : this.clampToTape(sample);
+    const anySolo = this.trackState.some((track) => track.solo);
+    let left = 0;
+    let right = 0;
+    for (const track of machine.tracks) {
+      const state = this.trackState[track];
+      if (state.mute || (anySolo && !state.solo)) continue;
+      const frame = this.readAtInterpolated(track, normalizedSample);
+      const pan = panGainsLinear(state.level, state.pan);
+      left += frame[0] * pan.left;
+      right += frame[1] * pan.right;
+    }
+    return [left, right];
+  }
+
   renderTrack(track, startSample, lengthSamples, options = {}) {
     this.assertTrack(track);
     const useLoop = Boolean(options.useLoop);
@@ -2398,6 +2738,28 @@ class UselessTaperEngine {
       this.dualTape.drift.sourceMachineId = "A";
       this.dualTape.drift.targetMachineId = "B";
     }
+    const phase = this.dualTape.phase || {};
+    const returnMode = ["off", "cycle", "manual"].includes(phase.returnMode) ? phase.returnMode : "off";
+    this.dualTape.phase = {
+      ...defaults.phase,
+      ...phase,
+      enabled: Boolean(phase.enabled),
+      referenceMachineId: phase.referenceMachineId === "B" ? "B" : "A",
+      targetMachineId: phase.targetMachineId === "A" ? "A" : "B",
+      amountSamples: Number.isFinite(Number(phase.amountSamples)) ? Math.max(0, Math.trunc(Number(phase.amountSamples))) : 0,
+      cycleSamples: Number.isFinite(Number(phase.cycleSamples)) ? Math.max(1, Math.trunc(Number(phase.cycleSamples))) : 1,
+      direction: phase.direction === -1 ? -1 : 1,
+      returnMode,
+      returnSamples: Number.isFinite(Number(phase.returnSamples)) ? Math.max(1, Math.trunc(Number(phase.returnSamples))) : 1,
+      elapsedSamples: Number.isFinite(Number(phase.elapsedSamples)) ? Math.max(0, Math.trunc(Number(phase.elapsedSamples))) : 0,
+      returning: Boolean(phase.returning),
+      returnElapsedSamples: Number.isFinite(Number(phase.returnElapsedSamples)) ? Math.max(0, Math.trunc(Number(phase.returnElapsedSamples))) : 0,
+      returnStartOffsetSamples: Number.isFinite(Number(phase.returnStartOffsetSamples)) ? Number(phase.returnStartOffsetSamples) : 0,
+    };
+    if (this.dualTape.phase.referenceMachineId === this.dualTape.phase.targetMachineId) {
+      this.dualTape.phase.referenceMachineId = "A";
+      this.dualTape.phase.targetMachineId = "B";
+    }
     for (const id of ["A", "B"]) {
       const existing = this.dualTape.machines && this.dualTape.machines[id] ? this.dualTape.machines[id] : {};
       this.dualTape.machines = this.dualTape.machines || {};
@@ -2535,6 +2897,28 @@ class UselessTaperEngine {
     }
     if (this.recordControls.countInRemainingSamples < 0) {
       throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "count-in remaining samples must be non-negative");
+    }
+    const phase = this.dualTape.phase || defaultPhaseProcessState();
+    if (phase.enabled && !this.dualTape.enabled) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase process requires Dual Tape Mode");
+    }
+    if (!this.dualTape.machines[phase.referenceMachineId] || !this.dualTape.machines[phase.targetMachineId] || phase.referenceMachineId === phase.targetMachineId) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase process machine relationship is invalid");
+    }
+    if (!Number.isFinite(phase.amountSamples) || phase.amountSamples < 0) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase amount must be non-negative");
+    }
+    if (!Number.isFinite(phase.cycleSamples) || phase.cycleSamples <= 0) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase cycle must be positive");
+    }
+    if (phase.direction !== 1 && phase.direction !== -1) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase direction is invalid");
+    }
+    if (!["off", "cycle", "manual"].includes(phase.returnMode)) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase return mode is invalid");
+    }
+    if (!Number.isFinite(phase.returnSamples) || phase.returnSamples <= 0) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase return must be positive");
     }
     for (const id of ["A", "B"]) {
       const machine = this.dualTape.machines[id];

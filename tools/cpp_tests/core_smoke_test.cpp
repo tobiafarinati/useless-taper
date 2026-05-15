@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,9 @@ using useless_taper::ErrorCode;
 using useless_taper::GridMode;
 using useless_taper::AudioBlock;
 using useless_taper::ConstAudioBlock;
+using useless_taper::PhaseReturnMode;
+using useless_taper::PhasePrintTarget;
+using useless_taper::PhaseWaveform;
 using useless_taper::ProjectData;
 using useless_taper::TapeGrid;
 using useless_taper::TrackMixer;
@@ -90,6 +94,14 @@ int addSource(Engine& engine, int length, float offset = 0.0f) {
   }
   int sourceId = 0;
   expect(engine.createSource(left, right, &sourceId).ok(), "create source");
+  return sourceId;
+}
+
+int addConstantSource(Engine& engine, int length, float leftValue, float rightValue = 0.0f) {
+  std::vector<float> left(static_cast<size_t>(length), leftValue);
+  std::vector<float> right(static_cast<size_t>(length), rightValue);
+  int sourceId = 0;
+  expect(engine.createSource(left, right, &sourceId).ok(), "create constant source");
   return sourceId;
 }
 
@@ -496,6 +508,158 @@ void testDualTapeSyncResyncAndDrift() {
   snap = clamped.snapshot();
   expect(snap.dualTape.machines[0].playheadSample == 97, "dual drift keeps high-edge source");
   expect(snap.dualTape.machines[1].playheadSample == 99, "dual drift clamps target at high edge");
+}
+
+void testDualTapePhaseProcess() {
+  auto engine = std::make_unique<Engine>(1000, 1000);
+  expect(!engine->setPhaseEnabled(true).ok(), "phase rejects when dual mode is off");
+  expect(engine->setDualMode(true).ok(), "phase enable dual");
+  expect(engine->seekMachine('A', 100).ok(), "phase seek A");
+  expect(engine->seekMachine('B', 100).ok(), "phase seek B");
+  expect(engine->setPhaseProcess(true, 'A', 'B', 10, 100, 1, PhaseReturnMode::Off, 50).ok(), "phase configure");
+  expect(engine->setMachinePlay('A', true).ok(), "phase play A");
+  expect(engine->setMachinePlay('B', true).ok(), "phase play B");
+  expect(engine->advanceDualTransport(150).ok(), "phase advance across cycle");
+  auto snap = engine->snapshot();
+  expect(snap.dualTape.phase.enabled, "phase snapshot enabled");
+  expect(snap.dualTape.phase.elapsedSamples == 100, "phase elapsed clamps at cycle");
+  expect(snap.dualTape.machines[0].playheadSample == 250, "phase A advances normally");
+  expectNear(static_cast<float>(snap.dualTape.machines[1].playheadSample), 260.0f, "phase B slips then runs normal");
+
+  auto returning = std::make_unique<Engine>(1000, 1000);
+  expect(returning->setDualMode(true).ok(), "phase return dual");
+  expect(returning->seekMachine('A', 100).ok(), "phase return seek A");
+  expect(returning->seekMachine('B', 100).ok(), "phase return seek B");
+  expect(returning->setPhaseProcess(true, 'A', 'B', 10, 100, 1, PhaseReturnMode::Cycle, 50).ok(), "phase return configure");
+  expect(returning->setMachinePlay('A', true).ok(), "phase return play A");
+  expect(returning->setMachinePlay('B', true).ok(), "phase return play B");
+  expect(returning->advanceDualTransport(175).ok(), "phase return advance");
+  snap = returning->snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 275, "phase return A advances");
+  expectNear(static_cast<float>(snap.dualTape.machines[1].playheadSample), 278.0f, "phase return cycles again");
+  expect(!snap.dualTape.phase.returning, "phase return complete");
+  expect(snap.dualTape.phase.elapsedSamples == 25, "phase return starts next cycle");
+
+  auto resync = std::make_unique<Engine>(1000, 1000);
+  expect(resync->setDualMode(true).ok(), "phase resync dual");
+  expect(resync->seekMachine('A', 100).ok(), "phase resync seek A");
+  expect(resync->seekMachine('B', 400).ok(), "phase resync seek B");
+  expect(resync->setPhaseProcess(true, 'A', 'B', 10, 100, 1, PhaseReturnMode::Manual, 10).ok(), "phase resync configure");
+  expect(resync->phaseReset().ok(), "phase reset");
+  expect(resync->snapshot().dualTape.machines[1].playheadSample == 100, "phase reset aligns target");
+  expect(resync->setMachinePlay('A', true).ok(), "phase resync play A");
+  expect(resync->setMachinePlay('B', true).ok(), "phase resync play B");
+  expect(resync->advanceDualTransport(50).ok(), "phase resync advance");
+  expect(resync->phaseResync().ok(), "phase manual resync");
+  expect(resync->advanceDualTransport(10).ok(), "phase manual return");
+  snap = resync->snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 160, "phase resync A position");
+  expectNear(static_cast<float>(snap.dualTape.machines[1].playheadSample), 160.0f, "phase resync target returns");
+
+  const auto bytes = resync->exportProjectBytes();
+  auto restored = std::make_unique<Engine>(1000, 1000);
+  expect(restored->restoreProjectBytes(bytes).ok(), "phase restore bytes");
+  snap = restored->snapshot();
+  expect(snap.dualTape.phase.enabled, "phase restored enabled");
+  expect(snap.dualTape.phase.referenceMachineId == 'A', "phase restored reference");
+  expect(snap.dualTape.phase.targetMachineId == 'B', "phase restored target");
+  expect(snap.dualTape.phase.amountSamples == 10, "phase restored amount");
+  expect(snap.dualTape.phase.cycleSamples == 100, "phase restored cycle");
+
+  auto looped = std::make_unique<Engine>(1000, 1000);
+  expect(looped->setDualMode(true).ok(), "phase loop dual");
+  expect(looped->seekMachine('A', 100).ok(), "phase loop seek A");
+  expect(looped->setMachineLoop('B', 100, 120, true).ok(), "phase loop B");
+  expect(looped->seekMachine('B', 100).ok(), "phase loop seek B");
+  expect(looped->setPhaseProcess(true, 'A', 'B', 5, 50, 1, PhaseReturnMode::Off, 10).ok(), "phase loop configure");
+  expect(looped->setMachinePlay('A', true).ok(), "phase loop play A");
+  expect(looped->setMachinePlay('B', true).ok(), "phase loop play B");
+  expect(looped->advanceDualTransport(50).ok(), "phase loop advance");
+  snap = looped->snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 150, "phase loop A advances");
+  expect(snap.dualTape.machines[1].playheadSample == 115, "phase loop wraps B");
+}
+
+void testDualTapePhasePrint() {
+  Engine engine(1000, 100);
+  const int sourceA = addSource(engine, 20);
+  const int oldB = addConstantSource(engine, 8, 9.0f, 9.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 20, sourceA, 0, 20, &takeId).ok(), "phase print A source take");
+  expect(engine.createTake(2, 0, 8, oldB, 0, 8, &takeId).ok(), "phase print B old take");
+  expect(engine.setDualMode(true).ok(), "phase print enable dual");
+  expect(engine.seekMachine('A', 0).ok(), "phase print seek A");
+  expect(engine.seekMachine('B', 2).ok(), "phase print seek B");
+  int printedId = 0;
+  expect(engine
+             .phasePrint('A',
+                         'B',
+                         2,
+                         2,
+                         0,
+                         4,
+                         PhaseWaveform::Triangle,
+                         0.0,
+                         2.0,
+                         4,
+                         1.0,
+                         PhasePrintTarget::ReadOffset,
+                         &printedId)
+             .ok(),
+         "phase print A to B");
+  auto rendered = engine.renderTrack(2, 0, 8);
+  const std::vector<float> expected{9.0f, 9.0f, 0.0f, 2.0f, 4.0f, 4.0f, 9.0f, 9.0f};
+  for (size_t i = 0; i < expected.size(); ++i) {
+    expectNear(rendered.left[i], expected[i], "phase print A to B rendered left");
+  }
+  expect(engine.snapshot().dualTape.machines[1].playheadSample == 6, "phase print advances destination machine");
+
+  Engine inverse(1000, 100);
+  const int sourceB = addSource(inverse, 20, 100.0f);
+  const int oldA = addConstantSource(inverse, 6, -1.0f, -1.0f);
+  expect(inverse.createTake(2, 0, 20, sourceB, 0, 20, &takeId).ok(), "phase print B source take");
+  expect(inverse.createTake(0, 0, 6, oldA, 0, 6, &takeId).ok(), "phase print A old take");
+  expect(inverse.setDualMode(true).ok(), "phase print inverse enable dual");
+  expect(inverse.seekMachine('B', 0).ok(), "phase print seek B");
+  expect(inverse.seekMachine('A', 1).ok(), "phase print seek A");
+  expect(inverse
+             .phasePrint('B',
+                         'A',
+                         0,
+                         1,
+                         0,
+                         4,
+                         PhaseWaveform::RampUp,
+                         0.0,
+                         3.0,
+                         4,
+                         1.0,
+                         PhasePrintTarget::ReadOffset,
+                         &printedId)
+             .ok(),
+         "phase print B to A");
+  rendered = inverse.renderTrack(0, 0, 6);
+  const std::vector<float> inverseExpected{-1.0f, 100.0f, 101.75f, 103.5f, 105.25f, -1.0f};
+  for (size_t i = 0; i < inverseExpected.size(); ++i) {
+    expectNear(rendered.left[i], inverseExpected[i], "phase print B to A rendered left");
+  }
+  expect(inverse.snapshot().dualTape.machines[0].playheadSample == 5, "phase print inverse advances destination");
+  expect(inverse.undo().ok(), "phase print undo");
+  rendered = inverse.renderTrack(0, 0, 6);
+  for (float value : rendered.left) {
+    expectNear(value, -1.0f, "phase print undo restores destination");
+  }
+  expect(inverse.snapshot().dualTape.machines[0].playheadSample == 1, "phase print undo restores destination machine");
+  expect(inverse.redo().ok(), "phase print redo");
+  rendered = inverse.renderTrack(0, 0, 6);
+  for (size_t i = 0; i < inverseExpected.size(); ++i) {
+    expectNear(rendered.left[i], inverseExpected[i], "phase print redo restores destination audio");
+  }
+  expect(inverse.snapshot().dualTape.machines[0].playheadSample == 5, "phase print redo restores destination machine");
+  expect(inverse.setMachinePlay('A', true).ok(), "phase print restored machine can play");
+  expect(inverse.advanceDualTransport(1).ok(), "phase print restored machine advances");
+  expect(inverse.snapshot().dualTape.machines[0].playheadSample == 6,
+         "phase print redo restores fractional playback position");
 }
 
 void testPlaybackBlockMatchesRenderAndAdvances() {
@@ -2165,6 +2329,8 @@ int main() {
   testDualTapeReverseAndEditPlayheadUseMachineState();
   testDualTapeRecordingUsesMachineTransportAndLoop();
   testDualTapeSyncResyncAndDrift();
+  testDualTapePhaseProcess();
+  testDualTapePhasePrint();
   testPlaybackBlockMatchesRenderAndAdvances();
   testPlaybackBlockStopsAtTapeEnd();
   testPlaybackBlockLoops();
@@ -2237,6 +2403,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "83/83 C++ core smoke tests passed\n";
+  std::cout << "85/85 C++ core smoke tests passed\n";
   return 0;
 }

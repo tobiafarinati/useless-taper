@@ -35,26 +35,24 @@ function roundBuffer(buffer) {
 
 function buildCase(name, setup) {
   const engine = makeEngine();
-  const sources = [];
-  const sourceIds = [];
 
   function addSource(length, offset = 0, audioOverride = null) {
     const audio = audioOverride || sourceArrays(length, offset);
     const id = engine.createSource({ ...audio, type: "golden_fixture" });
-    sourceIds.push(id);
-    sources.push({ id, ...audio });
     return id;
   }
 
-  const takes = [];
   function addTake(params) {
     const id = engine.createTake(params);
-    const take = engine.snapshot().takes.find((item) => item.id === id);
-    takes.push(take);
     return id;
   }
 
-  const expectations = setup({ engine, addSource, addTake, sourceIds });
+  const expectations = setup({ engine, addSource, addTake });
+  const snapshot = engine.snapshot();
+  const sources = snapshot.sources.map((source) => {
+    const audio = engine.sourceAudio.get(source.id);
+    return { id: source.id, left: audio.left, right: audio.right };
+  });
   return {
     name,
     engine: {
@@ -62,11 +60,11 @@ function buildCase(name, setup) {
       tapeLengthSamples: engine.tapeLengthSamples,
     },
     sources,
-    takes,
-    tracks: engine.snapshot().tracks,
-    loop: engine.snapshot().loop,
-    transport: engine.snapshot().transport,
-    dualTape: engine.snapshot().dualTape,
+    takes: snapshot.takes,
+    tracks: snapshot.tracks,
+    loop: snapshot.loop,
+    transport: snapshot.transport,
+    dualTape: snapshot.dualTape,
     expectations,
   };
 }
@@ -168,6 +166,124 @@ const cases = [
     engine.seekMachine("B", 2);
     return {
       renderDualMix: { lengthSamples: 6, ...roundBuffer(engine.renderDualMix(6)) },
+    };
+  }),
+
+  buildCase("dual_tape_phase_forward_advance", ({ engine }) => {
+    engine.setDualMode(true);
+    engine.seekMachine("A", 1000);
+    engine.seekMachine("B", 1000);
+    engine.setPhaseProcess({
+      referenceMachineId: "A",
+      targetMachineId: "B",
+      amountSamples: 480,
+      cycleSamples: 4800,
+      direction: 1,
+      returnMode: "off",
+      returnSamples: 2400,
+      enabled: true,
+    });
+    engine.playMachine("A");
+    engine.playMachine("B");
+    return {
+      advanceDualTransport: {
+        frames: 7200,
+        machinePlayheads: { A: 8200, B: 8680 },
+        phase: { elapsedSamples: 4800, returning: false },
+      },
+    };
+  }),
+
+  buildCase("dual_tape_phase_return_cycle_advance", ({ engine }) => {
+    engine.setDualMode(true);
+    engine.seekMachine("A", 1000);
+    engine.seekMachine("B", 1000);
+    engine.setPhaseProcess({
+      referenceMachineId: "A",
+      targetMachineId: "B",
+      amountSamples: 480,
+      cycleSamples: 4800,
+      direction: 1,
+      returnMode: "cycle",
+      returnSamples: 2400,
+      enabled: true,
+    });
+    engine.playMachine("A");
+    engine.playMachine("B");
+    return {
+      advanceDualTransport: {
+        frames: 8400,
+        machinePlayheads: { A: 9400, B: 9520 },
+        phase: { elapsedSamples: 1200, returning: false },
+      },
+    };
+  }),
+
+  buildCase("dual_tape_phase_print_a_to_b", ({ engine, addSource, addTake }) => {
+    const sourceA = addSource(32, 0);
+    const oldB = addSource(12, 900);
+    addTake({ track: 0, startSample: 0, lengthSamples: 32, sourceId: sourceA });
+    addTake({ track: 2, startSample: 0, lengthSamples: 12, sourceId: oldB });
+    engine.setDualMode(true);
+    engine.seekMachine("A", 0);
+    engine.seekMachine("B", 2);
+    engine.phasePrint({
+      sourceMachineId: "A",
+      destinationMachineId: "B",
+      startSample: 2,
+      lengthSamples: 8,
+      waveform: "triangle",
+      valueA: 0,
+      valueB: 3,
+      cycleSamples: 8,
+    });
+    return {
+      phasePrint: {
+        sourceMachineId: "A",
+        destinationMachineId: "B",
+        destinationTrack: 2,
+        startSample: 2,
+        lengthSamples: 8,
+        waveform: "triangle",
+        valueA: 0,
+        valueB: 3,
+        cycleSamples: 8,
+      },
+      renderTrack: { track: 2, startSample: 0, lengthSamples: 12, ...roundBuffer(engine.renderTrack(2, 0, 12)) },
+    };
+  }),
+
+  buildCase("dual_tape_phase_print_b_to_a", ({ engine, addSource, addTake }) => {
+    const sourceB = addSource(32, 100);
+    const oldA = addSource(10, -50);
+    addTake({ track: 2, startSample: 0, lengthSamples: 32, sourceId: sourceB });
+    addTake({ track: 0, startSample: 0, lengthSamples: 10, sourceId: oldA });
+    engine.setDualMode(true);
+    engine.seekMachine("B", 0);
+    engine.seekMachine("A", 1);
+    engine.phasePrint({
+      sourceMachineId: "B",
+      destinationMachineId: "A",
+      startSample: 1,
+      lengthSamples: 6,
+      waveform: "ramp_up",
+      valueA: 0,
+      valueB: 4,
+      cycleSamples: 6,
+    });
+    return {
+      phasePrint: {
+        sourceMachineId: "B",
+        destinationMachineId: "A",
+        destinationTrack: 0,
+        startSample: 1,
+        lengthSamples: 6,
+        waveform: "ramp_up",
+        valueA: 0,
+        valueB: 4,
+        cycleSamples: 6,
+      },
+      renderTrack: { track: 0, startSample: 0, lengthSamples: 10, ...roundBuffer(engine.renderTrack(0, 0, 10)) },
     };
   }),
 ];

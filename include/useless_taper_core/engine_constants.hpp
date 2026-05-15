@@ -14,7 +14,7 @@ constexpr int kEventQueueSize = 128;
 constexpr int kMaxRecordSegments = 512;
 constexpr int kWaveformBins = 512;
 constexpr int kMaxUndoTakeChanges = kMaxTakes;
-constexpr int kProjectFormatVersion = 4;
+constexpr int kProjectFormatVersion = 5;
 constexpr int64_t kDefaultTapeLengthSeconds = 10 * 60;
 
 } // namespace useless_taper

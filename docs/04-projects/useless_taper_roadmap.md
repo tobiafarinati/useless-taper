@@ -352,24 +352,148 @@ Manual Max tests:
 - [ ] Dual Mode: arm one track per machine and verify each records at its machine playhead.
 - [ ] Verify visual arm state is clear and does not conflict with selected track feedback.
 
-### Dual Tape v3: A/B Print Operations
+### Dual Tape v3: Phase Print / Process Mode
+
+Goal: turn Dual Tape from two independent recorders into an intentional compositional process where one machine can be used as a modulated read tape and printed into the other machine as committed tape material. The useful product version is not just "B slips against A" during playback; it is "read A through a controlled phase movement and write the result into B" or the inverse.
+
+Product framing:
+
+- [ ] Treat Phase Process as a Dual Tape relationship mode, not as random drift, a DAW modulation matrix, or an insert effect.
+- [ ] Reframe Phase around source/read machine and destination/write machine, not only reference/target playback.
+- [ ] Source machine is the moving read head: its read position, speed, direction, or phase offset can be modulated.
+- [ ] Destination machine is the tape being written: it records forward in tape time and receives the processed source audio.
+- [ ] Support both directions: Phase Print A -> B and Phase Print B -> A.
+- [ ] Keep live preview useful, but prioritize committed print because that is where Phase becomes musically distinct from manual Dual speed/resync.
+- [x] Make every phase process deterministic and saveable so a project recalls the same relationship state.
+- [ ] Define how Phase Process coexists with manual sync/resync/drift commands.
+
+Core controls:
+
+- [ ] `phase_enable <0|1>`: enable/disable the phase process without leaving Dual Tape Mode.
+- [ ] `phase_source <A|B>`: machine used as the read source.
+- [ ] `phase_destination <A|B>`: machine used as the write destination.
+- [ ] `phase_target <read_offset_ms|read_speed|reverse_gate>`: the current Max preset uses `read_speed`; the JS/C++ oracle also keeps `read_offset_ms` parity coverage.
+- [ ] `phase_waveform <sine|triangle|ramp_up|ramp_down|square>`: modulation shape for the read movement.
+- [ ] `phase_value_a <value>` and `phase_value_b <value>`: two endpoint values for the selected target.
+- [ ] `phase_cycle_ms <value>`: time taken for one modulation cycle.
+- [ ] `phase_depth <0..1>`: scales movement between the two endpoint values.
+- [ ] `phase_direction <-1|1>`: cycle direction.
+- [ ] `phase_return_sync <off|cycle|manual>`: whether the target stays slipped, returns automatically at cycle end, or only returns when commanded.
+- [ ] `phase_return_ms <value>`: time used for a smooth return to sync when return is enabled.
+- [ ] `phase_reset`: restart the phase cycle from the current sync relationship.
+- [ ] `phase_resync`: return the target to the reference immediately or through `phase_return_ms`.
+- [ ] `phase_print <A>B|B>A>` or explicit `phase_print <source> <destination>`: commit the processed source read into the destination machine.
+
+Modulation targets:
+
+- [x] v0 oracle target: source read offset in milliseconds. The source machine is read earlier/later according to the selected waveform while the destination writes normally.
+- [x] Max exploratory target: source read speed. The source read head speeds up/slows down as a modulation target and is currently more audible than read-offset phase.
+- [ ] Later target: reverse gate. Reverse is treated as a transport event pattern, not audio reversal DSP.
+- [ ] Later target: source loop start/end slip. Loop boundaries can move as tape-control gestures only after basic phase print behavior is stable.
+- [ ] Keep level, pan, filter, and coloration out of Phase Process unless they are later framed as print-stage or mixer automation.
+
+Behavior rules:
+
+- [x] Phase Process requires Dual Tape Mode.
+- [ ] If A and B are not aligned when phase starts, `phase_reset` captures the current source/destination relationship as the zero relationship.
+- [x] Phase speed modulation must preserve each machine's normal local/global reverse semantics.
+- [x] Phase Process must not silently change recorded take metadata while live-only.
+- [x] Phase Print creates new destination source/take material and is undoable.
+- [x] Phase Print preserves destination material outside the printed range.
+- [x] Phase Print must not re-record the destination machine into itself.
+- [ ] If either machine is stopped, define whether the phase clock pauses, continues internally, or waits for both machines to roll.
+- [ ] If the source machine loops, source read offset is normalized through source machine loop rules.
+- [ ] If the destination machine loops, destination write position is normalized through destination machine loop rules.
+- [ ] Manual `machine_resync` should be able to override the current phase position without corrupting the saved process settings.
+- [ ] Disable should restore ordinary Dual Tape transport control without jumping playheads unless the user explicitly resyncs.
+
+UI rules:
+
+- [ ] Show Phase Process as a compact Dual relationship panel, visually between A and B rather than inside either track group.
+- [ ] Display source, destination, waveform, selected modulation target, value A, value B, cycle time, depth, and print direction.
+- [ ] Provide one main `PHASE` preview toggle, one `PRINT` action, source/destination swap, waveform selector, endpoint controls, and cycle/depth controls.
+- [x] Remove the first diagnostic B fast/B slow/off/reset/return controls because they did not expose the intended Phase workflow.
+- [ ] Avoid generic open-ended modulation routing in the first UI; keep the first version grounded in "read machine into write machine".
+- [ ] Timeline should show current source read offset and destination write position while Phase Process is active.
+- [x] Phase Print visualizer is intentionally minimal: no text block, no filled background, just a modulation curve and a moving vertical marker.
+- [x] Dual machine loop bars no longer fill the loop range with a green block; loop ranges are drawn as a thin line over the grid.
+
+Relationship to A/B Print:
+
+- [ ] Phase Process can be live-previewed, but the primary useful operation is Phase Print.
+- [ ] A/B Print captures the current Phase Process movement as committed tape material.
+- [ ] Print must capture source-machine speed/reverse/loop/phase movement as audio, while destination-machine recording remains tape-like and undoable.
+- [ ] Without Phase Process enabled, A/B Print remains a direct machine-to-machine print.
+
+Implementation sequence:
+
+- [x] Specify the JS oracle state shape and command names first.
+- [x] Implement first experimental phase process in JS as deterministic speed modulation.
+- [x] Add JS tests for sync start, phase amount/cycle timing, return-to-sync, pause/stop behavior, loop interaction, save/load, and disable behavior.
+- [x] Export golden fixtures for simple forward phase and return-to-sync cases.
+- [x] Port the stable behavior to C++ state, transport advance, snapshot, and project serialization.
+- [x] Add Max diagnostic messages after JS/C++ parity passes.
+- [x] Remove minimal diagnostic UI after proving the workflow was not product-useful.
+- [x] Add JS oracle Phase Print: render source/read machine through read-offset modulation into destination/write machine.
+- [x] Add first JS tests for waveform/value A/B behavior, source/destination direction, destination edge preservation, and undo.
+- [x] Export golden fixtures for simple Phase Print A -> B and B -> A cases.
+- [x] Port Phase Print to C++ only after JS behavior is stable.
+- [x] Add first Max command/buttons only after C++ parity passes.
+- [ ] Replace the first preset buttons with full Phase Print controls for waveform, value A/B, cycle, depth, and print length.
+- [x] Add JSUI Phase Print waveform visualizer with moving modulation marker.
+- [x] Convert Max Phase Print A>B/B>A into toggle-style print: first press starts visual/source-destination motion, second press commits the printed take.
+- [x] Switch the first Max Phase Print preset from read-offset to read-speed modulation, initially 0.75x -> 1.25x over 8 seconds.
+- [ ] Promote `PhasePrintTarget` to JS oracle/export fixtures for read-speed parity, not only Max/C++ exploratory behavior.
+- [ ] Add real UI controls for target, waveform, value A/B, cycle, depth, source/destination, and print toggle state instead of fixed message presets.
+- [ ] Make the preview `run/stop` and print toggle share one clear state model, so preview motion, machine playheads, and printed result cannot disagree.
+- [ ] Decide whether active Phase Print should always move both machine playheads or only show a virtual read/write head overlay.
+
+Automatic tests:
+
+- [x] JS tests: Phase Process requires Dual Tape Mode.
+- [x] JS tests: experimental target machine accumulates the requested phase amount over the requested cycle time.
+- [x] JS tests: experimental positive and negative slip directions produce opposite offsets.
+- [x] JS tests: return-to-sync restores the target relationship without mutating takes.
+- [x] JS/C++ tests: save/load preserves phase settings and deterministic progress state.
+- [x] JS/C++ tests: phase behavior respects machine loops.
+- [x] Golden fixture: A/B phase playback parity for simple forward and return-cycle cases.
+- [x] JS tests: Phase Print A -> B writes processed A material into B.
+- [x] JS tests: Phase Print B -> A writes processed B material into A.
+- [x] JS tests: triangle read-offset waveform moves between value A and value B deterministically.
+- [x] JS tests: destination edge material is preserved.
+- [x] JS/C++ tests: undo/redo restores pre-print and post-print layouts/audio.
+
+Manual Max tests:
+
+- [ ] Select Phase Print A -> B and verify B receives newly printed waveform/audio.
+- [ ] Select Phase Print B -> A and verify A receives newly printed waveform/audio.
+- [ ] Change waveform/value A/value B/cycle and verify the print changes audibly and visually.
+- [ ] Verify the JSUI Phase Print visualizer follows the selected waveform and current offset.
+- [ ] Verify read-speed Phase Print is audibly stronger than read-offset Phase Print without breaking undo/redo.
+- [ ] Verify A>B/B>A print toggle starts/stops cleanly when the Max live.text objects send 0/1 values.
+- [ ] Verify both machine playheads move during active print and return to their prior play/stop state after commit.
+- [ ] Undo/redo Phase Print.
+- [ ] Save/load after Phase Print and verify printed material persists.
+
+### Dual Tape v4: A/B Print Operations
 
 Goal: make two machines printable, not just parallel playback.
 
 - [ ] Define Print A to B and Print B to A.
 - [ ] Define whether print targets one selected destination track or both tracks of the target machine.
-- [ ] Decide whether print captures source machine live speed/reverse/loop/drift.
-- [ ] Preserve destination material outside the printed span.
-- [ ] Make print undoable.
+- [ ] Direct A/B Print captures source machine speed/reverse/loop/drift state without Phase modulation.
+- [x] Phase Print is the modulated variant: source/read machine movement is printed into the destination/write machine.
+- [x] Preserve destination material outside the printed span.
+- [x] Make print undoable.
 - [ ] Define interaction with existing bounce/resample so the concepts do not overlap confusingly.
 
 Automatic tests:
 
 - [ ] JS/C++ tests: Print A to B renders A audio into B destination track/range.
 - [ ] JS/C++ tests: Print B to A preserves target edge material.
-- [ ] JS/C++ tests: print captures source reverse/speed state.
+- [ ] JS/C++ tests: print captures source reverse/speed/phase process state.
 - [ ] JS/C++ tests: undo/redo restores pre-print and post-print layouts/audio.
-- [ ] Golden fixture: A/B print parity for simple speed/reverse cases.
+- [ ] Golden fixture: A/B print parity for simple speed/reverse/phase cases.
 
 Manual Max tests:
 
@@ -378,7 +502,7 @@ Manual Max tests:
 - [ ] Undo/redo printed machine transfer.
 - [ ] Save/load after print and verify rendered material persists.
 
-### Dual Tape v4: Editing, Clipboard, Export, And Album Print
+### Dual Tape v5: Editing, Clipboard, Export, And Album Print
 
 Goal: integrate Dual Mode with the rest of the product.
 
@@ -813,7 +937,8 @@ Every non-standard tape process should be performable live and printable as comm
 
 - [ ] Explore Dual Tape Mode as the mature version of async: T1+T2 become Machine A, T3+T4 become Machine B.
 - [ ] Define independent A/B playheads, speed, reverse, and loop state.
-- [ ] Define A/B operations: Sync B to A, Drift B from A, Print A to B, Print B to A.
+- [ ] Define A/B operations: Sync B to A, deterministic offset/drift, Phase Process, Print A to B, Print B to A.
+- [ ] Treat Phase Process as intentional phasing between two tape machines, with amount, cycle time, slip direction, and return-to-sync controls.
 - [ ] Design timeline UI for two machines: grouped T1-T2 and T3-T4, primary/secondary playheads, and clear active-machine feedback.
 - [ ] Decide how undo, save/load, bounce/resample, and selection behave in Dual mode.
 - [ ] Avoid making all four tracks fully independent unless a physical-machine explanation exists.

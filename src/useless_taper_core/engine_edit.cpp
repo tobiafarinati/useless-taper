@@ -40,6 +40,35 @@ float fadeGainForOffset(int64_t offset, int64_t length, int64_t fadeIn, int64_t 
   return std::max(0.0f, gain);
 }
 
+double phaseWaveformUnit(PhaseWaveform waveform, double phase) {
+  const double p = phase - std::floor(phase);
+  switch (waveform) {
+  case PhaseWaveform::Sine:
+    return (1.0 - std::cos(p * 6.28318530717958647692)) * 0.5;
+  case PhaseWaveform::RampUp:
+    return p;
+  case PhaseWaveform::RampDown:
+    return 1.0 - p;
+  case PhaseWaveform::Square:
+    return p < 0.5 ? 0.0 : 1.0;
+  case PhaseWaveform::Triangle:
+  default:
+    return p < 0.5 ? p * 2.0 : (1.0 - p) * 2.0;
+  }
+}
+
+double phaseModValue(PhaseWaveform waveform,
+                     double valueA,
+                     double valueB,
+                     int64_t cycleSamples,
+                     double depth,
+                     int64_t sampleOffset) {
+  const double cycle = static_cast<double>(std::max<int64_t>(1, cycleSamples));
+  const double center = (valueA + valueB) * 0.5;
+  const double raw = valueA + (valueB - valueA) * phaseWaveformUnit(waveform, static_cast<double>(sampleOffset) / cycle);
+  return center + (raw - center) * depth;
+}
+
 } // namespace
 
 Result Engine::selectTake(int takeId) {
@@ -1284,6 +1313,234 @@ Result Engine::bounceToTrack(int targetTrack,
   transport_.activeTrack = targetTrack;
   transport_.playheadSample = startSample + lengthSamples;
   delta.afterTransport = transport_;
+  pushUndo(delta);
+  return {};
+}
+
+Result Engine::phasePrint(char sourceMachineId,
+                          char destinationMachineId,
+                          int destinationTrack,
+                          int64_t startSample,
+                          int64_t sourceStartSample,
+                          int64_t lengthSamples,
+                          PhaseWaveform waveform,
+                          double valueAMs,
+                          double valueBMs,
+                          int64_t cycleSamples,
+                          double depth,
+                          PhasePrintTarget target,
+                          int* takeIdOut) {
+  if (!dualTape_.enabled || takeIdOut == nullptr || startSample < 0 || lengthSamples <= 0 || cycleSamples <= 0 ||
+      !std::isfinite(valueAMs) || !std::isfinite(valueBMs) || !std::isfinite(depth)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (startSample + lengthSamples > tapeLengthSamples_) {
+    return {ErrorCode::InvalidArgument};
+  }
+  const DualMachineState* sourceMachine = findMachine(sourceMachineId);
+  DualMachineState* destinationMachine = findMachine(destinationMachineId);
+  if (sourceMachine == nullptr || destinationMachine == nullptr || sourceMachine->id == destinationMachine->id) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (destinationTrack < 0 || destinationTrack >= kTracks ||
+      (destinationTrack != destinationMachine->tracks[0] && destinationTrack != destinationMachine->tracks[1])) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  int affectedCount = 0;
+  int preservedPieceCount = 0;
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != destinationTrack) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start >= startSample + lengthSamples || takeEnd <= startSample) {
+      continue;
+    }
+    ++affectedCount;
+    if (take.start < startSample) {
+      ++preservedPieceCount;
+    }
+    if (takeEnd > startSample + lengthSamples) {
+      ++preservedPieceCount;
+    }
+  }
+  if (affectedCount + preservedPieceCount + 1 > static_cast<int>(UndoDelta{}.takeChanges.size())) {
+    return {ErrorCode::InvalidArgument};
+  }
+
+  const int sourceSlot = freeSourceSlot();
+  if (sourceSlot < 0) {
+    return {ErrorCode::NoFreeSourceSlot};
+  }
+  int freeSlots = 0;
+  for (const Take& take : takes_) {
+    if (!take.active) {
+      ++freeSlots;
+    }
+  }
+  if (freeSlots + affectedCount < preservedPieceCount + 1) {
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+
+  std::vector<Take> affectedTakes;
+  affectedTakes.reserve(static_cast<size_t>(affectedCount));
+  for (const Take& take : takes_) {
+    if (!take.active || take.tapeId != transport_.activeTapeId || take.track != destinationTrack) {
+      continue;
+    }
+    const int64_t takeEnd = take.start + take.length;
+    if (take.start < startSample + lengthSamples && takeEnd > startSample) {
+      affectedTakes.push_back(take);
+    }
+  }
+
+  const double valueASamples = (valueAMs * static_cast<double>(sampleRate_)) / 1000.0;
+  const double valueBSamples = (valueBMs * static_cast<double>(sampleRate_)) / 1000.0;
+  const double clampedDepth = std::max(0.0, std::min(1.0, depth));
+  double speedReadSample = static_cast<double>(sourceStartSample);
+  StereoBuffer rendered;
+  rendered.left.resize(static_cast<size_t>(lengthSamples), 0.0f);
+  rendered.right.resize(static_cast<size_t>(lengthSamples), 0.0f);
+  for (int64_t i = 0; i < lengthSamples; ++i) {
+    double readSample = speedReadSample;
+    if (target == PhasePrintTarget::ReadOffset) {
+      const double offset = phaseModValue(waveform, valueASamples, valueBSamples, cycleSamples, clampedDepth, i);
+      readSample = static_cast<double>(sourceStartSample) +
+                   static_cast<double>(i) * sourceMachine->speed * static_cast<double>(sourceMachine->direction) +
+                   offset;
+    }
+    const auto sample = readMachineAt(sourceMachine->id, readSample);
+    rendered.left[static_cast<size_t>(i)] = sample[0];
+    rendered.right[static_cast<size_t>(i)] = sample[1];
+    if (target == PhasePrintTarget::ReadSpeed) {
+      const double speedMod = std::max(0.01, std::min(8.0, phaseModValue(waveform, valueAMs, valueBMs, cycleSamples, clampedDepth, i)));
+      speedReadSample += sourceMachine->speed * static_cast<double>(sourceMachine->direction) * speedMod;
+    }
+  }
+
+  UndoDelta delta;
+  delta.beforeTransport = transport_;
+  delta.beforeClipboard = clipboard_;
+  delta.afterClipboard = clipboard_;
+  delta.hasDualTapeChange = true;
+  delta.beforeDualTape = dualTape_;
+  clearTakeSelection();
+
+  const auto sourceOffsetFor = [](const Take& t, int64_t tapeOffset) {
+    if (t.length <= 0 || tapeOffset <= 0) {
+      return int64_t{0};
+    }
+    return std::max<int64_t>(0,
+                             std::min<int64_t>(t.sourceLength,
+                                               static_cast<int64_t>(std::llround(static_cast<double>(t.sourceLength) *
+                                                                                 static_cast<double>(tapeOffset) /
+                                                                                 static_cast<double>(t.length)))));
+  };
+
+  int changeIndex = 0;
+  for (const Take& original : affectedTakes) {
+    Take* existing = findTake(original.id);
+    if (existing == nullptr) {
+      return {ErrorCode::TakeNotFound};
+    }
+    delta.takeChanges[static_cast<size_t>(changeIndex)] = {original.id, captureTakeState(original.id), {}};
+    existing->active = false;
+    existing->selected = false;
+    delta.takeChanges[static_cast<size_t>(changeIndex)].after = captureTakeState(original.id);
+    ++changeIndex;
+
+    const int64_t replaceEnd = startSample + lengthSamples;
+    const int64_t takeEnd = original.start + original.length;
+    const int64_t leftLength = std::max<int64_t>(0, startSample - original.start);
+    const int64_t rightLength = std::max<int64_t>(0, takeEnd - replaceEnd);
+
+    if (leftLength > 0) {
+      const int leftSlot = freeTakeSlot();
+      if (leftSlot < 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int leftId = nextTakeId_++;
+      Take& left = takes_[static_cast<size_t>(leftSlot)];
+      left = original;
+      left.id = leftId;
+      left.length = leftLength;
+      left.sourceLength = sourceOffsetFor(original, leftLength);
+      left.fadeOut = std::max(left.fadeOut, autoFadeForLength(left.length));
+      left.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {leftId, {}, captureTakeState(leftId)};
+      ++changeIndex;
+    }
+
+    if (rightLength > 0) {
+      const int64_t rightSourceOffset = sourceOffsetFor(original, replaceEnd - original.start);
+      const int rightSlot = freeTakeSlot();
+      if (rightSlot < 0) {
+        applyDeltaBefore(delta);
+        return {ErrorCode::NoFreeTakeSlot};
+      }
+      const int rightId = nextTakeId_++;
+      Take& right = takes_[static_cast<size_t>(rightSlot)];
+      right = original;
+      right.id = rightId;
+      right.start = replaceEnd;
+      right.length = rightLength;
+      right.sourceStart = original.sourceStart + rightSourceOffset;
+      right.sourceLength = original.sourceLength - rightSourceOffset;
+      right.fadeIn = std::max(right.fadeIn, autoFadeForLength(right.length));
+      right.selected = false;
+      delta.takeChanges[static_cast<size_t>(changeIndex)] = {rightId, {}, captureTakeState(rightId)};
+      ++changeIndex;
+    }
+  }
+
+  const int64_t sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());
+  sourcePoolLeft_.insert(sourcePoolLeft_.end(), rendered.left.begin(), rendered.left.end());
+  sourcePoolRight_.insert(sourcePoolRight_.end(), rendered.right.begin(), rendered.right.end());
+  Source& source = sources_[static_cast<size_t>(sourceSlot)];
+  source.active = true;
+  source.id = nextSourceId_++;
+  source.startFrame = sourceStartFrame;
+  source.lengthFrames = lengthSamples;
+  delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
+  delta.sourceChangeCount = 1;
+
+  const int takeSlot = freeTakeSlot();
+  if (takeSlot < 0) {
+    source.active = false;
+    sourcePoolLeft_.resize(static_cast<size_t>(sourceStartFrame));
+    sourcePoolRight_.resize(static_cast<size_t>(sourceStartFrame));
+    applyDeltaBefore(delta);
+    return {ErrorCode::NoFreeTakeSlot};
+  }
+  const int printedTakeId = nextTakeId_++;
+  Take& printed = takes_[static_cast<size_t>(takeSlot)];
+  printed.active = true;
+  printed.id = printedTakeId;
+  printed.tapeId = transport_.activeTapeId;
+  printed.track = destinationTrack;
+  printed.start = startSample;
+  printed.length = lengthSamples;
+  printed.sourceId = source.id;
+  printed.sourceStart = 0;
+  printed.sourceLength = lengthSamples;
+  printed.fadeIn = autoFadeForLength(lengthSamples);
+  printed.fadeOut = autoFadeForLength(lengthSamples);
+  printed.selected = true;
+  delta.takeChanges[static_cast<size_t>(changeIndex)] = {printedTakeId, {}, captureTakeState(printedTakeId)};
+  ++changeIndex;
+  delta.takeChangeCount = changeIndex;
+
+  *takeIdOut = printedTakeId;
+  transport_.selectedTakeId = printedTakeId;
+  transport_.activeTrack = destinationTrack;
+  destinationMachine->playheadSample = static_cast<int64_t>(std::llround(wrapOrClampMachinePlayhead(*destinationMachine, static_cast<double>(startSample + lengthSamples))));
+  dualPlaybackPosition_[static_cast<size_t>(destinationMachine->id == 'A' ? 0 : 1)] =
+      static_cast<double>(destinationMachine->playheadSample);
+  dualTape_.activeMachineId = destinationMachine->id;
+  delta.afterTransport = transport_;
+  delta.afterDualTape = dualTape_;
   pushUndo(delta);
   return {};
 }

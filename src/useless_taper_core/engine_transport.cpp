@@ -237,6 +237,131 @@ Result Engine::clearMachineDrift() {
   return {};
 }
 
+Result Engine::setPhaseProcess(bool enabled,
+                               char referenceMachineId,
+                               char targetMachineId,
+                               int64_t amountSamples,
+                               int64_t cycleSamples,
+                               int direction,
+                               PhaseReturnMode returnMode,
+                               int64_t returnSamples) {
+  const DualMachineState* reference = findMachine(referenceMachineId);
+  const DualMachineState* target = findMachine(targetMachineId);
+  const int returnModeValue = static_cast<int>(returnMode);
+  if ((enabled && !dualTape_.enabled) || reference == nullptr || target == nullptr || reference->id == target->id ||
+      amountSamples < 0 || cycleSamples <= 0 || (direction != 1 && direction != -1) ||
+      returnSamples <= 0 || returnModeValue < static_cast<int>(PhaseReturnMode::Off) ||
+      returnModeValue > static_cast<int>(PhaseReturnMode::Manual)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  dualTape_.phase.enabled = enabled;
+  dualTape_.phase.referenceMachineId = reference->id;
+  dualTape_.phase.targetMachineId = target->id;
+  dualTape_.phase.amountSamples = amountSamples;
+  dualTape_.phase.cycleSamples = cycleSamples;
+  dualTape_.phase.direction = direction;
+  dualTape_.phase.returnMode = returnMode;
+  dualTape_.phase.returnSamples = returnSamples;
+  if (!enabled) {
+    dualTape_.phase.returning = false;
+    dualTape_.phase.returnElapsedSamples = 0;
+    dualTape_.phase.returnStartOffsetSamples = 0.0;
+  }
+  return {};
+}
+
+Result Engine::setPhaseEnabled(bool enabled) {
+  return setPhaseProcess(enabled,
+                         dualTape_.phase.referenceMachineId,
+                         dualTape_.phase.targetMachineId,
+                         dualTape_.phase.amountSamples,
+                         dualTape_.phase.cycleSamples,
+                         dualTape_.phase.direction,
+                         dualTape_.phase.returnMode,
+                         dualTape_.phase.returnSamples);
+}
+
+Result Engine::phaseReset() {
+  if (!dualTape_.enabled) {
+    return {ErrorCode::InvalidState};
+  }
+  const DualMachineState* reference = findMachine(dualTape_.phase.referenceMachineId);
+  DualMachineState* target = findMachine(dualTape_.phase.targetMachineId);
+  if (reference == nullptr || target == nullptr || reference->id == target->id) {
+    return {ErrorCode::InvalidArgument};
+  }
+  const int64_t targetSample =
+      static_cast<int64_t>(std::llround(wrapOrClampMachinePlayhead(*target, static_cast<double>(reference->playheadSample))));
+  Result result = seekMachine(target->id, targetSample);
+  if (!result.ok()) {
+    return result;
+  }
+  dualTape_.phase.elapsedSamples = 0;
+  dualTape_.phase.returning = false;
+  dualTape_.phase.returnElapsedSamples = 0;
+  dualTape_.phase.returnStartOffsetSamples = 0.0;
+  return {};
+}
+
+Result Engine::phaseResync() {
+  if (!dualTape_.enabled) {
+    return {ErrorCode::InvalidState};
+  }
+  const DualMachineState* reference = findMachine(dualTape_.phase.referenceMachineId);
+  const DualMachineState* target = findMachine(dualTape_.phase.targetMachineId);
+  if (reference == nullptr || target == nullptr || reference->id == target->id) {
+    return {ErrorCode::InvalidArgument};
+  }
+  dualTape_.phase.returning = true;
+  dualTape_.phase.returnElapsedSamples = 0;
+  dualTape_.phase.returnStartOffsetSamples =
+      static_cast<double>(target->playheadSample) - static_cast<double>(reference->playheadSample);
+  return {};
+}
+
+std::pair<int64_t, double> Engine::phaseSegmentForMachine(const DualMachineState& machine, int64_t maxFrames) {
+  DualPhaseState& phase = dualTape_.phase;
+  if (!dualTape_.enabled || !phase.enabled || machine.id != phase.targetMachineId || maxFrames <= 0) {
+    return {maxFrames, 0.0};
+  }
+  const DualMachineState* reference = findMachine(phase.referenceMachineId);
+  const DualMachineState* target = findMachine(phase.targetMachineId);
+  if (reference == nullptr || target == nullptr || reference->id == target->id || !reference->isPlaying ||
+      !target->isPlaying) {
+    return {maxFrames, 0.0};
+  }
+  if (phase.returning) {
+    const int64_t remaining = std::max<int64_t>(1, phase.returnSamples - phase.returnElapsedSamples);
+    const int64_t frames = std::min<int64_t>(maxFrames, remaining);
+    const double speedOffset = -phase.returnStartOffsetSamples / static_cast<double>(remaining);
+    phase.returnElapsedSamples += frames;
+    if (phase.returnElapsedSamples >= phase.returnSamples) {
+      phase.returning = false;
+      phase.returnElapsedSamples = 0;
+      phase.returnStartOffsetSamples = 0.0;
+      phase.elapsedSamples = 0;
+    }
+    return {frames, speedOffset};
+  }
+  const int64_t cycleRemaining = std::max<int64_t>(0, phase.cycleSamples - phase.elapsedSamples);
+  if (cycleRemaining <= 0) {
+    return {maxFrames, 0.0};
+  }
+  const int64_t frames = std::min<int64_t>(maxFrames, cycleRemaining);
+  const double speedOffset =
+      static_cast<double>(phase.direction) * (static_cast<double>(phase.amountSamples) / static_cast<double>(phase.cycleSamples));
+  phase.elapsedSamples += frames;
+  if (phase.elapsedSamples >= phase.cycleSamples) {
+    phase.elapsedSamples = phase.cycleSamples;
+    if (phase.returnMode == PhaseReturnMode::Cycle) {
+      phase.returning = true;
+      phase.returnElapsedSamples = 0;
+      phase.returnStartOffsetSamples = static_cast<double>(phase.direction * phase.amountSamples);
+    }
+  }
+  return {frames, speedOffset};
+}
+
 Result Engine::advanceMachineTransport(char machineId, int64_t frames) {
   DualMachineState* machine = findMachine(machineId);
   if (machine == nullptr || frames < 0) {
@@ -256,13 +381,20 @@ Result Engine::advanceMachineTransport(char machineId, int64_t frames) {
   }
 
   const int index = machine->id == 'A' ? 0 : 1;
-  const double next = dualPlaybackPosition_[static_cast<size_t>(index)] +
-                      static_cast<double>(advanceFrames) * machine->speed * static_cast<double>(machine->direction);
-  const double wrapped = wrapOrClampMachinePlayhead(*machine, next);
-  dualPlaybackPosition_[static_cast<size_t>(index)] = wrapped;
-  machine->playheadSample = static_cast<int64_t>(std::llround(wrapped));
-  if (!machine->loopEnabled && (next <= 0.0 || next >= static_cast<double>(tapeLengthSamples_ - 1))) {
-    machine->isPlaying = false;
+  int64_t remaining = advanceFrames;
+  while (remaining > 0 && machine->isPlaying) {
+    const auto segment = phaseSegmentForMachine(*machine, remaining);
+    const int64_t segmentFrames = std::max<int64_t>(1, std::min<int64_t>(remaining, segment.first));
+    const double effectiveSpeed = std::max(1.0e-9, machine->speed + segment.second);
+    const double next = dualPlaybackPosition_[static_cast<size_t>(index)] +
+                        static_cast<double>(segmentFrames) * effectiveSpeed * static_cast<double>(machine->direction);
+    const double wrapped = wrapOrClampMachinePlayhead(*machine, next);
+    dualPlaybackPosition_[static_cast<size_t>(index)] = wrapped;
+    machine->playheadSample = static_cast<int64_t>(std::llround(wrapped));
+    if (!machine->loopEnabled && (next <= 0.0 || next >= static_cast<double>(tapeLengthSamples_ - 1))) {
+      machine->isPlaying = false;
+    }
+    remaining -= segmentFrames;
   }
   return {};
 }

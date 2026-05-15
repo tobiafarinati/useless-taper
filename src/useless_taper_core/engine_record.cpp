@@ -805,6 +805,20 @@ std::array<float, kChannels> Engine::readMixAtFromTracks(double timelineSample, 
   return output;
 }
 
+std::array<float, kChannels> Engine::readMachineAt(char machineId, double timelineSample) const {
+  const DualMachineState* machine = findMachine(machineId);
+  if (machine == nullptr || !std::isfinite(timelineSample)) {
+    return {0.0f, 0.0f};
+  }
+  uint8_t mask = 0;
+  for (int track : machine->tracks) {
+    if (track >= 0 && track < kTracks) {
+      mask |= static_cast<uint8_t>(1u << track);
+    }
+  }
+  return readMixAtFromTracks(wrapOrClampMachinePlayhead(*machine, timelineSample), mask);
+}
+
 std::array<float, kWaveformBins> Engine::waveformForTake(const Take& take) const {
   const Source* source = findSource(take.sourceId);
   if (source == nullptr) {

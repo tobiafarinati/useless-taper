@@ -433,6 +433,20 @@ bool Engine::validDualTapeState(const DualTapeState& state) const {
       state.driftSourceMachineId == state.driftTargetMachineId) {
     return false;
   }
+  const int returnMode = static_cast<int>(state.phase.returnMode);
+  if (state.phase.enabled && !state.enabled) {
+    return false;
+  }
+  if ((state.phase.referenceMachineId != 'A' && state.phase.referenceMachineId != 'B') ||
+      (state.phase.targetMachineId != 'A' && state.phase.targetMachineId != 'B') ||
+      state.phase.referenceMachineId == state.phase.targetMachineId || state.phase.amountSamples < 0 ||
+      state.phase.cycleSamples <= 0 || (state.phase.direction != 1 && state.phase.direction != -1) ||
+      returnMode < static_cast<int>(PhaseReturnMode::Off) ||
+      returnMode > static_cast<int>(PhaseReturnMode::Manual) || state.phase.returnSamples <= 0 ||
+      state.phase.elapsedSamples < 0 || state.phase.returnElapsedSamples < 0 ||
+      !std::isfinite(state.phase.returnStartOffsetSamples)) {
+    return false;
+  }
   for (const DualMachineState& machine : state.machines) {
     if ((machine.id != 'A' && machine.id != 'B') || machine.playheadSample < 0 || machine.startDelaySamples < 0 ||
         machine.playheadSample >= tapeLengthSamples_ || (machine.direction != 1 && machine.direction != -1) ||
@@ -558,6 +572,11 @@ void Engine::applyDeltaBefore(const UndoDelta& delta) {
   transport_ = delta.beforeTransport;
   syncPlaybackPositionToTransport();
   clipboard_ = delta.beforeClipboard;
+  if (delta.hasDualTapeChange) {
+    dualTape_ = delta.beforeDualTape;
+    dualPlaybackPosition_[0] = static_cast<double>(dualTape_.machines[0].playheadSample);
+    dualPlaybackPosition_[1] = static_cast<double>(dualTape_.machines[1].playheadSample);
+  }
 }
 
 void Engine::applyDeltaAfter(const UndoDelta& delta) {
@@ -570,6 +589,11 @@ void Engine::applyDeltaAfter(const UndoDelta& delta) {
   transport_ = delta.afterTransport;
   syncPlaybackPositionToTransport();
   clipboard_ = delta.afterClipboard;
+  if (delta.hasDualTapeChange) {
+    dualTape_ = delta.afterDualTape;
+    dualPlaybackPosition_[0] = static_cast<double>(dualTape_.machines[0].playheadSample);
+    dualPlaybackPosition_[1] = static_cast<double>(dualTape_.machines[1].playheadSample);
+  }
 }
 
 void Engine::clearRedo() {
