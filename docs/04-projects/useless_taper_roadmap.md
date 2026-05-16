@@ -6,9 +6,14 @@ Purpose: implementation order for Useless Taper, a four-track tape recorder inst
 
 Status at the end of this session:
 
+- Product direction changed after review: Phase is no longer framed as a print-only operation. Phase should be a live playhead-motion modulator that can target Machine A, Machine B, or the single normal-mode playhead.
+- The Phase panel should expose only Phase controls and target assignment.
+- Product vocabulary should collapse Print into Resample for now. There should be one Resample operation; A->B/B->A behavior is a Dual-mode Resample source/target case, not a separate product verb.
+- Existing Phase Print implementation remains useful as provisional rendering/preview code, but the next design pass should refactor the concept toward live Phase transport plus the single Resample capture model.
+- The step-by-step implementation path is now tracked in `docs/04-projects/useless_taper_resample_dual_machine_guide.md`.
 - Git ignore cleanup is active: generated `dist/`, Max externals, build outputs, vendored SDK, and `.DS_Store` are ignored; previously tracked generated/dist files are removed from the index.
 - Diagnostic Max Phase Process UI was removed from the product layer. The old Max `phase` snapshot path is intentionally gone, with a JSUI compatibility no-op for older installed externals that may still emit `phase`.
-- Phase Print is the active Dual Tape Phase direction: source/read machine into destination/write machine, A -> B or B -> A.
+- Phase Print was the previous active Dual Tape Phase direction: source/read machine into destination/write machine, A -> B or B -> A. This is now considered the wrong product framing for Phase.
 - JS oracle and C++ core support Phase Print read-offset and read-speed targets. The current Max UI path uses read-speed because it is audibly clearer: default `from` 0.75x, `to` 1.25x, `cycle ms` 8000, `depth` 1.
 - Active Phase Print preview is now owned by C++ snapshot state: elapsed samples, source read sample, destination write sample, target, waveform, values, cycle, and depth. JSUI must only render these values; it must not integrate its own Phase movement or mutate real A/B playheads/speeds for preview.
 - The audio callback advances Phase Print preview through a lightweight C++ controller path and does not rebuild snapshots every audio block.
@@ -26,17 +31,37 @@ Verification already run:
 
 Next steps, in order:
 
-1. Manual Max validation after a full Max restart with `Cmd+Q`: enable Dual, import/record material, test Phase Print A -> B and B -> A, and confirm no crash on commit.
-2. Verify the UI behavior in Max: waveform changes update the visualizer, `from/to/cycle/depth` changes are reflected while active, the printed waveform/audio appears after commit, and R/W virtual heads move at different rates for read-speed modulation.
-3. Verify undo/redo and save/load after Phase Print in Max.
-4. Decide whether the next product step is polishing Phase Print controls or moving to Direct A/B Print:
-   - Phase Print polish: explicit target selector, clearer PHASE preview versus PRINT commit separation, optional print length control if elapsed-duration printing is not enough.
-   - Direct A/B Print: print A to B or B to A without modulation, capturing source machine speed/reverse/loop/drift into destination material.
+1. Specify the new Phase model in the JS oracle: live waveform/from/to/cycle/depth modulation assigned to A, B, or the normal-mode playhead/read-head.
+2. Specify the unified Resample model: target write-head advances at normal recording speed while source tracks/machine are read through an independently controllable read-head.
+3. Rework the product UI plan: Phase panel for modulation only; one Resample button/path; Dual-mode source/target rules derive from selected target/source tracks.
+4. Port the agreed Phase transport behavior to C++ only after JS tests/golden fixtures lock the model.
 5. Keep the architecture rule strict: C++ owns product behavior and UI-facing durable state; Max only forwards controls and hosts UI/audio wiring; JSUI only draws snapshots plus local view math.
 
 ## Current Product Priorities
 
 These are the active priorities for the C++/Max product path. The pure JS engine remains the oracle where behavior already exists, but a feature is not product-ready until it works in C++/Max and is manually validated in Max.
+
+## Product Decision: Phase And Resample
+
+This decision supersedes the earlier Phase Print product framing.
+
+Useless Taper should expose one realtime capture operation:
+
+```text
+Resample = source read-head -> target write-head -> committed take
+```
+
+Product rules:
+
+- Bounce remains the offline deterministic render path.
+- Resample is the realtime capture path. It writes to a target track at normal recording/write speed while reading selected source tracks or a source machine through an independently controllable read-head.
+- Print is not a separate product verb for now. A->B and B->A are Dual-mode Resample routing cases.
+- Phase is not a capture operation. Phase is a live playhead/read-head motion modulator that can target Machine A, Machine B, or the normal-mode source/read-head.
+- Normal-mode Resample creates a temporary target write-head on the selected target lane and a temporary shared source read-head for the selected source tracks. The source read-head can be grabbed, scrubbed, slowed/sped up, reversed, and phase-modulated without changing the target write-head timing.
+- Dual-mode Resample uses the selected target track to determine the target machine. Source tracks must come from one machine only; a single resample pass cannot mix source tracks from A and B.
+- Existing Phase Print implementation is provisional code material. Refactor it toward live Phase transport/read-head modulation plus the unified Resample capture model.
+
+This is the product-ready direction because it avoids duplicate verbs and scales to Phase, drift, reverse, manual scrub, Chop, Fragment, and later analog print-stage behavior through one capture model.
 
 1. Selected-region reverse.
    - [x] C++ reverse selected region/take using rendered source replacement, preserving track, start, length, fades, and undo/redo.
@@ -215,7 +240,7 @@ These are functions/features that exist as roadmap intent, partial core behavior
 14. Dual Tape Mode.
    - Deepen the idea of splitting T1+T2 and T3+T4 into two tape recorders: Machine A and Machine B.
    - Define whether each machine has independent playhead, speed, reverse, loop, grid, record state, and tape tricks.
-   - Define sync, resync, drift, and A/B print operations.
+   - Define sync, resync, drift, and cross-machine Resample operations.
    - Define UI grouping for two machines while preserving the physical tape-machine model.
    - Decide how undo, save/load, bounce, resample, export, and album print behave across two machines.
 
@@ -384,27 +409,26 @@ Manual Max tests:
 - [ ] Dual Mode: arm one track per machine and verify each records at its machine playhead.
 - [ ] Verify visual arm state is clear and does not conflict with selected track feedback.
 
-### Dual Tape v3: Phase Print / Process Mode
+### Dual Tape v3: Phase Live Modulation
 
-Goal: turn Dual Tape from two independent recorders into an intentional compositional process where one machine can be used as a modulated read tape and printed into the other machine as committed tape material. The useful product version is not just "B slips against A" during playback; it is "read A through a controlled phase movement and write the result into B" or the inverse.
+Goal: turn Phase into a live head/playhead motion system that can be heard directly and captured later through Resample. The earlier Phase Print framing is superseded by the Product Decision: Phase And Resample section.
 
 Product framing:
 
-- [ ] Treat Phase Process as a Dual Tape relationship mode, not as random drift, a DAW modulation matrix, or an insert effect.
-- [ ] Reframe Phase around source/read machine and destination/write machine, not only reference/target playback.
-- [ ] Source machine is the moving read head: its read position, speed, direction, or phase offset can be modulated.
-- [ ] Destination machine is the tape being written: it records forward in tape time and receives the processed source audio.
-- [ ] Support both directions: Phase Print A -> B and Phase Print B -> A.
-- [ ] Keep live preview useful, but prioritize committed print because that is where Phase becomes musically distinct from manual Dual speed/resync.
+- [ ] Treat Phase as live head/playhead motion, not as random drift, a DAW modulation matrix, an insert effect, or a print-only feature.
+- [ ] Phase can target Machine A, Machine B, or the normal-mode Resample source read-head.
+- [ ] The assigned playhead/read-head position, speed, direction, or phase offset can be modulated.
+- [ ] Phase does not write audio by itself. Resample captures the resulting motion when committed material is desired.
+- [ ] Remove A->B/B->A Phase Print as a separate product workflow; those become Resample routing cases with Phase enabled on the source/read path.
+- [ ] Keep live playback useful first; committed capture is handled by Resample.
 - [x] Make every phase process deterministic and saveable so a project recalls the same relationship state.
 - [ ] Define how Phase Process coexists with manual sync/resync/drift commands.
 
 Core controls:
 
 - [ ] `phase_enable <0|1>`: enable/disable the phase process without leaving Dual Tape Mode.
-- [ ] `phase_source <A|B>`: machine used as the read source.
-- [ ] `phase_destination <A|B>`: machine used as the write destination.
-- [ ] `phase_target <read_offset_ms|read_speed|reverse_gate>`: the current Max preset uses `read_speed`; the JS/C++ oracle also keeps `read_offset_ms` parity coverage.
+- [ ] `phase_assign <normal|A|B>`: playhead/read-head receiving Phase.
+- [ ] `phase_target <read_offset_ms|read_speed|reverse_gate>`: the current provisional code uses `read_speed`; the JS/C++ oracle also keeps `read_offset_ms` parity coverage.
 - [ ] `phase_waveform <sine|triangle|ramp_up|ramp_down|square>`: modulation shape for the read movement.
 - [ ] `phase_value_a <value>` and `phase_value_b <value>`: two endpoint values for the selected target.
 - [ ] `phase_cycle_ms <value>`: time taken for one modulation cycle.
@@ -414,7 +438,7 @@ Core controls:
 - [ ] `phase_return_ms <value>`: time used for a smooth return to sync when return is enabled.
 - [ ] `phase_reset`: restart the phase cycle from the current sync relationship.
 - [ ] `phase_resync`: return the target to the reference immediately or through `phase_return_ms`.
-- [ ] `phase_print <A>B|B>A>` or explicit `phase_print <source> <destination>`: commit the processed source read into the destination machine.
+- [ ] No `phase_print` product command. Committing Phase movement should happen through Resample.
 
 Modulation targets:
 
@@ -426,40 +450,44 @@ Modulation targets:
 
 Behavior rules:
 
-- [x] Phase Process requires Dual Tape Mode.
+- [ ] Phase should work in normal mode by targeting the normal-mode source/read-head.
+- [x] Existing Phase Process requires Dual Tape Mode; this is legacy behavior to relax in the new model.
 - [ ] If A and B are not aligned when phase starts, `phase_reset` captures the current source/destination relationship as the zero relationship.
 - [x] Phase speed modulation must preserve each machine's normal local/global reverse semantics.
 - [x] Phase Process must not silently change recorded take metadata while live-only.
-- [x] Phase Print creates new destination source/take material and is undoable.
-- [x] Phase Print preserves destination material outside the printed range.
-- [x] Phase Print must not re-record the destination machine into itself.
+- [x] Existing Phase Print creates new destination source/take material and is undoable.
+- [x] Existing Phase Print preserves destination material outside the printed range.
+- [x] Existing Phase Print must not re-record the destination machine into itself.
+- [ ] New model: Resample owns committed source/take creation and undo boundaries.
 - [ ] If either machine is stopped, define whether the phase clock pauses, continues internally, or waits for both machines to roll.
 - [ ] If the source machine loops, source read offset is normalized through source machine loop rules.
 - [ ] If the destination machine loops, destination write position is normalized through destination machine loop rules.
 - [ ] Manual `machine_resync` should be able to override the current phase position without corrupting the saved process settings.
 - [ ] Disable should restore ordinary Dual Tape transport control without jumping playheads unless the user explicitly resyncs.
-- [x] Active Phase Print preview must not mutate the real A/B machine playheads or machine speeds; C++ owns a separate preview read/write-head state and JSUI renders that snapshot.
+- [ ] Live Phase should intentionally affect the assigned real playhead/read-head. Preview-only virtual heads are legacy Phase Print behavior.
 
 UI rules:
 
-- [ ] Show Phase Process as a compact Dual relationship panel, visually between A and B rather than inside either track group.
-- [ ] Display source, destination, waveform, selected modulation target, value A, value B, cycle time, depth, and print direction.
-- [ ] Provide one main `PHASE` preview toggle, one `PRINT` action, source/destination swap, waveform selector, endpoint controls, and cycle/depth controls.
+- [ ] Show Phase as a compact modulation panel, not as a print panel.
+- [ ] Display assignment target, waveform, selected modulation target, value A, value B, cycle time, and depth.
+- [ ] Provide one main `PHASE` enable toggle, assignment selector, waveform selector, endpoint controls, and cycle/depth controls.
 - [x] Remove the first diagnostic B fast/B slow/off/reset/return controls because they did not expose the intended Phase workflow.
-- [ ] Avoid generic open-ended modulation routing in the first UI; keep the first version grounded in "read machine into write machine".
-- [ ] Timeline should show current source read offset and destination write position while Phase Process is active.
+- [ ] Avoid generic open-ended modulation routing in the first UI; keep the first version grounded in "assign Phase to this playhead/read-head".
+- [ ] Timeline should show the assigned playhead/read-head motion while Phase is active.
 - [x] Timeline Phase Print read/write heads are emitted by C++ preview state, not integrated in JSUI.
 - [x] Phase Print visualizer is intentionally minimal: no text block, no filled background, just a modulation curve and a moving vertical marker.
 - [x] Dual machine loop bars no longer fill the loop range with a green block; loop ranges are drawn as a thin line over the grid.
 
-Relationship to A/B Print:
+Relationship to Resample:
 
-- [ ] Phase Process can be live-previewed, but the primary useful operation is Phase Print.
-- [ ] A/B Print captures the current Phase Process movement as committed tape material.
-- [ ] Print must capture source-machine speed/reverse/loop/phase movement as audio, while destination-machine recording remains tape-like and undoable.
-- [ ] Without Phase Process enabled, A/B Print remains a direct machine-to-machine print.
+- [ ] Phase is live by default.
+- [ ] Resample captures the current Phase movement as committed tape material.
+- [ ] Resample must capture source speed/reverse/loop/phase movement as audio, while target recording remains tape-like and undoable.
+- [ ] Without Phase enabled, Resample remains a direct source-read-head to target-write-head capture.
 
 Implementation sequence:
+
+Legacy completed items below describe the current provisional Phase Print implementation. Do not extend that workflow except as migration/refactor work toward live Phase plus unified Resample.
 
 - [x] Specify the JS oracle state shape and command names first.
 - [x] Implement first experimental phase process in JS as deterministic speed modulation.
@@ -473,7 +501,7 @@ Implementation sequence:
 - [x] Port Phase Print to C++ only after JS behavior is stable.
 - [x] Add first Max command/buttons only after C++ parity passes.
 - [x] Replace the first preset buttons with first Phase Print controls for waveform, value A/B, cycle, and depth.
-- [ ] Add print length control if fixed-length print remains useful after loop-range/current-elapsed behavior is manually validated.
+- [ ] Do not add new Phase Print UI polish unless it directly supports migration to Resample.
 - [x] Add JSUI Phase Print waveform visualizer with moving modulation marker.
 - [x] Convert Max Phase Print A>B/B>A into toggle-style print: first press starts visual/source-destination motion, second press commits the printed take.
 - [x] Switch the first Max Phase Print preset from read-offset to read-speed modulation, initially 0.75x -> 1.25x over 8 seconds.
@@ -482,8 +510,8 @@ Implementation sequence:
 - [x] Add first real Max UI controls for waveform, value A/B, cycle, depth, source/destination, and print toggle state instead of fixed message presets.
 - [x] Move active Phase Print preview ownership into C++ snapshots: elapsed samples, source read sample, destination write sample, target, waveform, values, cycle, and depth.
 - [x] Keep the audio-thread preview advance lightweight by updating C++ preview state directly and rebuilding UI snapshots only when the UI polls.
-- [ ] Add explicit Max target selection once read-offset and later reverse-gate are ready for product use.
-- [ ] Define the future `PHASE` live-preview toggle separately from committed `PRINT`, so preview motion, machine playheads, and printed result cannot disagree.
+- [ ] Add explicit Max Phase assignment selection for normal/A/B once read-offset and later reverse-gate are ready for product use.
+- [ ] Replace committed `PRINT` controls with Resample capture, so live motion and committed result share one capture model.
 - [x] Decide whether active Phase Print should always move both machine playheads or only show a virtual read/write head overlay: use virtual read/write heads for now, because print preview must not fight normal machine transport state.
 
 Automatic tests:
@@ -504,42 +532,49 @@ Automatic tests:
 
 Manual Max tests:
 
-- [ ] Select Phase Print A -> B and verify B receives newly printed waveform/audio.
-- [ ] Select Phase Print B -> A and verify A receives newly printed waveform/audio.
-- [ ] Change waveform/value A/value B/cycle and verify the print changes audibly and visually.
-- [ ] Verify the JSUI Phase Print visualizer follows the selected waveform and current offset.
-- [ ] Verify read-speed Phase Print is audibly stronger than read-offset Phase Print without breaking undo/redo.
-- [ ] Verify A>B/B>A print toggle starts/stops cleanly when the Max live.text objects send 0/1 values.
-- [ ] Verify active print shows separate C++-driven R/W virtual heads while real A/B machine playheads keep their normal transport behavior.
-- [ ] Undo/redo Phase Print.
-- [ ] Save/load after Phase Print and verify printed material persists.
+- [ ] Validate live Phase assignment in normal mode and Dual Mode after the new model is implemented.
+- [ ] Validate Resample captures Phase movement from source/read-head into target/write-head.
+- [ ] Validate undo/redo after Resample capture with Phase enabled.
+- [ ] Validate save/load after Resample capture with Phase-derived material.
 
-### Dual Tape v4: A/B Print Operations
+### Dual Tape v4: Cross-Machine Resample
 
-Goal: make two machines printable, not just parallel playback.
+Goal: make two machines capturable through the same Resample operation, not a separate Print verb.
 
-- [ ] Define Print A to B and Print B to A.
-- [ ] Define whether print targets one selected destination track or both tracks of the target machine.
-- [ ] Direct A/B Print captures source machine speed/reverse/loop/drift state without Phase modulation.
-- [x] Phase Print is the modulated variant: source/read machine movement is printed into the destination/write machine.
+- [ ] Define Resample A to B and Resample B to A as source/target cases of the general Resample operation.
+- [ ] Define whether cross-machine Resample targets one selected destination track or both tracks of the target machine.
+- [ ] Cross-machine Resample captures source machine speed/reverse/loop/drift state without requiring Phase modulation.
+- [ ] Reframe Phase Print: Phase should first modulate live playhead movement; Resample should capture that live behavior when Phase is enabled on the source/read path.
 - [x] Preserve destination material outside the printed span.
-- [x] Make print undoable.
-- [ ] Define interaction with existing bounce/resample so the concepts do not overlap confusingly.
+- [x] Make committed capture undoable.
+- [ ] Remove duplicate product framing between Print and Resample.
+
+### Transfer Semantics: Bounce And Resample
+
+Goal: make capture operations distinct enough that the UI does not expose duplicate verbs.
+
+- [ ] Bounce is offline/deterministic: render selected source tracks over a fixed range into the target track using committed tape state, without live gestures.
+- [ ] Resample is realtime capture: write to the target track at normal recording/write speed while selected source tracks or source machine are read through an independently controllable source read-head.
+- [ ] Normal-mode Resample: user selects one target track, starts Resample, then source tracks share one source read-head that can be grabbed, scrubbed, slowed/sped up, reversed, and phase-modulated.
+- [ ] During normal-mode Resample, the target write-head should be visually and engine-wise independent from the source read-head and should continue at normal recording speed.
+- [ ] Dual-mode Resample: selected target track determines the target machine; source tracks may only come from one machine and must not span A and B in one resample pass.
+- [ ] Cross-machine Resample captures source machine speed/reverse/loop/drift/Phase into committed material on the selected target track.
+- [ ] Define target monitoring, overdub replacement, undo boundary, loop range, and stop/commit behavior for realtime Resample.
 
 Automatic tests:
 
-- [ ] JS/C++ tests: Print A to B renders A audio into B destination track/range.
-- [ ] JS/C++ tests: Print B to A preserves target edge material.
-- [ ] JS/C++ tests: print captures source reverse/speed/phase process state.
+- [ ] JS/C++ tests: Resample A to B renders A audio into B destination track/range.
+- [ ] JS/C++ tests: Resample B to A preserves target edge material.
+- [ ] JS/C++ tests: resample captures source reverse/speed/phase process state.
 - [ ] JS/C++ tests: undo/redo restores pre-print and post-print layouts/audio.
-- [ ] Golden fixture: A/B print parity for simple speed/reverse/phase cases.
+- [ ] Golden fixture: cross-machine resample parity for simple speed/reverse/phase cases.
 
 Manual Max tests:
 
-- [ ] Print A into B and verify waveform/audio result.
-- [ ] Print B into A over existing target material and verify edge preservation.
+- [ ] Resample A into B and verify waveform/audio result.
+- [ ] Resample B into A over existing target material and verify edge preservation.
 - [ ] Undo/redo printed machine transfer.
-- [ ] Save/load after print and verify rendered material persists.
+- [ ] Save/load after resample and verify rendered material persists.
 
 ### Dual Tape v5: Editing, Clipboard, Export, And Album Print
 
@@ -594,7 +629,7 @@ Manual release checklist:
 - [x] Dual Mode recording on A and B.
 - [x] Independent A/B playback with speed, reverse, and loop.
 - [ ] Sync/resync/drift if enabled.
-- [ ] A/B print if enabled.
+- [ ] Cross-machine Resample if enabled.
 - [ ] Save/load Dual project.
 - [ ] Export Dual project.
 - [ ] Disable Dual Mode and confirm normal four-track workflow still behaves correctly.
@@ -960,23 +995,23 @@ Status: exploratory. These are not active implementation tasks yet. They should 
 Design rule:
 
 ```text
-Every non-standard tape process should be performable live and printable as committed tape material.
+Every non-standard tape process should be performable live and capturable as committed tape material through Resample.
 ```
 
 ### Drift Head / Loose Heads
 
 - [ ] Explore track/head drift as physical instability inside the existing four-track machine.
 - [ ] Preserve one global tape identity while allowing small per-track read offsets, slow phase drift, and micro-speed differences.
-- [ ] Define parameters: Drift Amount, Head Spread, Drift Rate, Speed Spread, Stable Seed, Live/Print.
+- [ ] Define parameters: Drift Amount, Head Spread, Drift Rate, Speed Spread, Stable Seed, Live/Resample capture.
 - [ ] Design Live Drift as nondestructive playback behavior.
-- [ ] Design Drift Print as a committed render/record pass onto tape material.
+- [ ] Design Drift capture as a committed Resample pass onto tape material.
 - [ ] Avoid exposing this as generic async code or four unrelated independent loopers.
 
 ### Dual Tape Mode
 
 - [ ] Explore Dual Tape Mode as the mature version of async: T1+T2 become Machine A, T3+T4 become Machine B.
 - [ ] Define independent A/B playheads, speed, reverse, and loop state.
-- [ ] Define A/B operations: Sync B to A, deterministic offset/drift, Phase Process, Print A to B, Print B to A.
+- [ ] Define A/B operations: Sync B to A, deterministic offset/drift, Phase Process, Resample A to B, Resample B to A.
 - [ ] Treat Phase Process as intentional phasing between two tape machines, with amount, cycle time, slip direction, and return-to-sync controls.
 - [ ] Design timeline UI for two machines: grouped T1-T2 and T3-T4, primary/secondary playheads, and clear active-machine feedback.
 - [ ] Decide how undo, save/load, bounce/resample, and selection behave in Dual mode.
@@ -986,9 +1021,9 @@ Every non-standard tape process should be performable live and printable as comm
 
 - [ ] Explore Fragment Head as an alternate tape head that reads micro-fragments around the playhead.
 - [ ] Frame this as automatic micro-splicing/tiny tape-loop behavior, not a generic granular plugin.
-- [ ] Define minimal parameters: Amount, Size, Scatter, Freeze, Reverse, Print.
+- [ ] Define minimal parameters: Amount, Size, Scatter, Freeze, Reverse, Resample capture.
 - [ ] Design Fragment Live as nondestructive playback behavior on a track or machine.
-- [ ] Design Fragment Print as committed tape material rendered into a new take.
+- [ ] Design Fragment capture as committed tape material rendered into a new take through Resample.
 - [ ] Decide whether Fragment belongs per track, per active machine, or as a print source mode.
 
 ### Product-Level Mode Framing

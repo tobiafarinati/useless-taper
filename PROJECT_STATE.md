@@ -12,12 +12,15 @@ Read `docs/04-projects/useless_taper_roadmap.md` first, especially `Current Hand
 
 The current product state is:
 
-- Phase Print is the active Dual Tape Phase path. The old Max diagnostic Phase Process UI/messages were removed from the product Max layer.
-- C++ owns active Phase Print preview state and emits it in snapshots: elapsed samples, source read head, destination write head, target, waveform, values, cycle, and depth.
-- JSUI must only render that snapshot. It must not run its own Phase Print integration or mutate real A/B machine playheads/speeds for preview.
+- Product direction changed: Phase should be a live playhead-motion modulator, not a print-only feature.
+- The Phase panel should contain only Phase controls: waveform/from/to/cycle/depth/enabled plus target assignment to Machine A, Machine B, or the single normal-mode playhead.
+- Product vocabulary should collapse Print into Resample for now. There should be one Resample button/path, not separate Print A->B and Resample A->B verbs.
+- Normal-mode Resample: choose one target track, then select source tracks. Starting Resample creates a temporary target write-head that advances at normal recording speed while the selected source tracks share a separate performable read-head.
+- During normal-mode Resample, the source read-head can be grabbed, scrubbed, slowed/sped up, reversed, and phase-modulated without changing the target write-head's timing.
+- Dual-mode Resample: choosing the target track also chooses the target machine. Source tracks may only come from one machine, never across A and B in the same resample pass.
+- Existing Phase Print code is provisional implementation material. It should be refactored toward live Phase transport behavior and the single Resample capture model rather than treated as the final product model.
 - Max remains a thin interface/wiring layer. The installed Max external has been rebuilt and copied to `max/externals/useless.taper~.mxo`.
-- Current Max Phase Print controls are read-speed focused: `from` 0.75x, `to` 1.25x, `cycle ms` 8000, `depth` 1, with A>B and B>A toggle-style print controls.
-- The next required work is manual Max validation after quitting Max completely with `Cmd+Q`: A>B print, B>A print, realtime R/W preview heads, printed waveform/audio visibility, undo/redo, and save/load.
+- Next work should implement the new Phase/Resample semantics before further Phase Print validation polish.
 
 The target is a tape machine with:
 
@@ -37,6 +40,7 @@ Read these project docs first:
 PROJECT_STATE.md
 docs/04-projects/useless_taper_engine_spec.md
 docs/04-projects/useless_taper_roadmap.md
+docs/04-projects/useless_taper_resample_dual_machine_guide.md
 docs/04-projects/useless_taper_analog_tape_modules.md
 docs/04-projects/useless_taper_cpp_max_implementation_plan.md
 ```
@@ -550,13 +554,13 @@ Functions/features that still need deeper functional design:
    - deepen the idea of splitting T1+T2 and T3+T4 into two separate tape recorders / machines;
    - define whether each machine has its own playhead, speed, reverse, loop, grid, transport tricks, and record state;
    - define sync/drift behavior between Machine A and Machine B;
-   - define Phase Process as an intentional source/read-machine to destination/write-machine process, where the source read position/speed/phase can be modulated and printed into the other machine;
-   - define A/B print operations, for example direct print A to B, direct print B to A, Phase Print A to B, Phase Print B to A, resync, or drift capture;
+   - define Phase as live head/playhead motion assigned to A, B, or the normal-mode source/read-head;
+   - define cross-machine Resample operations, for example Resample A to B and Resample B to A, as routing cases of the single Resample capture model;
    - define UI grouping for two machines without turning the product into a generic four-independent-track DAW;
    - roadmap from Dual Tape v0 to vFinal is tracked in `docs/04-projects/useless_taper_roadmap.md`;
    - implementation must start in the pure JS oracle, then golden fixtures, then C++ parity, then thin Max UI wiring.
    - Dual Tape v0/v1 JS oracle, C++ parity, and Max diagnostics have started: opt-in mode, Machine A/B state, independent playheads/speed/direction/loop, A+B render mix, realtime playback block, snapshot/project byte state, Dual recording routed by selected T1/T2 versus T3/T4 track, machine-loop-aware record commit, C++ edit-playhead routing for grid jump/split/drop based on the last moved A/B playhead rather than only the active track, grid jump snapping to previous/next selected grid-division line instead of adding a fixed offset, Dual enable inheriting the current normal transport speed/reverse state, Dual stop/rewind semantics for global and per-machine stop, scrub preview from the active machine group, separate local/global reverse state, sync/resync, target-loop-aware saved deterministic drift offset, Dual fuzz transitions, 18 JS Dual tests, 9 C++ Dual smoke tests, 2 golden fixture parity cases, Max messages/UI for A/B control and sync/drift control, and JSUI timeline feedback/control with separate A/B playheads plus independent A/B loop bars.
-   - Dual Tape Phase Process v0 exists in the JS oracle and C++ core: saved phase state, reference/target machine relationship, amount/cycle controls in samples or milliseconds, faster/slower slip direction, optional cycle return-to-sync, live nondestructive speed modulation, project restore normalization, segmented transport advancement across phase/return boundaries, loop-aware target advancement, 11 JS Phase tests, C++ smoke coverage, and 2 golden fixture parity cases. The old Max diagnostic `phase`/`phase_set`/`phase_reset`/`phase_resync` messages, snapshot `phase` output, JSUI `phase` overlay, and run/stop presentation controls were removed from the product Max layer because they created a second Phase workflow outside Phase Print. The roadmap now supersedes that UI with a Phase Print model: modulated source/read machine into destination/write machine, with waveform, target, value A/B, cycle, depth, and A->B/B->A print direction. The JS oracle and C++ core now have first `phasePrint` behavior for read-offset and read-speed modulation, A->B/B->A direction, destination edge preservation, and undo/redo coverage; golden fixtures include simple Phase Print A->B, B->A, and read-speed resulting-audio parity cases. Max now exposes only `phase_print` for this path, with A>B/B>A toggle controls plus shared waveform, from-speed, to-speed, cycle, and depth controls. The current Max control path uses read-speed modulation, initially 0.75x -> 1.25x over 8 seconds, because it is more audible than read-offset modulation. Active print preview is owned by C++ as snapshot state: elapsed samples, source read head, destination write head, target, waveform, values, cycle, and depth. The audio callback advances that preview state through a lightweight controller path, and JSUI only renders the emitted virtual R/W heads plus modulation curve; it no longer integrates its own Phase Print motion or mutates real machine playheads/speeds for preview. Target selection and a separate future live-preview control remain pending.
+   - Dual Tape Phase Process v0 exists in the JS oracle and C++ core: saved phase state, reference/target machine relationship, amount/cycle controls in samples or milliseconds, faster/slower slip direction, optional cycle return-to-sync, live nondestructive speed modulation, project restore normalization, segmented transport advancement across phase/return boundaries, loop-aware target advancement, 11 JS Phase tests, C++ smoke coverage, and 2 golden fixture parity cases. The old Max diagnostic `phase`/`phase_set`/`phase_reset`/`phase_resync` messages, snapshot `phase` output, JSUI `phase` overlay, and run/stop presentation controls were removed from the product Max layer because they created a second Phase workflow. The later Phase Print implementation added useful provisional code for read-offset/read-speed modulation, A->B/B->A direction, destination edge preservation, undo/redo, C++ preview state, and JSUI R/W virtual heads. That implementation is now superseded as product framing: Phase should be live playhead/read-head modulation, and committed capture should happen through the unified Resample model rather than a separate `phase_print` product workflow.
 
 15. Drift Head / Loose Heads:
    - deepen per-track or per-machine head drift, phase drift, head spread, speed spread, and stable seeds;
@@ -595,9 +599,9 @@ For Useless Taper, keep analog character as toggles while borrowing the stronger
 
 Exploratory future concepts are tracked in the roadmap and mirrored above as functions to deepen, not as active implementation tasks:
 
-- Drift Head / Loose Heads: small per-track head drift, phase drift, and micro-speed differences with Live and Print forms.
-- Dual Tape Mode: T1+T2 as Machine A and T3+T4 as Machine B, with independent playhead/speed/reverse/loop, sync/drift, Phase Process, and A/B print operations.
-- Fragment Head / Micro-Splice Head: alternate tape head that reads tiny fragments around the playhead, with Live and Print forms.
+- Drift Head / Loose Heads: small per-track head drift, phase drift, and micro-speed differences with Live and Resample-capture forms.
+- Dual Tape Mode: T1+T2 as Machine A and T3+T4 as Machine B, with independent playhead/speed/reverse/loop, sync/drift, Phase Process, and cross-machine Resample operations.
+- Fragment Head / Micro-Splice Head: alternate tape head that reads tiny fragments around the playhead, with Live and Resample-capture forms.
 - Generation Loss: analog print-stage wear/decay/saturation/noise/high-cut for overdub, bounce, resample, merge drop, and album print.
 - Product-mode framing to explore: Machine, Drift, Dual, Fragment.
 

@@ -4,6 +4,8 @@ Purpose: technical contract for the audio engine and visual interface.
 
 This document defines how to build the tape recorder so every feature comes from one coherent model.
 
+Status: base engine contract. It remains authoritative for the four-track tape/take/source model, command/state ownership, and editing invariants. Dual Machine, live Phase, and the unified Resample capture model are newer product layers; use `docs/04-projects/useless_taper_resample_dual_machine_guide.md` and the roadmap for those details where they supersede the older single-transport assumptions below.
+
 ## Core Rule
 
 The engine is authoritative.

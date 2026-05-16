@@ -7,35 +7,31 @@ AI-readable working knowledge is organized by scope. Load only the folders relev
 For a new AI chat, read this first:
 
 ```text
-/Users/tobiafarinati/Desktop/rnbo_chat/PROJECT_STATE.md
+../PROJECT_STATE.md
 ```
 
-Then read this index and only the project roadmap:
+Then read this index and the active project direction:
 
 ```text
 docs/README.md
 docs/04-projects/useless_taper_roadmap.md
+docs/04-projects/useless_taper_resample_dual_machine_guide.md
 ```
 
-Do not load the full RNBO, Move, Max for Live, template, or reference folders at startup. Load them only when the current task specifically needs that knowledge.
+Do not load full reference/research documents at startup. Load them only when the current task specifically needs that knowledge.
 
 ## Folder Map
 
 ```text
 docs/
-  01-rnbo/
-    knowledge_base.md        general RNBO design/codegen rules
-    object_reference.txt     larger RNBO object/codebox reference
-
-  02-rnbo-move/
-    knowledge_base.md        Ableton Move RNBO Takeover target rules
-
   03-max-for-live/
-    knowledge_base.md        general Max for Live design rules
+    knowledge_base.md        Max / Max for Live implementation notes
 
   04-projects/
-    useless_taper_engine_spec.md
     useless_taper_roadmap.md
+    useless_taper_resample_dual_machine_guide.md
+    useless_taper_engine_spec.md
+    useless_taper_analog_tape_modules.md
     useless_taper_cpp_max_implementation_plan.md
     useless_taper_reference_research.md
     useless_taper_reference_notes.md
@@ -56,42 +52,27 @@ For continuing the current tape recorder project with minimal token usage:
 ../PROJECT_STATE.md
 README.md
 04-projects/useless_taper_roadmap.md
+04-projects/useless_taper_resample_dual_machine_guide.md
 ```
 
-For general RNBO devices:
-
-```text
-01-rnbo/knowledge_base.md
-01-rnbo/object_reference.txt, only when deeper object details are needed
-```
-
-For Ableton Move RNBO devices:
-
-```text
-01-rnbo/knowledge_base.md
-02-rnbo-move/knowledge_base.md
-99-reference/*, only when hardware/user workflow details are needed
-```
-
-For Max for Live devices:
+For Max / Max for Live implementation details:
 
 ```text
 03-max-for-live/knowledge_base.md
-01-rnbo/knowledge_base.md, if the device uses RNBO or Gen as a portable DSP core
 ```
 
 For the current tape recorder project:
 
 ```text
 ../PROJECT_STATE.md
-04-projects/useless_taper_engine_spec.md
 04-projects/useless_taper_roadmap.md
+04-projects/useless_taper_resample_dual_machine_guide.md
+04-projects/useless_taper_engine_spec.md
 04-projects/useless_taper_cpp_max_implementation_plan.md
+04-projects/useless_taper_analog_tape_modules.md, only when working on analog modules
 04-projects/useless_taper_reference_research.md, only when checking historical/source behavior
 04-projects/useless_taper_reference_notes.md, only when checking compact reference behavior
 03-max-for-live/knowledge_base.md, only when building the Max for Live wrapper/UI
-01-rnbo/knowledge_base.md, only when comparing against old RNBO decisions
-02-rnbo-move/knowledge_base.md, only when planning the later Move version
 ```
 
 ## Do Not Load By Default
@@ -99,10 +80,7 @@ For the current tape recorder project:
 These are useful references, but they are too large or too specific for default startup context:
 
 ```text
-01-rnbo/object_reference.txt
 99-reference/*
-../rnbo.runner.content/*
-../rnbo.move.templates/*
 archive/*
 ```
 
@@ -117,6 +95,8 @@ Useless Taper
   Max UI / Live API / waveform wrapper
   C++ tape engine
   pure JS oracle/reference model
+  unified Resample capture model
+  Dual Machine mode
 ```
 
 Secondary later target:

@@ -8,6 +8,7 @@ Current status:
 - The C++ core remains in `include/useless_taper_core` and `src/useless_taper_core`.
 - The Max wrapper owns message routing and audio callback glue only.
 - The Max UI must render snapshots from the core; it must not maintain its own take model.
+- Product direction: keep one realtime capture path, Resample. Legacy Phase Print controls/code are provisional and should migrate toward live Phase plus unified Resample capture.
 
 ## SDK Requirement
 
@@ -185,12 +186,8 @@ machine_drift <target A|B> <source A|B> <offset samples>
 machine_drift_clear
   clears the stored deterministic Dual Tape drift relationship
 phase_print <source A|B> <destination A|B> [triangle|sine|ramp_up|ramp_down|square] [valueA speed] [valueB speed] [cycle ms] [depth 0..1] [length ms]
-  prints the source machine into the destination machine using read-speed modulation; if the destination
-  machine loop is enabled the loop range is printed, otherwise one cycle is printed from the destination playhead.
-  With a leading toggle value, 1 starts/keeps printing and 0 commits the active print. The Max UI exposes
-  waveform, valueA, valueB, cycle, depth, and A>B/B>A toggle controls for this path.
-  Active print preview is C++ snapshot state: Max forwards controls, the external advances elapsed preview
-  samples, and JSUI renders the emitted virtual read/write heads without owning phase movement.
+  legacy/provisional Phase Print path. It remains in the current external, but the product direction is to
+  replace this workflow with live Phase modulation captured through the single Resample path.
 machine_loop <A|B> <0|1> <start> <end>
   diagnostic per-machine loop range for Dual Tape Mode
 ```

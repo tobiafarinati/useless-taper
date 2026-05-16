@@ -2,6 +2,8 @@
 
 Purpose: operational path from the current pure JS oracle to a finished C++ + Max instrument.
 
+Status: historical baseline plus engineering rules. The C++/Max scaffold described here mostly exists now. For the next product phase, especially live Phase, unified Resample, and Dual Machine completion, use `docs/04-projects/useless_taper_resample_dual_machine_guide.md` as the implementation guide.
+
 This is the execution document. The JS engine remains the reference model and test oracle. The product engine is a new C++ core exposed to Max. Do not port the JS file line by line.
 
 ## Final Architecture
