@@ -1545,6 +1545,134 @@ Result Engine::phasePrint(char sourceMachineId,
   return {};
 }
 
+double Engine::phasePrintPreviewModValue(const PhasePrintPreviewState& preview, int64_t sampleOffset) const {
+  return phaseModValue(preview.waveform,
+                       preview.valueA,
+                       preview.valueB,
+                       std::max<int64_t>(1, preview.cycleSamples),
+                       std::max(0.0, std::min(1.0, preview.depth)),
+                       sampleOffset);
+}
+
+double Engine::phasePrintPreviewReadSample(const PhasePrintPreviewState& preview, int64_t elapsedSamples) const {
+  const DualMachineState* sourceMachine = findMachine(preview.sourceMachineId);
+  if (sourceMachine == nullptr) {
+    return static_cast<double>(preview.sourceStartSample);
+  }
+  if (preview.target == PhasePrintTarget::ReadOffset) {
+    const double offset = phasePrintPreviewModValue(preview, elapsedSamples);
+    return static_cast<double>(preview.sourceStartSample) +
+           static_cast<double>(elapsedSamples) * sourceMachine->speed * static_cast<double>(sourceMachine->direction) + offset;
+  }
+  double readSample = static_cast<double>(preview.sourceStartSample);
+  constexpr int64_t kMaxPreviewIntegrationSteps = 512;
+  const int64_t steps = std::max<int64_t>(1, std::min<int64_t>(kMaxPreviewIntegrationSteps, elapsedSamples));
+  int64_t previous = 0;
+  for (int64_t step = 1; step <= steps; ++step) {
+    const int64_t current = static_cast<int64_t>(std::llround(static_cast<double>(elapsedSamples) * static_cast<double>(step) /
+                                                             static_cast<double>(steps)));
+    const int64_t mid = previous + std::max<int64_t>(0, current - previous) / 2;
+    const double speedMod = std::max(0.01, std::min(8.0, phasePrintPreviewModValue(preview, mid)));
+    readSample += static_cast<double>(current - previous) * sourceMachine->speed *
+                  static_cast<double>(sourceMachine->direction) * speedMod;
+    previous = current;
+  }
+  return readSample;
+}
+
+void Engine::refreshPhasePrintPreviewHeads() {
+  if (!phasePrintPreview_.active) {
+    return;
+  }
+  const DualMachineState* sourceMachine = findMachine(phasePrintPreview_.sourceMachineId);
+  const DualMachineState* destinationMachine = findMachine(phasePrintPreview_.destinationMachineId);
+  if (sourceMachine == nullptr || destinationMachine == nullptr) {
+    phasePrintPreview_ = {};
+    return;
+  }
+  phasePrintPreview_.readSample =
+      wrapOrClampMachinePlayhead(*sourceMachine, phasePrintPreviewReadSample(phasePrintPreview_, phasePrintPreview_.elapsedSamples));
+  phasePrintPreview_.writeSample =
+      wrapOrClampMachinePlayhead(*destinationMachine,
+                                 static_cast<double>(phasePrintPreview_.startSample + phasePrintPreview_.elapsedSamples));
+}
+
+Result Engine::beginPhasePrintPreview(char sourceMachineId,
+                                      char destinationMachineId,
+                                      int destinationTrack,
+                                      int64_t startSample,
+                                      int64_t sourceStartSample,
+                                      PhaseWaveform waveform,
+                                      double valueA,
+                                      double valueB,
+                                      int64_t cycleSamples,
+                                      double depth,
+                                      PhasePrintTarget target) {
+  if (!dualTape_.enabled || startSample < 0 || startSample >= tapeLengthSamples_ || cycleSamples <= 0 ||
+      !std::isfinite(valueA) || !std::isfinite(valueB) || !std::isfinite(depth)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  const DualMachineState* sourceMachine = findMachine(sourceMachineId);
+  const DualMachineState* destinationMachine = findMachine(destinationMachineId);
+  if (sourceMachine == nullptr || destinationMachine == nullptr || sourceMachine->id == destinationMachine->id ||
+      destinationTrack < 0 || destinationTrack >= kTracks ||
+      (destinationTrack != destinationMachine->tracks[0] && destinationTrack != destinationMachine->tracks[1])) {
+    return {ErrorCode::InvalidArgument};
+  }
+  phasePrintPreview_.active = true;
+  phasePrintPreview_.sourceMachineId = sourceMachine->id;
+  phasePrintPreview_.destinationMachineId = destinationMachine->id;
+  phasePrintPreview_.destinationTrack = destinationTrack;
+  phasePrintPreview_.startSample = startSample;
+  phasePrintPreview_.sourceStartSample = sourceStartSample;
+  phasePrintPreview_.elapsedSamples = 0;
+  phasePrintPreview_.waveform = waveform;
+  phasePrintPreview_.valueA = valueA;
+  phasePrintPreview_.valueB = valueB;
+  phasePrintPreview_.cycleSamples = cycleSamples;
+  phasePrintPreview_.depth = std::max(0.0, std::min(1.0, depth));
+  phasePrintPreview_.target = target;
+  refreshPhasePrintPreviewHeads();
+  return {};
+}
+
+Result Engine::updatePhasePrintPreview(PhaseWaveform waveform,
+                                       double valueA,
+                                       double valueB,
+                                       int64_t cycleSamples,
+                                       double depth,
+                                       PhasePrintTarget target) {
+  if (!phasePrintPreview_.active || cycleSamples <= 0 || !std::isfinite(valueA) || !std::isfinite(valueB) ||
+      !std::isfinite(depth)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  phasePrintPreview_.waveform = waveform;
+  phasePrintPreview_.valueA = valueA;
+  phasePrintPreview_.valueB = valueB;
+  phasePrintPreview_.cycleSamples = cycleSamples;
+  phasePrintPreview_.depth = std::max(0.0, std::min(1.0, depth));
+  phasePrintPreview_.target = target;
+  refreshPhasePrintPreviewHeads();
+  return {};
+}
+
+Result Engine::advancePhasePrintPreview(int64_t frames) {
+  if (!phasePrintPreview_.active) {
+    return {};
+  }
+  if (frames < 0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  phasePrintPreview_.elapsedSamples += frames;
+  refreshPhasePrintPreviewHeads();
+  return {};
+}
+
+Result Engine::clearPhasePrintPreview() {
+  phasePrintPreview_ = {};
+  return {};
+}
+
 Result Engine::joinSelectedTake(int* takeIdOut) {
   if (takeIdOut == nullptr) {
     return {ErrorCode::InvalidArgument};

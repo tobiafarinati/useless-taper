@@ -2,6 +2,38 @@
 
 Purpose: implementation order for Useless Taper, a four-track tape recorder instrument.
 
+## Current Handoff
+
+Status at the end of this session:
+
+- Git ignore cleanup is active: generated `dist/`, Max externals, build outputs, vendored SDK, and `.DS_Store` are ignored; previously tracked generated/dist files are removed from the index.
+- Diagnostic Max Phase Process UI was removed from the product layer. The old Max `phase` snapshot path is intentionally gone, with a JSUI compatibility no-op for older installed externals that may still emit `phase`.
+- Phase Print is the active Dual Tape Phase direction: source/read machine into destination/write machine, A -> B or B -> A.
+- JS oracle and C++ core support Phase Print read-offset and read-speed targets. The current Max UI path uses read-speed because it is audibly clearer: default `from` 0.75x, `to` 1.25x, `cycle ms` 8000, `depth` 1.
+- Active Phase Print preview is now owned by C++ snapshot state: elapsed samples, source read sample, destination write sample, target, waveform, values, cycle, and depth. JSUI must only render these values; it must not integrate its own Phase movement or mutate real A/B playheads/speeds for preview.
+- The audio callback advances Phase Print preview through a lightweight C++ controller path and does not rebuild snapshots every audio block.
+- Max Phase Print UI labels now expose the meaning of the numeric controls: source/destination direction, target speed, waveform, `from`, `to`, `cycle ms`, and `depth`.
+- JSUI Dual Machine B loop/grid path no longer draws the green filled background block; loop ranges are thin overlays.
+- Installed Max external was rebuilt and copied to `max/externals/useless.taper~.mxo`.
+
+Verification already run:
+
+- `node --check max/patchers/useless_taper_timeline.js`
+- `tools/run_all_tests.sh`
+- `cmake --build build/max`
+- `tools/build_max_external.sh`
+- `strings max/externals/useless.taper~.mxo/Contents/MacOS/useless.taper~ | rg "phase_print|phase_print_view|phase_set|phase_reset|phase_resync"` confirmed `phase_print`/`phase_print_view` are present and the old Max diagnostic phase methods are not present.
+
+Next steps, in order:
+
+1. Manual Max validation after a full Max restart with `Cmd+Q`: enable Dual, import/record material, test Phase Print A -> B and B -> A, and confirm no crash on commit.
+2. Verify the UI behavior in Max: waveform changes update the visualizer, `from/to/cycle/depth` changes are reflected while active, the printed waveform/audio appears after commit, and R/W virtual heads move at different rates for read-speed modulation.
+3. Verify undo/redo and save/load after Phase Print in Max.
+4. Decide whether the next product step is polishing Phase Print controls or moving to Direct A/B Print:
+   - Phase Print polish: explicit target selector, clearer PHASE preview versus PRINT commit separation, optional print length control if elapsed-duration printing is not enough.
+   - Direct A/B Print: print A to B or B to A without modulation, capturing source machine speed/reverse/loop/drift into destination material.
+5. Keep the architecture rule strict: C++ owns product behavior and UI-facing durable state; Max only forwards controls and hosts UI/audio wiring; JSUI only draws snapshots plus local view math.
+
 ## Current Product Priorities
 
 These are the active priorities for the C++/Max product path. The pure JS engine remains the oracle where behavior already exists, but a feature is not product-ready until it works in C++/Max and is manually validated in Max.
@@ -220,7 +252,7 @@ Implementation order rule:
 2. Implement and test it first in the pure JS engine oracle.
 3. Export golden fixtures for the agreed behavior.
 4. Port to C++ only after JS behavior is stable.
-5. Add Max diagnostic messages/UI only after C++ parity passes.
+5. Add thin Max UI/message wiring only after C++ parity passes.
 ```
 
 Do not implement Dual Tape Mode directly in C++ first. Dual Mode changes the shared-playhead invariant, so JS must define the behavior before the realtime/product core adopts it.
@@ -406,6 +438,7 @@ Behavior rules:
 - [ ] If the destination machine loops, destination write position is normalized through destination machine loop rules.
 - [ ] Manual `machine_resync` should be able to override the current phase position without corrupting the saved process settings.
 - [ ] Disable should restore ordinary Dual Tape transport control without jumping playheads unless the user explicitly resyncs.
+- [x] Active Phase Print preview must not mutate the real A/B machine playheads or machine speeds; C++ owns a separate preview read/write-head state and JSUI renders that snapshot.
 
 UI rules:
 
@@ -415,6 +448,7 @@ UI rules:
 - [x] Remove the first diagnostic B fast/B slow/off/reset/return controls because they did not expose the intended Phase workflow.
 - [ ] Avoid generic open-ended modulation routing in the first UI; keep the first version grounded in "read machine into write machine".
 - [ ] Timeline should show current source read offset and destination write position while Phase Process is active.
+- [x] Timeline Phase Print read/write heads are emitted by C++ preview state, not integrated in JSUI.
 - [x] Phase Print visualizer is intentionally minimal: no text block, no filled background, just a modulation curve and a moving vertical marker.
 - [x] Dual machine loop bars no longer fill the loop range with a green block; loop ranges are drawn as a thin line over the grid.
 
@@ -432,21 +466,25 @@ Implementation sequence:
 - [x] Add JS tests for sync start, phase amount/cycle timing, return-to-sync, pause/stop behavior, loop interaction, save/load, and disable behavior.
 - [x] Export golden fixtures for simple forward phase and return-to-sync cases.
 - [x] Port the stable behavior to C++ state, transport advance, snapshot, and project serialization.
-- [x] Add Max diagnostic messages after JS/C++ parity passes.
-- [x] Remove minimal diagnostic UI after proving the workflow was not product-useful.
+- [x] Remove Max diagnostic Phase Process messages, snapshot output, JSUI overlay, and run/stop controls after proving that workflow was not product-useful.
 - [x] Add JS oracle Phase Print: render source/read machine through read-offset modulation into destination/write machine.
 - [x] Add first JS tests for waveform/value A/B behavior, source/destination direction, destination edge preservation, and undo.
 - [x] Export golden fixtures for simple Phase Print A -> B and B -> A cases.
 - [x] Port Phase Print to C++ only after JS behavior is stable.
 - [x] Add first Max command/buttons only after C++ parity passes.
-- [ ] Replace the first preset buttons with full Phase Print controls for waveform, value A/B, cycle, depth, and print length.
+- [x] Replace the first preset buttons with first Phase Print controls for waveform, value A/B, cycle, and depth.
+- [ ] Add print length control if fixed-length print remains useful after loop-range/current-elapsed behavior is manually validated.
 - [x] Add JSUI Phase Print waveform visualizer with moving modulation marker.
 - [x] Convert Max Phase Print A>B/B>A into toggle-style print: first press starts visual/source-destination motion, second press commits the printed take.
 - [x] Switch the first Max Phase Print preset from read-offset to read-speed modulation, initially 0.75x -> 1.25x over 8 seconds.
-- [ ] Promote `PhasePrintTarget` to JS oracle/export fixtures for read-speed parity, not only Max/C++ exploratory behavior.
-- [ ] Add real UI controls for target, waveform, value A/B, cycle, depth, source/destination, and print toggle state instead of fixed message presets.
-- [ ] Make the preview `run/stop` and print toggle share one clear state model, so preview motion, machine playheads, and printed result cannot disagree.
-- [ ] Decide whether active Phase Print should always move both machine playheads or only show a virtual read/write head overlay.
+- [x] Promote `PhasePrintTarget` to JS oracle/export fixtures for read-speed parity, not only Max/C++ exploratory behavior.
+- [x] Keep Max Phase Print runtime/view state separate from diagnostic Phase Process state, with JSUI timing driven by C++ runtime elapsed time.
+- [x] Add first real Max UI controls for waveform, value A/B, cycle, depth, source/destination, and print toggle state instead of fixed message presets.
+- [x] Move active Phase Print preview ownership into C++ snapshots: elapsed samples, source read sample, destination write sample, target, waveform, values, cycle, and depth.
+- [x] Keep the audio-thread preview advance lightweight by updating C++ preview state directly and rebuilding UI snapshots only when the UI polls.
+- [ ] Add explicit Max target selection once read-offset and later reverse-gate are ready for product use.
+- [ ] Define the future `PHASE` live-preview toggle separately from committed `PRINT`, so preview motion, machine playheads, and printed result cannot disagree.
+- [x] Decide whether active Phase Print should always move both machine playheads or only show a virtual read/write head overlay: use virtual read/write heads for now, because print preview must not fight normal machine transport state.
 
 Automatic tests:
 
@@ -462,6 +500,7 @@ Automatic tests:
 - [x] JS tests: triangle read-offset waveform moves between value A and value B deterministically.
 - [x] JS tests: destination edge material is preserved.
 - [x] JS/C++ tests: undo/redo restores pre-print and post-print layouts/audio.
+- [x] C++ tests: Phase Print preview begin/update/advance/clear emits deterministic read/write heads without relying on JSUI integration.
 
 Manual Max tests:
 
@@ -471,7 +510,7 @@ Manual Max tests:
 - [ ] Verify the JSUI Phase Print visualizer follows the selected waveform and current offset.
 - [ ] Verify read-speed Phase Print is audibly stronger than read-offset Phase Print without breaking undo/redo.
 - [ ] Verify A>B/B>A print toggle starts/stops cleanly when the Max live.text objects send 0/1 values.
-- [ ] Verify both machine playheads move during active print and return to their prior play/stop state after commit.
+- [ ] Verify active print shows separate C++-driven R/W virtual heads while real A/B machine playheads keep their normal transport behavior.
 - [ ] Undo/redo Phase Print.
 - [ ] Save/load after Phase Print and verify printed material persists.
 

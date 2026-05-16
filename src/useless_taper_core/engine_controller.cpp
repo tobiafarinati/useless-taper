@@ -273,6 +273,70 @@ Result EngineController::phasePrint(char sourceMachineId,
       EngineEventKind::SnapshotRefreshed);
 }
 
+Result EngineController::beginPhasePrintPreview(char sourceMachineId,
+                                                char destinationMachineId,
+                                                int destinationTrack,
+                                                int64_t startSample,
+                                                int64_t sourceStartSample,
+                                                PhaseWaveform waveform,
+                                                double valueA,
+                                                double valueB,
+                                                int64_t cycleSamples,
+                                                double depth,
+                                                PhasePrintTarget target) {
+  return runMutation(
+      [this,
+       sourceMachineId,
+       destinationMachineId,
+       destinationTrack,
+       startSample,
+       sourceStartSample,
+       waveform,
+       valueA,
+       valueB,
+       cycleSamples,
+       depth,
+       target]() {
+        return engine_.beginPhasePrintPreview(sourceMachineId,
+                                              destinationMachineId,
+                                              destinationTrack,
+                                              startSample,
+                                              sourceStartSample,
+                                              waveform,
+                                              valueA,
+                                              valueB,
+                                              cycleSamples,
+                                              depth,
+                                              target);
+      },
+      EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::updatePhasePrintPreview(PhaseWaveform waveform,
+                                                 double valueA,
+                                                 double valueB,
+                                                 int64_t cycleSamples,
+                                                 double depth,
+                                                 PhasePrintTarget target) {
+  return runMutation(
+      [this, waveform, valueA, valueB, cycleSamples, depth, target]() {
+        return engine_.updatePhasePrintPreview(waveform, valueA, valueB, cycleSamples, depth, target);
+      },
+      EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::advancePhasePrintPreview(int64_t frames) {
+  return runMutation([this, frames]() { return engine_.advancePhasePrintPreview(frames); }, EngineEventKind::SnapshotRefreshed);
+}
+
+void EngineController::advancePhasePrintPreviewRealtime(int64_t frames) {
+  static_cast<void>(engine_.advancePhasePrintPreview(frames));
+}
+
+Result EngineController::clearPhasePrintPreview() {
+  return runMutation([this]() { return engine_.clearPhasePrintPreview(); }, EngineEventKind::SnapshotRefreshed);
+}
+
 Result EngineController::importAudioToTrack(const StereoBuffer& audio,
                                             int track,
                                             int64_t startSample,

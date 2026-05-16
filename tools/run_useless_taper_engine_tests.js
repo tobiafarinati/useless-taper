@@ -2255,6 +2255,27 @@ test("Dual Tape Phase Print B to A supports inverse direction and undo", () => {
   assertArrayClose(engine.renderTrack(0, 0, 6).left, [-1, -1, -1, -1, -1, -1]);
 });
 
+test("Dual Tape Phase Print read-speed target prints source speed modulation", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 1000, tapeLengthSamples: 100 });
+  const a = source(engine, 20);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 20, sourceId: a });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 0);
+  engine.seekMachine("B", 0);
+  engine.phasePrint({
+    sourceMachineId: "A",
+    destinationMachineId: "B",
+    startSample: 0,
+    lengthSamples: 4,
+    target: "read_speed",
+    waveform: "triangle",
+    valueA: 0.75,
+    valueB: 1.25,
+    cycleSamples: 4,
+  });
+  assertArrayClose(engine.renderTrack(2, 0, 4).left, [0, 0.75, 1.75, 3]);
+});
+
 let passed = 0;
 for (const { name, fn } of tests) {
   try {

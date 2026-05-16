@@ -1841,7 +1841,7 @@ class UselessTaperEngine {
       if (sourceMachine.id === destinationMachine.id) {
         throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase print source and destination must differ");
       }
-      if (target !== "read_offset_ms") {
+      if (target !== "read_offset_ms" && target !== "read_speed") {
         throw new EngineError(ErrorCodes.INVALID_COMMAND, "unsupported phase print target");
       }
       const allowedWaveforms = ["sine", "triangle", "ramp_up", "ramp_down", "square"];
@@ -1878,18 +1878,32 @@ class UselessTaperEngine {
       const valueBSamples = Math.round((b * this.sampleRate) / 1000);
       const left = new Array(len).fill(0);
       const right = new Array(len).fill(0);
+      let speedReadSample = sourceStart;
       for (let i = 0; i < len; i += 1) {
-        const offset = phaseModValue({
-          waveform,
-          valueA: valueASamples,
-          valueB: valueBSamples,
-          cycleSamples: cycle,
-          depth: d,
-        }, i);
-        const readSample = sourceStart + i * sourceMachine.speed * sourceMachine.direction + offset;
+        let readSample = speedReadSample;
+        if (target === "read_offset_ms") {
+          const offset = phaseModValue({
+            waveform,
+            valueA: valueASamples,
+            valueB: valueBSamples,
+            cycleSamples: cycle,
+            depth: d,
+          }, i);
+          readSample = sourceStart + i * sourceMachine.speed * sourceMachine.direction + offset;
+        }
         const frame = this.readMachineAt(sourceMachine.id, readSample);
         left[i] = frame[0];
         right[i] = frame[1];
+        if (target === "read_speed") {
+          const speedMod = Math.max(0.01, Math.min(8, phaseModValue({
+            waveform,
+            valueA: a,
+            valueB: b,
+            cycleSamples: cycle,
+            depth: d,
+          }, i)));
+          speedReadSample += sourceMachine.speed * sourceMachine.direction * speedMod;
+        }
       }
       if (replaceOverlap) {
         this.removeRangeOnTrack(this.transport.activeTapeId, track, start, start + len);

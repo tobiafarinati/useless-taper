@@ -5473,6 +5473,12 @@
 			},
 			{
 				"box": {
+					"activebgcolor": [
+						0.262745098039216,
+						0.262745098039216,
+						0.262745098039216,
+						1
+					],
 					"id": "dual-resync-b-to-a-live",
 					"maxclass": "live.text",
 					"mode": 0,
@@ -5497,6 +5503,9 @@
 						15
 					],
 					"saved_attribute_attributes": {
+						"activebgcolor": {
+							"expression": ""
+						},
 						"valueof": {
 							"parameter_enum": [
 								"val1",
@@ -5776,7 +5785,7 @@
 						245,
 						22
 					],
-					"text": "phase_print A B triangle 0.75 1.25 8000 1"
+					"text": "phase_print $1 A B $2 $3 $4 $5 $6"
 				}
 			},
 			{
@@ -5794,7 +5803,7 @@
 						245,
 						22
 					],
-					"text": "phase_print B A triangle 0.75 1.25 8000 1"
+					"text": "phase_print $1 B A $2 $3 $4 $5 $6"
 				}
 			},
 			{
@@ -5933,172 +5942,353 @@
 					],
 					"presentation": 1,
 					"presentation_rect": [
-						422,
-						510,
-						104,
+						422.1789811551571,
+						466.5369570553303,
+						84,
 						20
 					],
-					"text": "phase speed"
+					"text": "PHASE PRINT"
 				}
 			},
 			{
 				"box": {
-					"id": "phase-on",
-					"maxclass": "message",
-					"numinlets": 2,
+					"id": "phase-print-ab-pack",
+					"maxclass": "newobj",
+					"numinlets": 6,
 					"numoutlets": 1,
 					"outlettype": [
 						""
 					],
 					"patching_rect": [
-						1060,
-						185,
-						230,
+						915,
+						118,
+						190,
 						22
 					],
-					"text": "phase_set 1 A B 100 8000 1 off 1000"
+					"text": "pak i triangle 0.75 1.25 8000. 1."
 				}
 			},
 			{
 				"box": {
-					"id": "phase-off",
-					"maxclass": "message",
-					"numinlets": 2,
+					"id": "phase-print-ba-pack",
+					"maxclass": "newobj",
+					"numinlets": 6,
 					"numoutlets": 1,
 					"outlettype": [
 						""
 					],
 					"patching_rect": [
-						1300,
-						185,
-						60,
+						1135,
+						118,
+						190,
 						22
 					],
-					"text": "phase 0"
+					"text": "pak i triangle 0.75 1.25 8000. 1."
 				}
 			},
 			{
 				"box": {
-					"id": "phase-on-live",
-					"maxclass": "live.text",
-					"mode": 0,
+					"bgcolor": [
+						0.145098039215686,
+						0.145098039215686,
+						0.145098039215686,
+						1
+					],
+					"bgfillcolor_angle": 270,
+					"bgfillcolor_autogradient": 0,
+					"bgfillcolor_color": [
+						0.145098039215686,
+						0.145098039215686,
+						0.145098039215686,
+						1
+					],
+					"bgfillcolor_color1": [
+						0.262745098039216,
+						0.262745098039216,
+						0.262745098039216,
+						1
+					],
+					"bgfillcolor_color2": [
+						0.172137149796092,
+						0.172137100044002,
+						0.172137113045018,
+						1
+					],
+					"bgfillcolor_proportion": 0.5,
+					"bgfillcolor_type": "color",
+					"id": "phase-print-waveform",
+					"items": [
+						"triangle",
+						",",
+						"sine",
+						",",
+						"ramp_up",
+						",",
+						"ramp_down",
+						",",
+						"square"
+					],
+					"maxclass": "umenu",
+					"numinlets": 1,
+					"numoutlets": 3,
+					"outlettype": [
+						"int",
+						"",
+						""
+					],
+					"parameter_enable": 0,
+					"patching_rect": [
+						915,
+						235,
+						90,
+						22
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						422.1789811551571,
+						487.28486612439156,
+						67,
+						22
+					],
+					"varname": "phase-print-waveform"
+				}
+			},
+			{
+				"box": {
+					"id": "phase-print-value-a-live",
+					"maxclass": "live.numbox",
 					"numinlets": 1,
 					"numoutlets": 2,
 					"outlettype": [
 						"",
-						""
+						"float"
 					],
 					"parameter_enable": 1,
 					"patching_rect": [
-						1060,
-						215,
-						42,
+						1015,
+						235,
+						48,
 						15
 					],
 					"presentation": 1,
 					"presentation_rect": [
-						489,
+						521,
 						532,
-						28,
+						42,
 						15
 					],
 					"saved_attribute_attributes": {
 						"valueof": {
-							"parameter_enum": [
-								"val1",
-								"val2"
+							"parameter_initial": [
+								0.75
 							],
-							"parameter_longname": "phase-on-live",
-							"parameter_mmax": 1,
-							"parameter_modmode": 0,
+							"parameter_initial_enable": 1,
+							"parameter_longname": "phase-print-value-a-live",
+							"parameter_mmax": 8,
+							"parameter_mmin": 0.01,
+							"parameter_modmode": 3,
 							"parameter_osc_name": "<default>",
-							"parameter_shortname": "run",
-							"parameter_type": 2
+							"parameter_shortname": "from",
+							"parameter_type": 0,
+							"parameter_unitstyle": 0
 						}
 					},
-					"text": "run",
-					"texton": "run",
-					"varname": "phase-on-live"
+					"varname": "phase-print-value-a-live",
+					"minimum": 0.01,
+					"maximum": 8,
+					"format": 6
 				}
 			},
 			{
 				"box": {
-					"id": "phase-off-live",
-					"maxclass": "live.text",
-					"mode": 0,
+					"id": "phase-print-value-b-live",
+					"maxclass": "live.numbox",
 					"numinlets": 1,
 					"numoutlets": 2,
 					"outlettype": [
 						"",
-						""
+						"float"
 					],
 					"parameter_enable": 1,
 					"patching_rect": [
-						1110,
-						215,
-						42,
+						1070,
+						235,
+						48,
 						15
 					],
 					"presentation": 1,
 					"presentation_rect": [
-						489,
-						550,
-						28,
+						566,
+						532,
+						42,
 						15
 					],
 					"saved_attribute_attributes": {
 						"valueof": {
-							"parameter_enum": [
-								"val1",
-								"val2"
+							"parameter_initial": [
+								1.25
 							],
-							"parameter_longname": "phase-off-live",
-							"parameter_mmax": 1,
-							"parameter_modmode": 0,
+							"parameter_initial_enable": 1,
+							"parameter_longname": "phase-print-value-b-live",
+							"parameter_mmax": 8,
+							"parameter_mmin": 0.01,
+							"parameter_modmode": 3,
 							"parameter_osc_name": "<default>",
-							"parameter_shortname": "stop",
-							"parameter_type": 2
+							"parameter_shortname": "to",
+							"parameter_type": 0,
+							"parameter_unitstyle": 0
 						}
 					},
-					"text": "stop",
-					"texton": "stop",
-					"varname": "phase-off-live"
+					"varname": "phase-print-value-b-live",
+					"minimum": 0.01,
+					"maximum": 8,
+					"format": 6
 				}
 			},
 			{
 				"box": {
-					"id": "phase-on-trigger",
-					"maxclass": "newobj",
+					"id": "phase-print-cycle-live",
+					"maxclass": "live.numbox",
 					"numinlets": 1,
-					"numoutlets": 1,
+					"numoutlets": 2,
 					"outlettype": [
-						"bang"
+						"",
+						"float"
 					],
+					"parameter_enable": 1,
 					"patching_rect": [
-						1060,
-						240,
-						32,
-						22
+						1125,
+						235,
+						56,
+						15
 					],
-					"text": "t b"
+					"presentation": 1,
+					"presentation_rect": [
+						611,
+						532,
+						48,
+						15
+					],
+					"saved_attribute_attributes": {
+						"valueof": {
+							"parameter_initial": [
+								8000
+							],
+							"parameter_initial_enable": 1,
+							"parameter_longname": "phase-print-cycle-live",
+							"parameter_mmin": 1,
+							"parameter_modmode": 3,
+							"parameter_osc_name": "<default>",
+							"parameter_shortname": "cycle ms",
+							"parameter_type": 0,
+							"parameter_unitstyle": 0,
+							"parameter_mmax": 60000
+						}
+					},
+					"varname": "phase-print-cycle-live",
+					"minimum": 1,
+					"maximum": 60000,
+					"format": 6
 				}
 			},
 			{
 				"box": {
-					"id": "phase-off-trigger",
+					"id": "phase-print-depth-live",
+					"maxclass": "live.numbox",
+					"numinlets": 1,
+					"numoutlets": 2,
+					"outlettype": [
+						"",
+						"float"
+					],
+					"parameter_enable": 1,
+					"patching_rect": [
+						1190,
+						235,
+						48,
+						15
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						662,
+						532,
+						42,
+						15
+					],
+					"saved_attribute_attributes": {
+						"valueof": {
+							"parameter_initial": [
+								1
+							],
+							"parameter_initial_enable": 1,
+							"parameter_longname": "phase-print-depth-live",
+							"parameter_mmax": 1,
+							"parameter_modmode": 3,
+							"parameter_osc_name": "<default>",
+							"parameter_shortname": "depth",
+							"parameter_type": 0,
+							"parameter_unitstyle": 0,
+							"parameter_mmin": 0
+						}
+					},
+					"varname": "phase-print-depth-live",
+					"minimum": 0,
+					"maximum": 1,
+					"format": 6
+				}
+			},
+			{
+				"box": {
+					"id": "phase-print-waveform-default",
 					"maxclass": "newobj",
 					"numinlets": 1,
 					"numoutlets": 1,
 					"outlettype": [
-						"bang"
+						""
 					],
 					"patching_rect": [
-						1110,
-						240,
-						32,
+						915,
+						265,
+						104,
 						22
 					],
-					"text": "t b"
+					"text": "loadmess triangle"
+				}
+			},
+			{
+				"box": {
+					"angle": 270,
+					"grad1": [
+						0.172549019607843,
+						0.172549019607843,
+						0.172549019607843,
+						1
+					],
+					"grad2": [
+						0.172137149796092,
+						0.172137100044002,
+						0.172137113045018,
+						1
+					],
+					"id": "obj-3",
+					"maxclass": "panel",
+					"mode": 1,
+					"numinlets": 1,
+					"numoutlets": 0,
+					"patching_rect": [
+						291.50944751501083,
+						400.4717167317867,
+						128,
+						128
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						291.34382450580597,
+						400.40162122249603,
+						87.81725579500198,
+						108.88324490189552
+					],
+					"proportion": 0.5
 				}
 			},
 			{
@@ -6122,17 +6312,17 @@
 					"numinlets": 1,
 					"numoutlets": 0,
 					"patching_rect": [
-						612.056750357151,
-						323.40426206588745,
+						381.6037913262844,
+						447.16983211040497,
 						128,
 						128
 					],
 					"presentation": 1,
 					"presentation_rect": [
-						418.8118824362755,
-						462.04620599746704,
-						100.27167361974716,
-						108.91089141368866
+						418.84303653240204,
+						463.235285282135,
+						100.64224767684937,
+						108.08823323249817
 					],
 					"proportion": 0.5
 				}
@@ -6165,6 +6355,160 @@
 						559
 					],
 					"proportion": 0.5
+				}
+			},
+			{
+				"box": {
+					"id": "phase-print-target-label",
+					"maxclass": "comment",
+					"numinlets": 1,
+					"numoutlets": 0,
+					"text": "target: speed",
+					"patching_rect": [
+						1150,
+						155,
+						96,
+						20
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						512,
+						466.5369570553303,
+						92,
+						20
+					]
+				}
+			},
+			{
+				"box": {
+					"id": "phase-print-print-label",
+					"maxclass": "comment",
+					"numinlets": 1,
+					"numoutlets": 0,
+					"text": "print",
+					"patching_rect": [
+						915,
+						132,
+						42,
+						16
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						422,
+						513,
+						34,
+						16
+					]
+				}
+			},
+			{
+				"box": {
+					"id": "phase-print-waveform-label",
+					"maxclass": "comment",
+					"numinlets": 1,
+					"numoutlets": 0,
+					"text": "wave",
+					"patching_rect": [
+						915,
+						212,
+						48,
+						16
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						422,
+						487,
+						42,
+						16
+					]
+				}
+			},
+			{
+				"box": {
+					"id": "phase-print-from-label",
+					"maxclass": "comment",
+					"numinlets": 1,
+					"numoutlets": 0,
+					"text": "from",
+					"patching_rect": [
+						1015,
+						212,
+						48,
+						16
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						521,
+						513,
+						42,
+						16
+					]
+				}
+			},
+			{
+				"box": {
+					"id": "phase-print-to-label",
+					"maxclass": "comment",
+					"numinlets": 1,
+					"numoutlets": 0,
+					"text": "to",
+					"patching_rect": [
+						1070,
+						212,
+						42,
+						16
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						566,
+						513,
+						34,
+						16
+					]
+				}
+			},
+			{
+				"box": {
+					"id": "phase-print-cycle-label",
+					"maxclass": "comment",
+					"numinlets": 1,
+					"numoutlets": 0,
+					"text": "cycle ms",
+					"patching_rect": [
+						1125,
+						212,
+						58,
+						16
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						611,
+						513,
+						52,
+						16
+					]
+				}
+			},
+			{
+				"box": {
+					"id": "phase-print-depth-label",
+					"maxclass": "comment",
+					"numinlets": 1,
+					"numoutlets": 0,
+					"text": "depth",
+					"patching_rect": [
+						1190,
+						212,
+						48,
+						16
+					],
+					"presentation": 1,
+					"presentation_rect": [
+						662,
+						513,
+						42,
+						16
+					]
 				}
 			}
 		],
@@ -7302,78 +7646,6 @@
 						0
 					],
 					"source": [
-						"phase-off",
-						0
-					]
-				}
-			},
-			{
-				"patchline": {
-					"destination": [
-						"phase-off-trigger",
-						0
-					],
-					"source": [
-						"phase-off-live",
-						0
-					]
-				}
-			},
-			{
-				"patchline": {
-					"destination": [
-						"phase-off",
-						0
-					],
-					"source": [
-						"phase-off-trigger",
-						0
-					]
-				}
-			},
-			{
-				"patchline": {
-					"destination": [
-						"engine",
-						0
-					],
-					"source": [
-						"phase-on",
-						0
-					]
-				}
-			},
-			{
-				"patchline": {
-					"destination": [
-						"phase-on-trigger",
-						0
-					],
-					"source": [
-						"phase-on-live",
-						0
-					]
-				}
-			},
-			{
-				"patchline": {
-					"destination": [
-						"phase-on",
-						0
-					],
-					"source": [
-						"phase-on-trigger",
-						0
-					]
-				}
-			},
-			{
-				"patchline": {
-					"destination": [
-						"engine",
-						0
-					],
-					"source": [
 						"phase-print-ab",
 						0
 					]
@@ -7382,7 +7654,7 @@
 			{
 				"patchline": {
 					"destination": [
-						"phase-print-ab-trigger",
+						"phase-print-ab-pack",
 						0
 					],
 					"source": [
@@ -7398,7 +7670,7 @@
 						0
 					],
 					"source": [
-						"phase-print-ab-trigger",
+						"phase-print-ab-pack",
 						0
 					]
 				}
@@ -7418,7 +7690,7 @@
 			{
 				"patchline": {
 					"destination": [
-						"phase-print-ba-trigger",
+						"phase-print-ba-pack",
 						0
 					],
 					"source": [
@@ -7434,7 +7706,163 @@
 						0
 					],
 					"source": [
-						"phase-print-ba-trigger",
+						"phase-print-ba-pack",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ab-pack",
+						4
+					],
+					"order": 1,
+					"source": [
+						"phase-print-cycle-live",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ba-pack",
+						4
+					],
+					"order": 0,
+					"source": [
+						"phase-print-cycle-live",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ab-pack",
+						5
+					],
+					"order": 1,
+					"source": [
+						"phase-print-depth-live",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ba-pack",
+						5
+					],
+					"order": 0,
+					"source": [
+						"phase-print-depth-live",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ab-pack",
+						2
+					],
+					"order": 1,
+					"source": [
+						"phase-print-value-a-live",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ba-pack",
+						2
+					],
+					"order": 0,
+					"source": [
+						"phase-print-value-a-live",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ab-pack",
+						3
+					],
+					"order": 1,
+					"source": [
+						"phase-print-value-b-live",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ba-pack",
+						3
+					],
+					"order": 0,
+					"source": [
+						"phase-print-value-b-live",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ab-pack",
+						1
+					],
+					"order": 1,
+					"source": [
+						"phase-print-waveform",
+						1
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ba-pack",
+						1
+					],
+					"order": 0,
+					"source": [
+						"phase-print-waveform",
+						1
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ab-pack",
+						1
+					],
+					"order": 1,
+					"source": [
+						"phase-print-waveform-default",
+						0
+					]
+				}
+			},
+			{
+				"patchline": {
+					"destination": [
+						"phase-print-ba-pack",
+						1
+					],
+					"order": 0,
+					"source": [
+						"phase-print-waveform-default",
 						0
 					]
 				}
@@ -8681,16 +9109,6 @@
 				"norm",
 				0
 			],
-			"phase-off-live": [
-				"phase-off-live",
-				"stop",
-				0
-			],
-			"phase-on-live": [
-				"phase-on-live",
-				"run",
-				0
-			],
 			"phase-print-ab-live": [
 				"phase-print-ab-live",
 				"A>B",
@@ -8699,6 +9117,26 @@
 			"phase-print-ba-live": [
 				"phase-print-ba-live",
 				"B>A",
+				0
+			],
+			"phase-print-cycle-live": [
+				"phase-print-cycle-live",
+				"cycle ms",
+				0
+			],
+			"phase-print-depth-live": [
+				"phase-print-depth-live",
+				"depth",
+				0
+			],
+			"phase-print-value-a-live": [
+				"phase-print-value-a-live",
+				"from",
+				0
+			],
+			"phase-print-value-b-live": [
+				"phase-print-value-b-live",
+				"to",
 				0
 			],
 			"play-live": [

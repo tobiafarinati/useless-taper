@@ -20,7 +20,6 @@ using useless_taper::ErrorCode;
 using useless_taper::GridMode;
 using useless_taper::PhasePrintTarget;
 using useless_taper::PhaseWaveform;
-using useless_taper::PhaseReturnMode;
 using useless_taper::TapeGrid;
 
 struct State;
@@ -67,7 +66,6 @@ struct PhasePrintRuntimeState {
   int destinationTrack = 2;
   int64_t startSample = 0;
   int64_t sourceStartSample = 0;
-  int64_t startClockFrames = 0;
   bool sourceWasPlaying = false;
   bool destinationWasPlaying = false;
   PhasePrintUiState view;
@@ -194,8 +192,11 @@ PhaseWaveform phase_waveform_from_symbol(t_symbol* waveform) {
 }
 
 void emit_phase_print_view(t_useless_taper* x) {
-  const auto& view = x->state->phase_print_ui;
-  t_atom atoms[8];
+  const auto preview = x->state->engine.liveUiSnapshot().phasePrintPreview;
+  const auto& view = preview.active ? x->state->phase_print.view : x->state->phase_print_ui;
+  t_atom atoms[11];
+  const double elapsedMs =
+      preview.active ? (static_cast<double>(preview.elapsedSamples) * 1000.0) / std::max(1, x->state->engine.sampleRate()) : 0.0;
   atom_setsym(&atoms[0], gensym(view.sourceMachineId == 'B' ? "B" : "A"));
   atom_setsym(&atoms[1], gensym(view.destinationMachineId == 'A' ? "A" : "B"));
   atom_setsym(&atoms[2], gensym(phase_waveform_name(view.waveform)));
@@ -203,8 +204,11 @@ void emit_phase_print_view(t_useless_taper* x) {
   atom_setfloat(&atoms[4], view.valueBMs);
   atom_setfloat(&atoms[5], view.cycleMs);
   atom_setfloat(&atoms[6], view.depth);
-  atom_setlong(&atoms[7], x->state->phase_print.active ? 1 : 0);
-  outlet_anything(x->snapshot_outlet, gensym("phase_print_view"), 8, atoms);
+  atom_setlong(&atoms[7], preview.active ? 1 : 0);
+  atom_setfloat(&atoms[8], elapsedMs);
+  atom_setfloat(&atoms[9], preview.readSample);
+  atom_setfloat(&atoms[10], preview.writeSample);
+  outlet_anything(x->snapshot_outlet, gensym("phase_print_view"), 11, atoms);
 }
 
 void emit_transfer_state(t_useless_taper* x) {
@@ -242,26 +246,6 @@ void emit_dual_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) 
   atom_setsym(&atoms[2], gensym(snap.dualTape.driftTargetMachineId == 'A' ? "A" : "B"));
   atom_setlong(&atoms[3], static_cast<long>(snap.dualTape.driftOffsetSamples));
   outlet_anything(x->snapshot_outlet, gensym("dual_drift"), 4, atoms);
-  const auto& phase = snap.dualTape.phase;
-  atom_setlong(&atoms[0], phase.enabled ? 1 : 0);
-  atom_setsym(&atoms[1], gensym(phase.referenceMachineId == 'B' ? "B" : "A"));
-  atom_setsym(&atoms[2], gensym(phase.targetMachineId == 'A' ? "A" : "B"));
-  atom_setlong(&atoms[3], static_cast<long>(phase.amountSamples));
-  atom_setlong(&atoms[4], static_cast<long>(phase.cycleSamples));
-  atom_setlong(&atoms[5], phase.direction);
-  const char* return_mode = "off";
-  if (phase.returnMode == PhaseReturnMode::Cycle) {
-    return_mode = "cycle";
-  } else if (phase.returnMode == PhaseReturnMode::Manual) {
-    return_mode = "manual";
-  }
-  atom_setsym(&atoms[6], gensym(return_mode));
-  atom_setlong(&atoms[7], static_cast<long>(phase.returnSamples));
-  atom_setlong(&atoms[8], static_cast<long>(phase.elapsedSamples));
-  atom_setlong(&atoms[9], phase.returning ? 1 : 0);
-  atom_setlong(&atoms[10], static_cast<long>(phase.returnElapsedSamples));
-  atom_setfloat(&atoms[11], phase.returnStartOffsetSamples);
-  outlet_anything(x->snapshot_outlet, gensym("phase"), 12, atoms);
   for (const auto& machine : snap.dualTape.machines) {
     atom_setsym(&atoms[0], gensym(machine.id == 'A' ? "A" : "B"));
     atom_setlong(&atoms[1], static_cast<long>(machine.playheadSample));
@@ -568,19 +552,6 @@ char machine_id_from_symbol(t_symbol* machine) {
   return c == 'A' || c == 'B' ? c : '\0';
 }
 
-PhaseReturnMode phase_return_mode_from_symbol(t_symbol* mode) {
-  if (mode == nullptr || mode->s_name == nullptr) {
-    return PhaseReturnMode::Off;
-  }
-  if (std::strcmp(mode->s_name, "cycle") == 0) {
-    return PhaseReturnMode::Cycle;
-  }
-  if (std::strcmp(mode->s_name, "manual") == 0) {
-    return PhaseReturnMode::Manual;
-  }
-  return PhaseReturnMode::Off;
-}
-
 int64_t ms_to_samples(const t_useless_taper* x, double milliseconds) {
   return static_cast<int64_t>(std::llround(milliseconds * static_cast<double>(x->state->engine.sampleRate()) / 1000.0));
 }
@@ -874,69 +845,53 @@ void useless_taper_machine_drift_clear(t_useless_taper* x) {
   static_cast<void>(post_result_and_snapshot(x, result, "machine_drift_clear"));
 }
 
-useless_taper::Result set_phase_from_current(t_useless_taper* x,
-                                             bool enabled,
-                                             char reference,
-                                             char target,
-                                             int64_t amount_samples,
-                                             int64_t cycle_samples,
-                                             int direction,
-                                             PhaseReturnMode return_mode,
-                                             int64_t return_samples) {
-  return x->state->engine.setPhaseProcess(
-      enabled, reference, target, amount_samples, cycle_samples, direction, return_mode, return_samples);
-}
-
-void useless_taper_phase(t_useless_taper* x, long enabled) {
-  const auto result = x->state->engine.setPhaseEnabled(enabled != 0);
-  static_cast<void>(post_result_and_snapshot(x, result, "phase"));
-}
-
-void useless_taper_phase_set(t_useless_taper* x, t_symbol*, long argc, t_atom* argv) {
-  if (argc < 8 || argv == nullptr || !atom_is_number(argv[0]) || !atom_is_symbol(argv[1]) || !atom_is_symbol(argv[2]) ||
-      !atom_is_number(argv[3]) || !atom_is_number(argv[4]) || !atom_is_number(argv[5]) || !atom_is_symbol(argv[6]) ||
-      !atom_is_number(argv[7])) {
-    object_error(reinterpret_cast<t_object*>(x),
-                 "phase_set failed: expected <enabled> <reference> <target> <amount ms> <cycle ms> <direction> <return mode> <return ms>");
-    return;
-  }
-  const bool enabled = atom_number(argv[0], 0.0) != 0.0;
-  const char reference = machine_id_from_symbol(argv[1].a_w.w_sym);
-  const char target = machine_id_from_symbol(argv[2].a_w.w_sym);
-  const double amount_ms = atom_number(argv[3], 0.0);
-  const double cycle_ms = atom_number(argv[4], 1.0);
-  const long direction = static_cast<long>(atom_number(argv[5], 1.0));
-  t_symbol* return_mode_symbol = argv[6].a_w.w_sym;
-  const double return_ms = atom_number(argv[7], 1.0);
-  const auto amount_samples = std::max<int64_t>(0, ms_to_samples(x, amount_ms));
-  const auto cycle_samples = std::max<int64_t>(1, ms_to_samples(x, cycle_ms));
-  const auto return_samples = std::max<int64_t>(1, ms_to_samples(x, return_ms));
-  const auto result = set_phase_from_current(x,
-                                             enabled,
-                                             reference,
-                                             target,
-                                             amount_samples,
-                                             cycle_samples,
-                                             direction < 0 ? -1 : 1,
-                                             phase_return_mode_from_symbol(return_mode_symbol),
-                                             return_samples);
-  static_cast<void>(post_result_and_snapshot(x, result, "phase_set"));
-}
-
-void useless_taper_phase_reset(t_useless_taper* x) {
-  const auto result = x->state->engine.phaseReset();
-  static_cast<void>(post_result_and_snapshot(x, result, "phase_reset"));
-}
-
-void useless_taper_phase_resync(t_useless_taper* x) {
-  const auto result = x->state->engine.phaseResync();
-  static_cast<void>(post_result_and_snapshot(x, result, "phase_resync"));
-}
-
 void useless_taper_phase_print(t_useless_taper* x, t_symbol*, long argc, t_atom* argv) {
+  bool hasToggleValue = false;
+  bool toggleWantsActive = true;
+  int argOffset = 0;
+  if (argc > 0 && argv != nullptr && atom_is_number(argv[0])) {
+    hasToggleValue = true;
+    toggleWantsActive = atom_number(argv[0], 0.0) != 0.0;
+    argOffset = 1;
+  }
   if (x->state->phase_print.active) {
+    if (hasToggleValue && toggleWantsActive) {
+      PhasePrintUiState view = x->state->phase_print.view;
+      if (argc - argOffset >= 2 && argv != nullptr && atom_is_symbol(argv[argOffset]) && atom_is_symbol(argv[argOffset + 1])) {
+        const char source = machine_id_from_symbol(argv[argOffset].a_w.w_sym);
+        const char destination = machine_id_from_symbol(argv[argOffset + 1].a_w.w_sym);
+        if (source == x->state->phase_print.sourceMachineId && destination == x->state->phase_print.destinationMachineId) {
+          if (argc > argOffset + 2 && atom_is_symbol(argv[argOffset + 2])) {
+            view.waveform = phase_waveform_from_symbol(argv[argOffset + 2].a_w.w_sym);
+          }
+          if (argc > argOffset + 3 && atom_is_number(argv[argOffset + 3])) {
+            view.valueAMs = atom_number(argv[argOffset + 3], view.valueAMs);
+          }
+          if (argc > argOffset + 4 && atom_is_number(argv[argOffset + 4])) {
+            view.valueBMs = atom_number(argv[argOffset + 4], view.valueBMs);
+          }
+          if (argc > argOffset + 5 && atom_is_number(argv[argOffset + 5])) {
+            view.cycleMs = std::max(1.0, atom_number(argv[argOffset + 5], view.cycleMs));
+          }
+          if (argc > argOffset + 6 && atom_is_number(argv[argOffset + 6])) {
+            view.depth = std::max(0.0, std::min(1.0, atom_number(argv[argOffset + 6], view.depth)));
+          }
+          x->state->phase_print.view = view;
+          x->state->phase_print_ui = view;
+          static_cast<void>(x->state->engine.updatePhasePrintPreview(view.waveform,
+                                                                     view.valueAMs,
+                                                                     view.valueBMs,
+                                                                     std::max<int64_t>(1, ms_to_samples(x, view.cycleMs)),
+                                                                     view.depth,
+                                                                     PhasePrintTarget::ReadSpeed));
+        }
+      }
+      emit_phase_print_view(x);
+      return;
+    }
     PhasePrintRuntimeState runtime = x->state->phase_print;
-    const int64_t elapsedFrames = std::max<int64_t>(1, x->state->audio_clock_frames - runtime.startClockFrames);
+    const int64_t elapsedFrames =
+        std::max<int64_t>(1, x->state->engine.liveUiSnapshot().phasePrintPreview.elapsedSamples);
     int64_t lengthSamples = elapsedFrames;
     if (runtime.startSample + lengthSamples > x->state->engine.tapeLengthSamples()) {
       lengthSamples = std::max<int64_t>(0, x->state->engine.tapeLengthSamples() - runtime.startSample);
@@ -957,6 +912,7 @@ void useless_taper_phase_print(t_useless_taper* x, t_symbol*, long argc, t_atom*
                                                    PhasePrintTarget::ReadSpeed,
                                                    &takeId);
     static_cast<void>(x->state->engine.setPhaseEnabled(false));
+    static_cast<void>(x->state->engine.clearPhasePrintPreview());
     static_cast<void>(x->state->engine.setMachinePlay(runtime.sourceMachineId, runtime.sourceWasPlaying));
     static_cast<void>(x->state->engine.setMachinePlay(runtime.destinationMachineId, runtime.destinationWasPlaying));
     x->state->phase_print = {};
@@ -971,13 +927,38 @@ void useless_taper_phase_print(t_useless_taper* x, t_symbol*, long argc, t_atom*
     }));
     return;
   }
+  if (hasToggleValue && !toggleWantsActive) {
+    PhasePrintUiState view = x->state->phase_print_ui;
+    if (argc - argOffset >= 2 && argv != nullptr && atom_is_symbol(argv[argOffset]) && atom_is_symbol(argv[argOffset + 1])) {
+      const char source = machine_id_from_symbol(argv[argOffset].a_w.w_sym);
+      const char destination = machine_id_from_symbol(argv[argOffset + 1].a_w.w_sym);
+      if (source != '\0' && destination != '\0' && source != destination) {
+        view.sourceMachineId = source;
+        view.destinationMachineId = destination;
+        if (argc > argOffset + 2 && atom_is_symbol(argv[argOffset + 2])) {
+          view.waveform = phase_waveform_from_symbol(argv[argOffset + 2].a_w.w_sym);
+        }
+        if (argc > argOffset + 3 && atom_is_number(argv[argOffset + 3])) {
+          view.valueAMs = atom_number(argv[argOffset + 3], view.valueAMs);
+        }
+        if (argc > argOffset + 4 && atom_is_number(argv[argOffset + 4])) {
+          view.valueBMs = atom_number(argv[argOffset + 4], view.valueBMs);
+        }
+        if (argc > argOffset + 5 && atom_is_number(argv[argOffset + 5])) {
+          view.cycleMs = std::max(1.0, atom_number(argv[argOffset + 5], view.cycleMs));
+        }
+        if (argc > argOffset + 6 && atom_is_number(argv[argOffset + 6])) {
+          view.depth = std::max(0.0, std::min(1.0, atom_number(argv[argOffset + 6], view.depth)));
+        }
+        x->state->phase_print_ui = view;
+      }
+    }
+    emit_phase_print_view(x);
+    return;
+  }
   if (is_record_busy(x->state)) {
     object_error(reinterpret_cast<t_object*>(x), "phase_print failed: stop recording first");
     return;
-  }
-  int argOffset = 0;
-  if (argc > 0 && argv != nullptr && atom_is_number(argv[0])) {
-    argOffset = 1;
   }
   if (argc - argOffset < 2 || argv == nullptr || !atom_is_symbol(argv[argOffset]) || !atom_is_symbol(argv[argOffset + 1])) {
     object_error(reinterpret_cast<t_object*>(x),
@@ -1012,19 +993,30 @@ void useless_taper_phase_print(t_useless_taper* x, t_symbol*, long argc, t_atom*
   }
   int64_t startSample = phase_print_start_sample(x, destination);
   int64_t sourceStartSample = phase_print_source_start_sample(x, source);
-  const int64_t cycleSamples = std::max<int64_t>(1, ms_to_samples(x, view.cycleMs));
   const int destinationTrack = destination_track_for_phase_print(x, destination);
   const auto& dual = x->state->engine.dualTape();
+  if (!dual.enabled) {
+    object_error(reinterpret_cast<t_object*>(x), "phase_print failed: enable Dual Tape Mode first");
+    return;
+  }
   const size_t sourceIndex = static_cast<size_t>(source == 'A' ? 0 : 1);
   const size_t destinationIndex = static_cast<size_t>(destination == 'A' ? 0 : 1);
   const bool sourceWasPlaying = dual.machines[sourceIndex].isPlaying;
   const bool destinationWasPlaying = dual.machines[destinationIndex].isPlaying;
-  const int64_t visualPhaseAmountSamples = std::max<int64_t>(1, ms_to_samples(x, 100.0 * std::abs(view.valueBMs - view.valueAMs)));
-  const auto result =
-      x->state->engine.setPhaseProcess(true, source, destination, visualPhaseAmountSamples, cycleSamples, 1, PhaseReturnMode::Off, cycleSamples);
+  const auto result = x->state->engine.setPhaseEnabled(false);
   static_cast<void>(post_result_then(x, result, "phase_print start", [&]() {
-    static_cast<void>(x->state->engine.setMachinePlay(source, true));
-    static_cast<void>(x->state->engine.setMachinePlay(destination, true));
+    const int64_t cycleSamples = std::max<int64_t>(1, ms_to_samples(x, view.cycleMs));
+    static_cast<void>(x->state->engine.beginPhasePrintPreview(source,
+                                                             destination,
+                                                             destinationTrack,
+                                                             startSample,
+                                                             sourceStartSample,
+                                                             view.waveform,
+                                                             view.valueAMs,
+                                                             view.valueBMs,
+                                                             cycleSamples,
+                                                             view.depth,
+                                                             PhasePrintTarget::ReadSpeed));
     x->state->phase_print_ui = view;
     x->state->phase_print.active = true;
     x->state->phase_print.sourceMachineId = source;
@@ -1032,7 +1024,6 @@ void useless_taper_phase_print(t_useless_taper* x, t_symbol*, long argc, t_atom*
     x->state->phase_print.destinationTrack = destinationTrack;
     x->state->phase_print.startSample = startSample;
     x->state->phase_print.sourceStartSample = sourceStartSample;
-    x->state->phase_print.startClockFrames = x->state->audio_clock_frames;
     x->state->phase_print.sourceWasPlaying = sourceWasPlaying;
     x->state->phase_print.destinationWasPlaying = destinationWasPlaying;
     x->state->phase_print.view = view;
@@ -1784,6 +1775,9 @@ void useless_taper_perform64(t_useless_taper* x,
     outs[1][i] = right;
   }
   x->state->audio_clock_frames += static_cast<int64_t>(sampleframes);
+  if (x->state->phase_print.active) {
+    x->state->engine.advancePhasePrintPreviewRealtime(static_cast<int64_t>(sampleframes));
+  }
 }
 
 void useless_taper_dsp64(t_useless_taper* x, t_object* dsp64, short*, double, long, long) {
@@ -1855,10 +1849,6 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_drift), "machine_drift", A_SYM, A_SYM, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_drift_ms), "machine_drift_ms", A_SYM, A_SYM, A_FLOAT, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_drift_clear), "machine_drift_clear", 0);
-  class_addmethod(c, reinterpret_cast<method>(useless_taper_phase), "phase", A_LONG, 0);
-  class_addmethod(c, reinterpret_cast<method>(useless_taper_phase_set), "phase_set", A_GIMME, 0);
-  class_addmethod(c, reinterpret_cast<method>(useless_taper_phase_reset), "phase_reset", 0);
-  class_addmethod(c, reinterpret_cast<method>(useless_taper_phase_resync), "phase_resync", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_phase_print), "phase_print", A_GIMME, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_loop), "machine_loop", A_SYM, A_LONG, A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_loop_toggle), "machine_loop_toggle", A_SYM, 0);

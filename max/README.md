@@ -184,18 +184,13 @@ machine_drift <target A|B> <source A|B> <offset samples>
   have elapsed; if the target loop is enabled, the target playhead wraps into the target loop
 machine_drift_clear
   clears the stored deterministic Dual Tape drift relationship
-phase <0|1>
-  diagnostic Phase Process switch for Dual Tape Mode; requires Dual Tape Mode when enabling
-phase_set <enabled 0|1> <reference A|B> <target A|B> <amount ms> <cycle ms> <direction -1|1> <return off|cycle|manual> <return ms>
-  diagnostic Phase Process setup; the target machine slips against the reference by amount over cycle time,
-  optionally returning to sync according to the return mode
-phase_reset
-  aligns the phase target to the reference and restarts phase progress
-phase_resync
-  starts a manual return-to-sync using the current Phase Process return time
-phase_print <source A|B> <destination A|B> [triangle|sine|ramp_up|ramp_down|square] [valueA ms] [valueB ms] [cycle ms] [depth 0..1] [length ms]
-  prints the source machine into the destination machine using read-offset modulation; if the destination
-  machine loop is enabled the loop range is printed, otherwise one cycle is printed from the destination playhead
+phase_print <source A|B> <destination A|B> [triangle|sine|ramp_up|ramp_down|square] [valueA speed] [valueB speed] [cycle ms] [depth 0..1] [length ms]
+  prints the source machine into the destination machine using read-speed modulation; if the destination
+  machine loop is enabled the loop range is printed, otherwise one cycle is printed from the destination playhead.
+  With a leading toggle value, 1 starts/keeps printing and 0 commits the active print. The Max UI exposes
+  waveform, valueA, valueB, cycle, depth, and A>B/B>A toggle controls for this path.
+  Active print preview is C++ snapshot state: Max forwards controls, the external advances elapsed preview
+  samples, and JSUI renders the emitted virtual read/write heads without owning phase movement.
 machine_loop <A|B> <0|1> <start> <end>
   diagnostic per-machine loop range for Dual Tape Mode
 ```

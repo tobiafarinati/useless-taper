@@ -113,6 +113,25 @@ public:
                     double depth,
                     PhasePrintTarget target,
                     int* takeIdOut);
+  Result beginPhasePrintPreview(char sourceMachineId,
+                                char destinationMachineId,
+                                int destinationTrack,
+                                int64_t startSample,
+                                int64_t sourceStartSample,
+                                PhaseWaveform waveform,
+                                double valueA,
+                                double valueB,
+                                int64_t cycleSamples,
+                                double depth,
+                                PhasePrintTarget target);
+  Result updatePhasePrintPreview(PhaseWaveform waveform,
+                                 double valueA,
+                                 double valueB,
+                                 int64_t cycleSamples,
+                                 double depth,
+                                 PhasePrintTarget target);
+  Result advancePhasePrintPreview(int64_t frames);
+  Result clearPhasePrintPreview();
   Result joinSelectedTake(int* takeIdOut);
   Result reverseSelectedTake(int* takeIdOut);
   Result applyGainToSelectedTake(float gain, int* takeIdOut);
@@ -332,6 +351,9 @@ private:
   [[nodiscard]] double wrapOrClampMachinePlayhead(const DualMachineState& machine, double sample) const;
   [[nodiscard]] bool validDualTapeState(const DualTapeState& state) const;
   [[nodiscard]] std::pair<int64_t, double> phaseSegmentForMachine(const DualMachineState& machine, int64_t maxFrames);
+  [[nodiscard]] double phasePrintPreviewModValue(const PhasePrintPreviewState& preview, int64_t sampleOffset) const;
+  [[nodiscard]] double phasePrintPreviewReadSample(const PhasePrintPreviewState& preview, int64_t elapsedSamples) const;
+  void refreshPhasePrintPreviewHeads();
   void syncPlaybackPositionToTransport();
   Result jumpByGridToStep(int steps, int64_t step);
   Result startRecordingSegment();
@@ -351,6 +373,7 @@ private:
   int64_t tapeLengthSamples_ = 0;
   Transport transport_;
   DualTapeState dualTape_;
+  PhasePrintPreviewState phasePrintPreview_;
   TransferState transfer_;
   std::array<double, 2> dualPlaybackPosition_{0.0, 0.0};
   double playbackPosition_ = 0.0;

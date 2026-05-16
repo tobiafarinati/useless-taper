@@ -143,6 +143,24 @@ struct DualTapeState {
   std::array<DualMachineState, 2> machines{DualMachineState{'A', {0, 1}}, DualMachineState{'B', {2, 3}}};
 };
 
+struct PhasePrintPreviewState {
+  bool active = false;
+  char sourceMachineId = 'A';
+  char destinationMachineId = 'B';
+  int destinationTrack = 2;
+  int64_t startSample = 0;
+  int64_t sourceStartSample = 0;
+  int64_t elapsedSamples = 0;
+  double readSample = 0.0;
+  double writeSample = 0.0;
+  PhaseWaveform waveform = PhaseWaveform::Triangle;
+  double valueA = 0.75;
+  double valueB = 1.25;
+  int64_t cycleSamples = 1;
+  double depth = 1.0;
+  PhasePrintTarget target = PhasePrintTarget::ReadSpeed;
+};
+
 struct TransferState {
   TransferMode mode = TransferMode::None;
   int targetTrack = 0;

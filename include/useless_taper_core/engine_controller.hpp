@@ -100,6 +100,26 @@ public:
                                   double depth,
                                   PhasePrintTarget target,
                                   int* takeIdOut);
+  [[nodiscard]] Result beginPhasePrintPreview(char sourceMachineId,
+                                              char destinationMachineId,
+                                              int destinationTrack,
+                                              int64_t startSample,
+                                              int64_t sourceStartSample,
+                                              PhaseWaveform waveform,
+                                              double valueA,
+                                              double valueB,
+                                              int64_t cycleSamples,
+                                              double depth,
+                                              PhasePrintTarget target);
+  [[nodiscard]] Result updatePhasePrintPreview(PhaseWaveform waveform,
+                                               double valueA,
+                                               double valueB,
+                                               int64_t cycleSamples,
+                                               double depth,
+                                               PhasePrintTarget target);
+  [[nodiscard]] Result advancePhasePrintPreview(int64_t frames);
+  void advancePhasePrintPreviewRealtime(int64_t frames);
+  [[nodiscard]] Result clearPhasePrintPreview();
   [[nodiscard]] Result importAudioToTrack(const StereoBuffer& audio,
                                           int track,
                                           int64_t startSample,

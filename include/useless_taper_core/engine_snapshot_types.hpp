@@ -28,6 +28,7 @@ struct TakeSnapshot {
 struct Snapshot {
   Transport transport;
   DualTapeState dualTape;
+  PhasePrintPreviewState phasePrintPreview;
   TransferState transfer;
   std::array<TrackMixer, kTracks> mixer;
   TapeGrid grid;
@@ -48,6 +49,7 @@ struct RecordingPreviewSnapshot {
 struct UiSnapshot {
   Transport transport;
   DualTapeState dualTape;
+  PhasePrintPreviewState phasePrintPreview;
   TransferState transfer;
   std::array<TrackMixer, kTracks> mixer;
   TapeGrid grid;

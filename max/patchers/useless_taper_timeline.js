@@ -33,23 +33,11 @@ var phasePrintView = {
   cycleMs: 8000,
   depth: 1,
   active: false,
-  startedAtMs: 0
+  elapsedMs: 0,
+  startedAtMs: 0,
+  readSample: 0,
+  writeSample: 0
 };
-var phaseProcess = {
-  enabled: false,
-  referenceMachineKey: "A",
-  targetMachineKey: "B",
-  amountSamples: 0,
-  cycleSamples: 1,
-  direction: 1,
-  returnMode: "off",
-  returnSamples: 1,
-  elapsedSamples: 0,
-  returning: false,
-  returnElapsedSamples: 0,
-  returnStartOffsetSamples: 0
-};
-var phasePreviewStartedAtMs = 0;
 var machines = {
   A: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0, tracks: [0, 1] },
   B: { playheadSample: 0, isPlaying: false, direction: 1, speed: 1, loopEnabled: false, loopStartSample: 0, loopEndSample: 0, tracks: [2, 3] }
@@ -210,34 +198,13 @@ function dual_drift(enabled, sourceMachineId, targetMachineId, offsetSamples) {
   };
   mgraphics.redraw();
 }
-function phase(enabled, referenceMachineId, targetMachineId, amountSamples, cycleSamples, direction, returnMode, returnSamples, elapsedSamples, returning, returnElapsedSamples, returnStartOffsetSamples) {
-  var referenceKey = String(referenceMachineId || "").toUpperCase();
-  var targetKey = String(targetMachineId || "").toUpperCase();
-  var mode = String(returnMode || "off").toLowerCase();
-  var isEnabled = Number(enabled) !== 0;
-  if (isEnabled && !phaseProcess.enabled) {
-    phasePreviewStartedAtMs = (new Date()).getTime();
-  }
-  if (!isEnabled) {
-    phasePreviewStartedAtMs = 0;
-  }
-  phaseProcess = {
-    enabled: isEnabled,
-    referenceMachineKey: referenceKey === "B" ? "B" : "A",
-    targetMachineKey: targetKey === "A" ? "A" : "B",
-    amountSamples: Math.max(0, Number(amountSamples) || 0),
-    cycleSamples: Math.max(1, Number(cycleSamples) || 1),
-    direction: Number(direction) < 0 ? -1 : 1,
-    returnMode: mode === "cycle" || mode === "manual" ? mode : "off",
-    returnSamples: Math.max(1, Number(returnSamples) || 1),
-    elapsedSamples: Math.max(0, Number(elapsedSamples) || 0),
-    returning: Number(returning) !== 0,
-    returnElapsedSamples: Math.max(0, Number(returnElapsedSamples) || 0),
-    returnStartOffsetSamples: Number(returnStartOffsetSamples) || 0
-  };
-  mgraphics.redraw();
+
+function phase() {
+  // Compatibility shim for older installed externals that may still emit the
+  // removed diagnostic Phase Process snapshot message.
 }
-function phase_print_view(sourceMachineId, destinationMachineId, waveform, valueAMs, valueBMs, cycleMs, depth, active) {
+
+function phase_print_view(sourceMachineId, destinationMachineId, waveform, valueAMs, valueBMs, cycleMs, depth, active, elapsedMs, readSample, writeSample) {
   var sourceKey = String(sourceMachineId || "").toUpperCase();
   var destinationKey = String(destinationMachineId || "").toUpperCase();
   var shape = String(waveform || "triangle").toLowerCase();
@@ -255,7 +222,10 @@ function phase_print_view(sourceMachineId, destinationMachineId, waveform, value
     cycleMs: Math.max(1, Number(cycleMs) || 1),
     depth: Math.max(0, Math.min(1, Number(depth) || 0)),
     active: isActive,
-    startedAtMs: startedAtMs
+    elapsedMs: Math.max(0, Number(elapsedMs) || 0),
+    startedAtMs: startedAtMs,
+    readSample: Number(readSample) || 0,
+    writeSample: Number(writeSample) || 0
   };
   mgraphics.redraw();
 }
@@ -939,7 +909,6 @@ function paint() {
     drawDualMachineLoop("A", metrics);
     drawDualMachineLoop("B", metrics);
     drawPhasePrintView(metrics);
-    drawPhaseProcess(metrics);
     drawDualMachinePlayhead("A", metrics);
     drawDualMachinePlayhead("B", metrics);
   }
@@ -949,8 +918,7 @@ function paint() {
 function drawDualMachineBar(key, bar, metrics) {
   var machineState = machines[key] || {};
   var loopColor = machineLoopColor(key);
-  var isActiveMachine = activeMachineKey === key;
-  setColor(isActiveMachine ? [loopColor[0], loopColor[1], loopColor[2], 0.14] : colors.panel);
+  setColor(colors.panel);
   fillRoundedRect(metrics.pad, bar.y, metrics.timelineX - metrics.pad - 4, bar.h, 4);
   fillRoundedRect(metrics.timelineX, bar.y, metrics.timelineW, bar.h, 4);
 
@@ -978,52 +946,13 @@ function drawDualMachineBar(key, bar, metrics) {
   }
 }
 
-function drawPhaseProcess(metrics) {
-  if (!phaseProcess.enabled) {
-    return;
-  }
-  var source = machines[phaseProcess.referenceMachineKey] || machines.A;
-  var target = machines[phaseProcess.targetMachineKey] || machines.B;
-  var referenceX = xFromSample(source.playheadSample || 0, metrics);
-  var targetX = xFromSample(target.playheadSample || 0, metrics);
-  var midY = (metrics.machineBarA.y + metrics.machineBarB.y + metrics.machineBarB.h) * 0.5;
-  var color = machineColor(phaseProcess.targetMachineKey);
-  setColor([color[0], color[1], color[2], 0.24]);
-  mgraphics.set_line_width(5);
-  mgraphics.move_to(referenceX, midY);
-  mgraphics.line_to(targetX, midY);
-  mgraphics.stroke();
-
-  setColor(color);
-  mgraphics.set_line_width(1.5);
-  mgraphics.move_to(referenceX, midY);
-  mgraphics.line_to(targetX, midY);
-  mgraphics.stroke();
-
-  var progress = phaseProcess.returning
-    ? Math.min(1, phaseProcess.returnElapsedSamples / Math.max(1, phaseProcess.returnSamples))
-    : Math.min(1, phaseProcess.elapsedSamples / Math.max(1, phaseProcess.cycleSamples));
-  var progressW = Math.max(2, metrics.timelineW * progress);
-  var y = metrics.machineBarB.y - 4;
-  setColor([color[0], color[1], color[2], 0.72]);
-  fillRoundedRect(metrics.timelineX, y, progressW, 3, 1.5);
-
-  mgraphics.select_font_face("Arial");
-  mgraphics.set_font_size(9);
-  var label = "PHASE " + phaseProcess.referenceMachineKey + ">" + phaseProcess.targetMachineKey +
-    (phaseProcess.returning ? " RETURN" : phaseProcess.direction < 0 ? " SLOW" : " FAST");
-  setColor(colors.cream);
-  mgraphics.move_to(metrics.pad + 2, metrics.machineBarB.y - 3);
-  mgraphics.show_text(label);
-}
-
 function drawPhasePrintView(metrics) {
   var color = machineColor(phasePrintView.destinationMachineKey);
+  var sourceColor = machineColor(phasePrintView.sourceMachineKey);
   var x = metrics.timelineX;
   var w = metrics.timelineW;
   var y = Math.max(metrics.pad + metrics.loopBarHeight + 1, metrics.machineBarB.y - 15);
   var h = 10;
-  var cycleMs = Math.max(1, phasePrintView.cycleMs);
   var phase = phasePrintPhase();
   var markerValue = phaseWaveValue(phasePrintView.waveform, phase);
   var markerX = x + markerValue * w;
@@ -1049,15 +978,46 @@ function drawPhasePrintView(metrics) {
   mgraphics.move_to(markerX, y - 1);
   mgraphics.line_to(markerX, y + h + 1);
   mgraphics.stroke();
+
+  if (phasePrintView.active) {
+    drawPhaseVirtualHead(phasePrintView.readSample, sourceColor, metrics, y + h + 5, "R");
+    drawPhaseVirtualHead(phasePrintView.writeSample, color, metrics, y + h + 14, "W");
+  }
+}
+
+function drawPhaseVirtualHead(sample, color, metrics, top, label) {
+  if (sample < viewStartSample || sample > viewEndSample) {
+    return;
+  }
+  var px = xFromSample(sample, metrics);
+  setColor(color);
+  mgraphics.set_line_width(1.5);
+  mgraphics.move_to(px, top);
+  mgraphics.line_to(px, metrics.lanesY + metrics.lanesH);
+  mgraphics.stroke();
+  mgraphics.select_font_face("Arial");
+  mgraphics.set_font_size(8);
+  mgraphics.move_to(px + 3, top + 6);
+  mgraphics.show_text(label);
 }
 
 function phasePrintPhase() {
-  if (!phasePrintView.active && !phaseProcess.enabled) {
+  if (!phasePrintView.active) {
     return 0;
   }
-  var startedAt = phasePrintView.active ? phasePrintView.startedAtMs : phasePreviewStartedAtMs;
-  var elapsed = (new Date()).getTime() - (startedAt || (new Date()).getTime());
+  var elapsed = phasePrintElapsedMs();
   return (elapsed % Math.max(1, phasePrintView.cycleMs)) / Math.max(1, phasePrintView.cycleMs);
+}
+
+function phasePrintElapsedMs() {
+  if (!phasePrintView.active) {
+    return 0;
+  }
+  if (phasePrintView.elapsedMs) {
+    return phasePrintView.elapsedMs;
+  }
+  var startedAt = phasePrintView.startedAtMs;
+  return (new Date()).getTime() - (startedAt || (new Date()).getTime());
 }
 
 function phaseWaveValue(waveform, phase) {

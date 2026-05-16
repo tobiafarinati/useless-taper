@@ -2,3 +2,4 @@ build/
 vendor/max-sdk/
 max/externals/*.mxo
 dist/
+.DS_Store

@@ -6,6 +6,19 @@ Start here in every new chat.
 
 Build Useless Taper.
 
+## Current Handoff
+
+Read `docs/04-projects/useless_taper_roadmap.md` first, especially `Current Handoff`.
+
+The current product state is:
+
+- Phase Print is the active Dual Tape Phase path. The old Max diagnostic Phase Process UI/messages were removed from the product Max layer.
+- C++ owns active Phase Print preview state and emits it in snapshots: elapsed samples, source read head, destination write head, target, waveform, values, cycle, and depth.
+- JSUI must only render that snapshot. It must not run its own Phase Print integration or mutate real A/B machine playheads/speeds for preview.
+- Max remains a thin interface/wiring layer. The installed Max external has been rebuilt and copied to `max/externals/useless.taper~.mxo`.
+- Current Max Phase Print controls are read-speed focused: `from` 0.75x, `to` 1.25x, `cycle ms` 8000, `depth` 1, with A>B and B>A toggle-style print controls.
+- The next required work is manual Max validation after quitting Max completely with `Cmd+Q`: A>B print, B>A print, realtime R/W preview heads, printed waveform/audio visibility, undo/redo, and save/load.
+
 The target is a tape machine with:
 
 - 4 tape tracks on one shared timeline;
@@ -436,11 +449,11 @@ cmake --build build/max
 Current result:
 
 ```text
-145/145 tests passed
+146/146 tests passed
 10/10 JS fuzz sequences passed
 85/85 C++ core smoke tests passed
-12 golden fixture cases exported
-12/12 C++ golden fixture parity cases passed
+13 golden fixture cases exported
+13/13 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
@@ -541,9 +554,9 @@ Functions/features that still need deeper functional design:
    - define A/B print operations, for example direct print A to B, direct print B to A, Phase Print A to B, Phase Print B to A, resync, or drift capture;
    - define UI grouping for two machines without turning the product into a generic four-independent-track DAW;
    - roadmap from Dual Tape v0 to vFinal is tracked in `docs/04-projects/useless_taper_roadmap.md`;
-   - implementation must start in the pure JS oracle, then golden fixtures, then C++ parity, then Max diagnostic UI.
+   - implementation must start in the pure JS oracle, then golden fixtures, then C++ parity, then thin Max UI wiring.
    - Dual Tape v0/v1 JS oracle, C++ parity, and Max diagnostics have started: opt-in mode, Machine A/B state, independent playheads/speed/direction/loop, A+B render mix, realtime playback block, snapshot/project byte state, Dual recording routed by selected T1/T2 versus T3/T4 track, machine-loop-aware record commit, C++ edit-playhead routing for grid jump/split/drop based on the last moved A/B playhead rather than only the active track, grid jump snapping to previous/next selected grid-division line instead of adding a fixed offset, Dual enable inheriting the current normal transport speed/reverse state, Dual stop/rewind semantics for global and per-machine stop, scrub preview from the active machine group, separate local/global reverse state, sync/resync, target-loop-aware saved deterministic drift offset, Dual fuzz transitions, 18 JS Dual tests, 9 C++ Dual smoke tests, 2 golden fixture parity cases, Max messages/UI for A/B control and sync/drift control, and JSUI timeline feedback/control with separate A/B playheads plus independent A/B loop bars.
-   - Dual Tape Phase Process v0 has started in the JS oracle, C++ core, and Max diagnostics: saved phase state, reference/target machine relationship, amount/cycle controls in samples or milliseconds, faster/slower slip direction, optional cycle return-to-sync, live nondestructive speed modulation, project restore normalization, segmented transport advancement across phase/return boundaries, loop-aware target advancement, 11 JS Phase tests, C++ smoke coverage, 2 golden fixture parity cases, Max `phase`/`phase_set`/`phase_reset`/`phase_resync` messages, snapshot `phase` output, and JSUI `phase` handler/timeline overlay. The first B fast/B slow/off/reset/return presentation controls were removed because they were only diagnostic and did not expose the intended Phase workflow. The roadmap now supersedes that UI with a Phase Print model: modulated source/read machine into destination/write machine, with waveform, target, value A/B, cycle, depth, and A->B/B->A print direction. The JS oracle and C++ core now have first `phasePrint` behavior for read-offset modulation, A->B/B->A direction, destination edge preservation, and undo/redo coverage; golden fixtures include simple Phase Print A->B and B->A resulting-audio parity cases. Max now exposes a first `phase_print` command plus A>B/B>A toggle presets. The current Max preset uses read-speed modulation, initially 0.75x -> 1.25x over 8 seconds, because it is more audible than read-offset modulation. Active print temporarily moves both A/B playheads for visual feedback and commits on the second toggle press. The JSUI Phase Print visualizer is now deliberately minimal: just a modulation curve and vertical marker, with no filled background or text block. Full editable Phase Print controls and JS/golden read-speed parity remain pending.
+   - Dual Tape Phase Process v0 exists in the JS oracle and C++ core: saved phase state, reference/target machine relationship, amount/cycle controls in samples or milliseconds, faster/slower slip direction, optional cycle return-to-sync, live nondestructive speed modulation, project restore normalization, segmented transport advancement across phase/return boundaries, loop-aware target advancement, 11 JS Phase tests, C++ smoke coverage, and 2 golden fixture parity cases. The old Max diagnostic `phase`/`phase_set`/`phase_reset`/`phase_resync` messages, snapshot `phase` output, JSUI `phase` overlay, and run/stop presentation controls were removed from the product Max layer because they created a second Phase workflow outside Phase Print. The roadmap now supersedes that UI with a Phase Print model: modulated source/read machine into destination/write machine, with waveform, target, value A/B, cycle, depth, and A->B/B->A print direction. The JS oracle and C++ core now have first `phasePrint` behavior for read-offset and read-speed modulation, A->B/B->A direction, destination edge preservation, and undo/redo coverage; golden fixtures include simple Phase Print A->B, B->A, and read-speed resulting-audio parity cases. Max now exposes only `phase_print` for this path, with A>B/B>A toggle controls plus shared waveform, from-speed, to-speed, cycle, and depth controls. The current Max control path uses read-speed modulation, initially 0.75x -> 1.25x over 8 seconds, because it is more audible than read-offset modulation. Active print preview is owned by C++ as snapshot state: elapsed samples, source read head, destination write head, target, waveform, values, cycle, and depth. The audio callback advances that preview state through a lightweight controller path, and JSUI only renders the emitted virtual R/W heads plus modulation curve; it no longer integrates its own Phase Print motion or mutates real machine playheads/speeds for preview. Target selection and a separate future live-preview control remain pending.
 
 15. Drift Head / Loose Heads:
    - deepen per-track or per-machine head drift, phase drift, head spread, speed spread, and stable seeds;

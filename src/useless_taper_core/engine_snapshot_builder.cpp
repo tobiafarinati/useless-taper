@@ -8,6 +8,7 @@ Snapshot Engine::snapshot() const {
   Snapshot snap;
   snap.transport = transport_;
   snap.dualTape = dualTape_;
+  snap.phasePrintPreview = phasePrintPreview_;
   snap.transfer = transfer_;
   snap.mixer = mixer_;
   snap.grid = grids_[static_cast<size_t>(transport_.activeTapeId)];
@@ -52,6 +53,7 @@ UiSnapshot Engine::uiSnapshot() const {
   UiSnapshot snap;
   snap.transport = transport_;
   snap.dualTape = dualTape_;
+  snap.phasePrintPreview = phasePrintPreview_;
   snap.transfer = transfer_;
   snap.mixer = mixer_;
   snap.grid = grids_[static_cast<size_t>(transport_.activeTapeId)];

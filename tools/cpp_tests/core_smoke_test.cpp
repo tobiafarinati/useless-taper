@@ -660,6 +660,63 @@ void testDualTapePhasePrint() {
   expect(inverse.advanceDualTransport(1).ok(), "phase print restored machine advances");
   expect(inverse.snapshot().dualTape.machines[0].playheadSample == 6,
          "phase print redo restores fractional playback position");
+
+  auto speedTarget = std::make_unique<Engine>(1000, 100);
+  const int speedSource = addSource(*speedTarget, 20);
+  expect(speedTarget->createTake(0, 0, 20, speedSource, 0, 20, &takeId).ok(), "phase print read speed source take");
+  expect(speedTarget->setDualMode(true).ok(), "phase print read speed enable dual");
+  expect(speedTarget->seekMachine('A', 0).ok(), "phase print read speed seek A");
+  expect(speedTarget->seekMachine('B', 0).ok(), "phase print read speed seek B");
+  expect(speedTarget
+             ->phasePrint('A',
+                          'B',
+                          2,
+                          0,
+                          0,
+                          4,
+                          PhaseWaveform::Triangle,
+                          0.75,
+                          1.25,
+                          4,
+                          1.0,
+                          PhasePrintTarget::ReadSpeed,
+                          &printedId)
+             .ok(),
+         "phase print read speed target");
+  rendered = speedTarget->renderTrack(2, 0, 4);
+  const std::vector<float> speedExpected{0.0f, 0.75f, 1.75f, 3.0f};
+  for (size_t i = 0; i < speedExpected.size(); ++i) {
+    expectNear(rendered.left[i], speedExpected[i], "phase print read speed rendered left");
+  }
+  expect(speedTarget
+             ->beginPhasePrintPreview('A',
+                                      'B',
+                                      2,
+                                      0,
+                                      0,
+                                      PhaseWaveform::Triangle,
+                                      0.75,
+                                      1.25,
+                                      4,
+                                      1.0,
+                                      PhasePrintTarget::ReadSpeed)
+             .ok(),
+         "phase print preview begin");
+  auto preview = speedTarget->uiSnapshot().phasePrintPreview;
+  expect(preview.active, "phase print preview active");
+  expectNear(static_cast<float>(preview.readSample), 0.0f, "phase print preview initial read");
+  expectNear(static_cast<float>(preview.writeSample), 0.0f, "phase print preview initial write");
+  expect(speedTarget->advancePhasePrintPreview(4).ok(), "phase print preview advance");
+  preview = speedTarget->uiSnapshot().phasePrintPreview;
+  expect(preview.elapsedSamples == 4, "phase print preview elapsed");
+  expectNear(static_cast<float>(preview.readSample), 4.0f, "phase print preview read speed head");
+  expectNear(static_cast<float>(preview.writeSample), 4.0f, "phase print preview write head");
+  expect(speedTarget->updatePhasePrintPreview(PhaseWaveform::RampUp, 1.0, 2.0, 4, 1.0, PhasePrintTarget::ReadSpeed).ok(),
+         "phase print preview update");
+  preview = speedTarget->uiSnapshot().phasePrintPreview;
+  expect(preview.waveform == PhaseWaveform::RampUp, "phase print preview waveform update");
+  expect(speedTarget->clearPhasePrintPreview().ok(), "phase print preview clear");
+  expect(!speedTarget->uiSnapshot().phasePrintPreview.active, "phase print preview cleared");
 }
 
 void testPlaybackBlockMatchesRenderAndAdvances() {

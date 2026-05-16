@@ -286,6 +286,40 @@ const cases = [
       renderTrack: { track: 0, startSample: 0, lengthSamples: 10, ...roundBuffer(engine.renderTrack(0, 0, 10)) },
     };
   }),
+
+  buildCase("dual_tape_phase_print_read_speed", ({ engine, addSource, addTake }) => {
+    const sourceA = addSource(32, 0);
+    addTake({ track: 0, startSample: 0, lengthSamples: 32, sourceId: sourceA });
+    engine.setDualMode(true);
+    engine.seekMachine("A", 0);
+    engine.seekMachine("B", 0);
+    engine.phasePrint({
+      sourceMachineId: "A",
+      destinationMachineId: "B",
+      startSample: 0,
+      lengthSamples: 8,
+      target: "read_speed",
+      waveform: "triangle",
+      valueA: 0.75,
+      valueB: 1.25,
+      cycleSamples: 8,
+    });
+    return {
+      phasePrint: {
+        sourceMachineId: "A",
+        destinationMachineId: "B",
+        destinationTrack: 2,
+        startSample: 0,
+        lengthSamples: 8,
+        target: "read_speed",
+        waveform: "triangle",
+        valueA: 0.75,
+        valueB: 1.25,
+        cycleSamples: 8,
+      },
+      renderTrack: { track: 2, startSample: 0, lengthSamples: 8, ...roundBuffer(engine.renderTrack(2, 0, 8)) },
+    };
+  }),
 ];
 
 const output = {
