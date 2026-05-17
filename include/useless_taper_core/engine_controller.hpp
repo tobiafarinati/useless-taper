@@ -64,6 +64,17 @@ public:
   [[nodiscard]] Result setPhaseEnabled(bool enabled);
   [[nodiscard]] Result phaseReset();
   [[nodiscard]] Result phaseResync();
+  [[nodiscard]] Result setLivePhase(bool enabled,
+                                    LivePhaseAssignment assignment,
+                                    LivePhaseTarget target,
+                                    PhaseWaveform waveform,
+                                    double valueA,
+                                    double valueB,
+                                    int64_t cycleSamples,
+                                    double depth);
+  [[nodiscard]] Result setLivePhaseEnabled(bool enabled);
+  [[nodiscard]] Result setLivePhaseAssignment(LivePhaseAssignment assignment);
+  [[nodiscard]] Result resetLivePhase();
   [[nodiscard]] Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
   [[nodiscard]] Result toggleLoop();
   [[nodiscard]] Result toggleMachineLoop(char machineId);
@@ -141,6 +152,14 @@ public:
   [[nodiscard]] Result completeTransferSelection();
   [[nodiscard]] Result completeBounceTransfer(int* takeIdOut);
   [[nodiscard]] Result startResampleTransfer(int64_t* startSampleOut);
+  [[nodiscard]] Result beginResample(int targetTrack, bool replaceOverlap = true);
+  [[nodiscard]] Result toggleResampleSourceTrack(int track);
+  [[nodiscard]] Result setResampleReadHead(double sample);
+  [[nodiscard]] Result setResampleReadSpeed(double speed);
+  [[nodiscard]] Result setResampleReadDirection(int direction);
+  [[nodiscard]] Result advanceResample(int64_t frames);
+  [[nodiscard]] Result commitResample(int* takeIdOut);
+  [[nodiscard]] Result cancelResample();
   void finishTransfer();
   [[nodiscard]] bool transferRangeValid() const { return engine_.transferRangeValid(); }
   [[nodiscard]] int64_t transferStartSample() const { return engine_.transferStartSample(); }

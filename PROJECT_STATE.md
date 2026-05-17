@@ -12,15 +12,15 @@ Read `docs/04-projects/useless_taper_roadmap.md` first, especially `Current Hand
 
 The current product state is:
 
-- Product direction changed: Phase should be a live playhead-motion modulator, not a print-only feature.
-- The Phase panel should contain only Phase controls: waveform/from/to/cycle/depth/enabled plus target assignment to Machine A, Machine B, or the single normal-mode playhead.
-- Product vocabulary should collapse Print into Resample for now. There should be one Resample button/path, not separate Print A->B and Resample A->B verbs.
-- Normal-mode Resample: choose one target track, then select source tracks. Starting Resample creates a temporary target write-head that advances at normal recording speed while the selected source tracks share a separate performable read-head.
-- During normal-mode Resample, the source read-head can be grabbed, scrubbed, slowed/sped up, reversed, and phase-modulated without changing the target write-head's timing.
-- Dual-mode Resample: choosing the target track also chooses the target machine. Source tracks may only come from one machine, never across A and B in the same resample pass.
-- Existing Phase Print code is provisional implementation material. It should be refactored toward live Phase transport behavior and the single Resample capture model rather than treated as the final product model.
-- Max remains a thin interface/wiring layer. The installed Max external has been rebuilt and copied to `max/externals/useless.taper~.mxo`.
-- Next work should implement the new Phase/Resample semantics before further Phase Print validation polish.
+- Product direction is now implemented through the JS oracle and C++ core: Phase is a live playhead/read-head modulator, Resample is the single realtime capture path, Bounce remains offline/deterministic, and Print is not a separate product verb.
+- Normal-mode Resample has first-class runtime state in JS and C++: target track/write-head, source track mask, independent source read-head, read speed/direction, elapsed samples, snapshots, cancel, and undoable commit.
+- During normal-mode Resample, source read-head speed/reverse/seek and live Phase are printed into target audio while the target write-head advances normally.
+- Dual Machine Resample has C++ and JS rules: target track determines target machine; source tracks must come from one machine only; A->B and B->A are routing cases.
+- Live Phase has JS and C++ state/API: enabled, assignment `normal|A|B`, target `read_offset|read_speed|reverse_gate`, waveform/from/to/cycle/depth/elapsed. `read_speed` and `reverse_gate` are functional; `read_offset` is represented but still needs a dedicated live application path.
+- C++ snapshots expose Resample runtime and live Phase state. C++ project bytes preserve live Phase settings in project format v6. Active Resample capture remains transient and is not serialized.
+- Existing Phase Print code remains legacy/provisional compatibility material. It should not drive new product UI.
+- Max remains a thin interface/wiring layer. The installed Max external has not yet been rebuilt/copied after the latest C++ Resample/Phase changes; run `tools/build_max_external.sh`, quit Max completely, and reopen before manual validation.
+- Next work should wire Max messages and UI to the new C++ Resample/live Phase model: one Resample button/path, Phase panel only for live modulation, source/target eligibility, and read/write head rendering from snapshots.
 
 The target is a tape machine with:
 

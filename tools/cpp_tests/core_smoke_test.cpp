@@ -16,6 +16,8 @@ using useless_taper::ErrorCode;
 using useless_taper::GridMode;
 using useless_taper::AudioBlock;
 using useless_taper::ConstAudioBlock;
+using useless_taper::LivePhaseAssignment;
+using useless_taper::LivePhaseTarget;
 using useless_taper::PhaseReturnMode;
 using useless_taper::PhasePrintTarget;
 using useless_taper::PhaseWaveform;
@@ -717,6 +719,107 @@ void testDualTapePhasePrint() {
   expect(preview.waveform == PhaseWaveform::RampUp, "phase print preview waveform update");
   expect(speedTarget->clearPhasePrintPreview().ok(), "phase print preview clear");
   expect(!speedTarget->uiSnapshot().phasePrintPreview.active, "phase print preview cleared");
+}
+
+void testLivePhaseNormalTransportAndDualIsolation() {
+  Engine normal(48000, 100);
+  expect(normal.seek(10).ok(), "live phase normal seek");
+  expect(normal.setLivePhase(true,
+                             LivePhaseAssignment::Normal,
+                             LivePhaseTarget::ReadSpeed,
+                             PhaseWaveform::Square,
+                             2.0,
+                             2.0,
+                             8,
+                             1.0)
+             .ok(),
+         "live phase normal configure");
+  expect(normal.advanceTransport(5).ok(), "live phase normal advance");
+  expect(normal.transport().playheadSample == 20, "live phase normal doubles playhead advance");
+  expect(normal.snapshot().phase.elapsedSamples == 5, "live phase normal elapsed");
+  expect(normal.setLivePhaseEnabled(false).ok(), "live phase disable");
+  expect(normal.advanceTransport(5).ok(), "live phase disabled advance");
+  expect(normal.transport().playheadSample == 25, "live phase disabled preserves playhead continuity");
+
+  Engine dual(48000, 100);
+  expect(dual.setDualMode(true).ok(), "live phase dual mode");
+  expect(dual.seekMachine('A', 10).ok(), "live phase A seek");
+  expect(dual.seekMachine('B', 10).ok(), "live phase B seek");
+  expect(dual.setMachinePlay('A', true).ok(), "live phase play A");
+  expect(dual.setMachinePlay('B', true).ok(), "live phase play B");
+  expect(dual.setLivePhase(true,
+                           LivePhaseAssignment::MachineA,
+                           LivePhaseTarget::ReadSpeed,
+                           PhaseWaveform::Square,
+                           2.0,
+                           2.0,
+                           8,
+                           1.0)
+             .ok(),
+         "live phase A configure");
+  expect(dual.advanceMachineTransport('A', 5).ok(), "live phase advance A");
+  expect(dual.advanceMachineTransport('B', 5).ok(), "live phase advance B");
+  auto snap = dual.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 20, "live phase affects A");
+  expect(snap.dualTape.machines[1].playheadSample == 15, "live phase does not affect B");
+
+  expect(dual.setLivePhase(true,
+                           LivePhaseAssignment::MachineB,
+                           LivePhaseTarget::ReverseGate,
+                           PhaseWaveform::Square,
+                           1.0,
+                           1.0,
+                           8,
+                           1.0)
+             .ok(),
+         "live phase reverse gate B configure");
+  expect(dual.resetLivePhase().ok(), "live phase reset");
+  expect(dual.advanceMachineTransport('B', 3).ok(), "live phase reverse gate B advance");
+  snap = dual.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample == 20, "reverse gate leaves A");
+  expect(snap.dualTape.machines[1].playheadSample == 12, "reverse gate flips B read direction");
+}
+
+void testLivePhaseResampleCaptureAndProjectRoundTrip() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 24);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 24, sourceId, 0, 24, &takeId).ok(), "live phase resample source");
+  expect(engine.setLivePhase(true,
+                             LivePhaseAssignment::Normal,
+                             LivePhaseTarget::ReadSpeed,
+                             PhaseWaveform::Square,
+                             2.0,
+                             2.0,
+                             8,
+                             1.0)
+             .ok(),
+         "live phase resample configure");
+  expect(engine.beginResample(1).ok(), "live phase begin resample");
+  expect(engine.toggleResampleSourceTrack(0).ok(), "live phase resample source track");
+  expect(engine.setResampleReadHead(0.0).ok(), "live phase resample read head");
+  expect(engine.advanceResample(4).ok(), "live phase advance resample");
+  auto snap = engine.snapshot();
+  expect(snap.resample.writeSample == 4.0, "live phase resample stable write head");
+  expect(snap.resample.readSample == 8.0, "live phase resample modulated read head");
+  expect(snap.resample.phaseAssigned, "live phase resample marks phase assignment");
+  int resampledId = 0;
+  expect(engine.commitResample(&resampledId).ok(), "live phase commit resample");
+  const auto rendered = engine.renderTrack(1, 0, 4);
+  expectNear(rendered.left[0], 0.0f, "live phase resample first sample");
+  expectNear(rendered.left[1], 2.0f, "live phase resample second sample");
+  expectNear(rendered.left[2], 4.0f, "live phase resample third sample");
+  expectNear(rendered.left[3], 6.0f, "live phase resample fourth sample");
+
+  const auto bytes = engine.exportProjectBytes();
+  Engine restored;
+  expect(restored.restoreProjectBytes(bytes).ok(), "live phase project restore");
+  const auto restoredPhase = restored.snapshot().phase;
+  expect(restoredPhase.enabled, "live phase restore enabled");
+  expect(restoredPhase.assignment == LivePhaseAssignment::Normal, "live phase restore assignment");
+  expect(restoredPhase.target == LivePhaseTarget::ReadSpeed, "live phase restore target");
+  expect(restoredPhase.valueA == 2.0 && restoredPhase.valueB == 2.0, "live phase restore values");
+  expect(restoredPhase.elapsedSamples == 4, "live phase restore elapsed");
 }
 
 void testPlaybackBlockMatchesRenderAndAdvances() {
@@ -1471,6 +1574,96 @@ void testBounceToTrackUsesSelectedSourcesAndReplacesTarget() {
   expect(engine.undo().ok(), "undo bounce");
   const auto undoRendered = engine.renderTrack(2, 0, 8);
   expectNear(undoRendered.left[2], 100.0f, "undo bounce restores target");
+}
+
+void testResampleRuntimePrintsIndependentReadHead() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 20);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 20, sourceId, 0, 20, &takeId).ok(), "resample source take");
+  expect(engine.seek(10).ok(), "resample seek target");
+  expect(engine.beginResample(2).ok(), "begin resample");
+  expect(engine.toggleResampleSourceTrack(0).ok(), "resample source track");
+  expect(engine.setResampleReadHead(0.0).ok(), "resample read head");
+  expect(engine.setResampleReadSpeed(2.0).ok(), "resample read speed");
+  expect(engine.advanceResample(4).ok(), "advance resample");
+  auto snap = engine.snapshot();
+  expectNear(static_cast<float>(snap.resample.writeSample), 14.0f, "resample write head advances 1x");
+  expectNear(static_cast<float>(snap.resample.readSample), 8.0f, "resample read head follows speed");
+  int resampledId = 0;
+  expect(engine.commitResample(&resampledId).ok(), "commit resample");
+  const auto rendered = engine.renderTrack(2, 10, 4);
+  expectNear(rendered.left[0], 0.0f, "resample first printed sample");
+  expectNear(rendered.left[1], 2.0f, "resample speed second sample");
+  expectNear(rendered.left[2], 4.0f, "resample speed third sample");
+  expectNear(rendered.left[3], 6.0f, "resample speed fourth sample");
+  expect(!engine.snapshot().resample.active, "resample inactive after commit");
+}
+
+void testResampleReverseSeekAndUndoPreserveTargetEdges() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 20);
+  const int oldTarget = addSource(engine, 12, 100.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 20, sourceId, 0, 20, &takeId).ok(), "resample reverse source take");
+  expect(engine.createTake(2, 8, 12, oldTarget, 0, 12, &takeId).ok(), "resample old target");
+  expect(engine.seek(10).ok(), "resample reverse target start");
+  expect(engine.beginResample(2).ok(), "begin reverse resample");
+  expect(engine.toggleResampleSourceTrack(0).ok(), "reverse resample source");
+  expect(engine.setResampleReadHead(8.0).ok(), "reverse resample read head");
+  expect(engine.setResampleReadDirection(-1).ok(), "reverse resample direction");
+  expect(engine.advanceResample(4).ok(), "advance reverse resample");
+  int resampledId = 0;
+  expect(engine.commitResample(&resampledId).ok(), "commit reverse resample");
+
+  const auto rendered = engine.renderTrack(2, 8, 8);
+  expectNear(rendered.left[0], 100.0f, "resample keeps left target edge");
+  expectNear(rendered.left[1], 101.0f, "resample keeps second left edge");
+  expectNear(rendered.left[2], 8.0f, "resample reverse first printed");
+  expectNear(rendered.left[3], 7.0f, "resample reverse second printed");
+  expectNear(rendered.left[4], 6.0f, "resample reverse third printed");
+  expectNear(rendered.left[5], 5.0f, "resample reverse fourth printed");
+  expectNear(rendered.left[6], 106.0f, "resample keeps right edge");
+  expectNear(rendered.left[7], 107.0f, "resample keeps second right edge");
+
+  expect(engine.undo().ok(), "undo resample");
+  const auto undoRendered = engine.renderTrack(2, 8, 8);
+  expectNear(undoRendered.left[0], 100.0f, "undo resample target restored first");
+  expectNear(undoRendered.left[4], 104.0f, "undo resample target restored middle");
+  expectNear(undoRendered.left[7], 107.0f, "undo resample target restored end");
+  expect(engine.redo().ok(), "redo resample");
+  const auto redoRendered = engine.renderTrack(2, 10, 4);
+  expectNear(redoRendered.left[0], 8.0f, "redo resample printed first");
+  expectNear(redoRendered.left[3], 5.0f, "redo resample printed last");
+}
+
+void testDualMachineResampleRoutingRules() {
+  Engine engine(48000, 100);
+  const int sourceA = addSource(engine, 40);
+  const int sourceB = addSource(engine, 8, 200.0f);
+  const int oldA = addSource(engine, 10, 50.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 40, sourceA, 0, 40, &takeId).ok(), "dual resample source A");
+  expect(engine.createTake(2, 0, 8, sourceB, 0, 8, &takeId).ok(), "dual resample source B");
+  expect(engine.createTake(1, 5, 10, oldA, 0, 10, &takeId).ok(), "dual resample old A target");
+  expect(engine.setDualMode(true).ok(), "dual resample dual mode");
+  expect(engine.seekMachine('A', 7).ok(), "dual resample target A seek");
+  expect(engine.seekMachine('B', 0).ok(), "dual resample source B seek");
+  expect(engine.beginResample(1).ok(), "dual begin resample A target");
+  expect(engine.snapshot().resample.targetMachineId == 'A', "dual resample target machine from track");
+  expect(engine.toggleResampleSourceTrack(2).ok(), "dual resample source B");
+  expect(engine.toggleResampleSourceTrack(0).code == ErrorCode::InvalidState, "dual resample rejects mixed sources");
+  expect(engine.advanceResample(4).ok(), "dual advance B to A");
+  int resampledId = 0;
+  expect(engine.commitResample(&resampledId).ok(), "dual commit B to A");
+  const auto rendered = engine.renderTrack(1, 5, 8);
+  expectNear(rendered.left[0], 50.0f, "dual resample keeps target left edge");
+  expectNear(rendered.left[1], 51.0f, "dual resample keeps target second edge");
+  expectNear(rendered.left[2], 200.0f, "dual resample prints B first");
+  expectNear(rendered.left[5], 203.0f, "dual resample prints B last");
+  expectNear(rendered.left[6], 56.0f, "dual resample keeps right edge");
+  expect(engine.snapshot().dualTape.activeMachineId == 'A', "dual resample activates target machine");
+  expect(engine.snapshot().dualTape.machines[0].playheadSample == 11, "dual resample advances target write head");
 }
 
 void testImportAudioToTrackCreatesTakeAndReplacesOverlap() {
@@ -2388,6 +2581,8 @@ int main() {
   testDualTapeSyncResyncAndDrift();
   testDualTapePhaseProcess();
   testDualTapePhasePrint();
+  testLivePhaseNormalTransportAndDualIsolation();
+  testLivePhaseResampleCaptureAndProjectRoundTrip();
   testPlaybackBlockMatchesRenderAndAdvances();
   testPlaybackBlockStopsAtTapeEnd();
   testPlaybackBlockLoops();
@@ -2419,6 +2614,9 @@ int main() {
   testMergeDropRendersClipboardToActiveTrack();
   testMergeDropPreservesTargetSpeedAroundPrintedSpan();
   testBounceToTrackUsesSelectedSourcesAndReplacesTarget();
+  testResampleRuntimePrintsIndependentReadHead();
+  testResampleReverseSeekAndUndoPreserveTargetEdges();
+  testDualMachineResampleRoutingRules();
   testImportAudioToTrackCreatesTakeAndReplacesOverlap();
   testImportAudioToTrackCanRefuseOverlap();
   testImportAudioToTrackUsesTenMinuteDefaultTape();
@@ -2460,6 +2658,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "85/85 C++ core smoke tests passed\n";
+  std::cout << "90/90 C++ core smoke tests passed\n";
   return 0;
 }

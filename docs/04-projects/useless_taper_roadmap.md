@@ -6,36 +6,45 @@ Purpose: implementation order for Useless Taper, a four-track tape recorder inst
 
 Status at the end of this session:
 
-- Product direction changed after review: Phase is no longer framed as a print-only operation. Phase should be a live playhead-motion modulator that can target Machine A, Machine B, or the single normal-mode playhead.
-- The Phase panel should expose only Phase controls and target assignment.
-- Product vocabulary should collapse Print into Resample for now. There should be one Resample operation; A->B/B->A behavior is a Dual-mode Resample source/target case, not a separate product verb.
-- Existing Phase Print implementation remains useful as provisional rendering/preview code, but the next design pass should refactor the concept toward live Phase transport plus the single Resample capture model.
-- The step-by-step implementation path is now tracked in `docs/04-projects/useless_taper_resample_dual_machine_guide.md`.
+- Product direction is now locked around the product-ready model:
+  `Bounce = offline deterministic render`, `Resample = realtime capture`, `Phase = live playhead/read-head modulation`, and `Print = not a separate product verb`.
+- The step-by-step implementation path is tracked in `docs/04-projects/useless_taper_resample_dual_machine_guide.md`.
+- Steps 1-6 of that guide are implemented in the JS oracle and C++ core.
+- JS oracle now owns first-class Resample runtime state with `beginResample`, source track selection, read-head seek/speed/direction, realtime simulation, commit, cancel, snapshots, undo/redo, normal-mode behavior, and Dual Machine routing rules.
+- JS oracle now owns live Phase state separate from legacy Phase Print: `enabled`, `assignment normal|A|B`, `target read_offset|read_speed|reverse_gate`, waveform/from/to/cycle/depth/elapsed. `read_speed` and `reverse_gate` are functional; `read_offset` is represented but still needs a dedicated live application path.
+- C++ core now mirrors the Resample runtime: target write-head, source read-head, source mask, target/source machine ids, read speed/direction, elapsed samples, UI snapshot state, undoable commit, cancel, edge-preserving replacement, and Dual Machine source validation.
+- C++ core now has live Phase state and controller APIs. Phase is applied to normal transport, Machine A/B transport, playback blocks, and normal-mode Resample source read-head. Project bytes now preserve live Phase settings in project format v6.
+- C++ `EngineController` exposes the new Resample and live Phase commands so Max can forward controls without owning product semantics.
+- Golden fixtures cover normal Resample, reverse Resample, source seek discontinuity, normal Phase capture by Resample, A->B Resample, and B->A edge preservation. C++ smoke tests cover Resample runtime, Dual Machine routing, Phase live playback/isolation, reverse gate, Phase capture by Resample, and Phase save/load.
+- Existing Phase Print code remains as legacy/provisional implementation material and compatibility coverage. It should not drive new product UI.
+- The Phase panel should expose only live Phase controls and assignment.
+- Product vocabulary should expose one Resample operation; A->B/B->A behavior is a Dual Machine Resample source/target case, not a separate Print operation.
 - Git ignore cleanup is active: generated `dist/`, Max externals, build outputs, vendored SDK, and `.DS_Store` are ignored; previously tracked generated/dist files are removed from the index.
 - Diagnostic Max Phase Process UI was removed from the product layer. The old Max `phase` snapshot path is intentionally gone, with a JSUI compatibility no-op for older installed externals that may still emit `phase`.
-- Phase Print was the previous active Dual Tape Phase direction: source/read machine into destination/write machine, A -> B or B -> A. This is now considered the wrong product framing for Phase.
-- JS oracle and C++ core support Phase Print read-offset and read-speed targets. The current Max UI path uses read-speed because it is audibly clearer: default `from` 0.75x, `to` 1.25x, `cycle ms` 8000, `depth` 1.
-- Active Phase Print preview is now owned by C++ snapshot state: elapsed samples, source read sample, destination write sample, target, waveform, values, cycle, and depth. JSUI must only render these values; it must not integrate its own Phase movement or mutate real A/B playheads/speeds for preview.
-- The audio callback advances Phase Print preview through a lightweight C++ controller path and does not rebuild snapshots every audio block.
-- Max Phase Print UI labels now expose the meaning of the numeric controls: source/destination direction, target speed, waveform, `from`, `to`, `cycle ms`, and `depth`.
 - JSUI Dual Machine B loop/grid path no longer draws the green filled background block; loop ranges are thin overlays.
-- Installed Max external was rebuilt and copied to `max/externals/useless.taper~.mxo`.
+- Installed Max external has not yet been rebuilt/copied after the latest C++ Resample/Phase core changes. `tools/run_all_tests.sh` builds `build/max`; before manual Max validation run `tools/build_max_external.sh`, quit Max completely, and reopen the patcher.
 
 Verification already run:
 
-- `node --check max/patchers/useless_taper_timeline.js`
 - `tools/run_all_tests.sh`
-- `cmake --build build/max`
-- `tools/build_max_external.sh`
-- `strings max/externals/useless.taper~.mxo/Contents/MacOS/useless.taper~ | rg "phase_print|phase_print_view|phase_set|phase_reset|phase_resync"` confirmed `phase_print`/`phase_print_view` are present and the old Max diagnostic phase methods are not present.
+- Current passing coverage from that command:
+  - `159/159` JS oracle tests.
+  - `10/10` JS fuzz sequences.
+  - `90/90` C++ core smoke tests.
+  - `19/19` C++ golden fixture parity cases.
+  - Max external target builds under `build/max`.
 
 Next steps, in order:
 
-1. Specify the new Phase model in the JS oracle: live waveform/from/to/cycle/depth modulation assigned to A, B, or the normal-mode playhead/read-head.
-2. Specify the unified Resample model: target write-head advances at normal recording speed while source tracks/machine are read through an independently controllable read-head.
-3. Rework the product UI plan: Phase panel for modulation only; one Resample button/path; Dual-mode source/target rules derive from selected target/source tracks.
-4. Port the agreed Phase transport behavior to C++ only after JS tests/golden fixtures lock the model.
-5. Keep the architecture rule strict: C++ owns product behavior and UI-facing durable state; Max only forwards controls and hosts UI/audio wiring; JSUI only draws snapshots plus local view math.
+1. Wire Max messages for the new C++ model:
+   `resample`, `resample_source`, `resample_read_seek`, `resample_read_speed`, `resample_read_direction`,
+   `phase_enable`, `phase_assign`, `phase_waveform`, `phase_value_a`, `phase_value_b`, `phase_cycle_ms`, and `phase_depth`.
+2. Rework the Max product UI:
+   one Resample button/path, target/source eligibility feedback, distinct source read-head and target write-head drawing,
+   Phase panel for live modulation only, and no A>B/B>A Print controls.
+3. Keep Max as a thin interface layer: Max forwards commands, C++ owns state/behavior, JSUI renders snapshots and local view math only.
+4. Run `tools/build_max_external.sh`, quit/reopen Max, then manually validate normal Resample, Dual Machine Resample, live Phase playback, Phase capture via Resample, undo/redo, save/load, and invalid source selection.
+5. After Max validation, remove or hide remaining product-facing legacy Phase Print controls/messages while keeping compatibility code only where tests still need migration coverage.
 
 ## Current Product Priorities
 
@@ -94,12 +103,26 @@ This is the product-ready direction because it avoids duplicate verbs and scales
    - [ ] Save/load UX polish: clear controls, sensible default paths, and readable error/status feedback.
    - [ ] Packaging/install validation for opening the Max package without fragile dev setup.
 
-4. Tape slot and timeline usability.
+4. Product-ready Resample / Phase direction.
+   - [x] Product decision: Bounce remains offline deterministic; Resample is the single realtime capture path; Phase is live modulation; Print is not a separate product verb.
+   - [x] JS oracle Resample runtime state and API.
+   - [x] JS tests for stable target write-head, independent source read-head speed/reverse/seek, target edge preservation, undo/redo, and Dual Machine source routing.
+   - [x] JS live Phase state and tests for normal transport, Dual A/B isolation, reverse gate, and normal Resample capture.
+   - [x] Golden fixtures for normal/reverse/seek Resample, Phase-captured Resample, A->B, and B->A.
+   - [x] C++ Resample runtime state, snapshots, controller APIs, undoable commit, cancel, normal mode, and Dual Machine routing.
+   - [x] C++ live Phase state, snapshots, controller APIs, normal transport, Machine A/B transport, playback blocks, Resample capture, and project save/load.
+   - [ ] Implement live Phase `read_offset` application path; currently represented in state/API but not yet behaviorally applied.
+   - [ ] Max external message parsing for unified Resample and live Phase.
+   - [ ] Max JSUI rendering of target write-head and source read-head from C++ snapshots.
+   - [ ] Product UI cleanup: one Resample path, Phase panel only, no product-facing Print controls.
+   - [ ] Manual Max validation for normal Resample, Dual Machine Resample, Phase playback, Phase capture, undo/redo, save/load, and invalid source selection.
+
+5. Tape slot and timeline usability.
    - [ ] Expose usable tape slot selection for the existing multi-tape core.
    - [ ] Expose tape name state where it helps the workflow.
    - [ ] Review active track, selection, clipboard, loop, zoom, and pan feedback in the Max UI.
 
-5. Analog tape modules.
+6. Analog tape modules.
    - [x] Product decision: no separate Studio/Vintage modes for now. The base machine stays clean, and analog behavior is exposed as independent on/off modules.
    - [x] Product decision: no tape presets and no main-UI per-parameter controls for analog behavior.
    - [x] Create analog tape module design doc grounded in physical tape references and licensing constraints.
@@ -116,17 +139,17 @@ This is the product-ready direction because it avoids duplicate verbs and scales
    - [ ] Implement C++/Max Noise/Wear after the core tape path is believable.
    - [ ] Manual Max validation that module state saves/loads and each toggle has the intended audible/behavioral scope.
 
-6. Chop tied to the grid.
+7. Chop tied to the grid.
    - [ ] Define C++/Max chop transport state and repeat length from active tape grid.
    - [ ] Implement Chop as performance playback behavior first, not destructive editing.
    - [ ] Max UI control for Chop with visible active state.
    - [ ] Manual Max validation while playing, looping, reversed, and at non-1x speed.
 
-7. Manual tape control.
+8. Manual tape control.
    - [ ] Rec-arm mode: record armed while tape moves manually by scrub/crank-like control.
    - [ ] Manual Max validation of recording and playback with manual tape movement.
 
-8. Loop and performance tricks.
+9. Loop and performance tricks.
    - [ ] Loop in trick.
    - [ ] Loop out trick.
    - [ ] Loop toggle trick.

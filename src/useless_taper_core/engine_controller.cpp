@@ -115,6 +115,33 @@ Result EngineController::phaseResync() {
   return runMutation([this]() { return engine_.phaseResync(); }, EngineEventKind::SnapshotRefreshed);
 }
 
+Result EngineController::setLivePhase(bool enabled,
+                                      LivePhaseAssignment assignment,
+                                      LivePhaseTarget target,
+                                      PhaseWaveform waveform,
+                                      double valueA,
+                                      double valueB,
+                                      int64_t cycleSamples,
+                                      double depth) {
+  return runMutation(
+      [this, enabled, assignment, target, waveform, valueA, valueB, cycleSamples, depth]() {
+        return engine_.setLivePhase(enabled, assignment, target, waveform, valueA, valueB, cycleSamples, depth);
+      },
+      EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::setLivePhaseEnabled(bool enabled) {
+  return runMutation([this, enabled]() { return engine_.setLivePhaseEnabled(enabled); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::setLivePhaseAssignment(LivePhaseAssignment assignment) {
+  return runMutation([this, assignment]() { return engine_.setLivePhaseAssignment(assignment); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::resetLivePhase() {
+  return runMutation([this]() { return engine_.resetLivePhase(); }, EngineEventKind::SnapshotRefreshed);
+}
+
 Result EngineController::setMachineSpeed(char machineId, double speed) {
   return runMutation([this, machineId, speed]() { return engine_.setMachineSpeed(machineId, speed); },
                      EngineEventKind::SnapshotRefreshed);
@@ -405,6 +432,40 @@ Result EngineController::completeBounceTransfer(int* takeIdOut) {
 Result EngineController::startResampleTransfer(int64_t* startSampleOut) {
   return runMutation([this, startSampleOut]() { return engine_.startResampleTransfer(startSampleOut); },
                      EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::beginResample(int targetTrack, bool replaceOverlap) {
+  return runMutation([this, targetTrack, replaceOverlap]() { return engine_.beginResample(targetTrack, replaceOverlap); },
+                     EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::toggleResampleSourceTrack(int track) {
+  return runMutation([this, track]() { return engine_.toggleResampleSourceTrack(track); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::setResampleReadHead(double sample) {
+  return runMutation([this, sample]() { return engine_.setResampleReadHead(sample); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::setResampleReadSpeed(double speed) {
+  return runMutation([this, speed]() { return engine_.setResampleReadSpeed(speed); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::setResampleReadDirection(int direction) {
+  return runMutation([this, direction]() { return engine_.setResampleReadDirection(direction); },
+                     EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::advanceResample(int64_t frames) {
+  return runMutation([this, frames]() { return engine_.advanceResample(frames); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::commitResample(int* takeIdOut) {
+  return runMutation([this, takeIdOut]() { return engine_.commitResample(takeIdOut); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::cancelResample() {
+  return runMutation([this]() { return engine_.cancelResample(); }, EngineEventKind::SnapshotRefreshed);
 }
 
 void EngineController::finishTransfer() {

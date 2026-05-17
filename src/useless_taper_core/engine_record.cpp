@@ -607,7 +607,8 @@ Result Engine::advanceTransport(int64_t frames) {
   if (frames < 0) {
     return {ErrorCode::InvalidArgument};
   }
-  const double delta = static_cast<double>(frames) * transport_.actualSpeed * static_cast<double>(transport_.direction);
+  const double phaseSpeed = dualTape_.enabled ? 1.0 : livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, frames);
+  const double delta = static_cast<double>(frames) * transport_.actualSpeed * phaseSpeed * static_cast<double>(transport_.direction);
   playbackPosition_ = wrapOrClampPlayhead(playbackPosition_ + delta);
   transport_.playheadSample = static_cast<int64_t>(std::llround(playbackPosition_));
   return {};
@@ -641,8 +642,10 @@ Result Engine::processPlaybackBlock(const AudioBlock& output) {
         output.left[i] += sample[0];
         output.right[i] += sample[1];
 
+        const LivePhaseAssignment assignment = machine.id == 'A' ? LivePhaseAssignment::MachineA : LivePhaseAssignment::MachineB;
+        const double phaseSpeed = livePhaseReadSpeedMultiplier(assignment, 1);
         const double next =
-            dualPlaybackPosition_[machineIndex] + machine.speed * static_cast<double>(machine.direction);
+            dualPlaybackPosition_[machineIndex] + machine.speed * phaseSpeed * static_cast<double>(machine.direction);
         dualPlaybackPosition_[machineIndex] = wrapOrClampMachinePlayhead(machine, next);
         machine.playheadSample = static_cast<int64_t>(std::llround(dualPlaybackPosition_[machineIndex]));
         if (!machine.loopEnabled && (next <= 0.0 || next >= static_cast<double>(tapeLengthSamples_ - 1))) {
@@ -664,7 +667,8 @@ Result Engine::processPlaybackBlock(const AudioBlock& output) {
     output.left[i] = sample[0];
     output.right[i] = sample[1];
 
-    const double delta = transport_.actualSpeed * static_cast<double>(transport_.direction);
+    const double phaseSpeed = livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, 1);
+    const double delta = transport_.actualSpeed * phaseSpeed * static_cast<double>(transport_.direction);
     const double next = playbackPosition_ + delta;
     playbackPosition_ = wrapOrClampPlayhead(next);
     transport_.playheadSample = static_cast<int64_t>(std::llround(playbackPosition_));

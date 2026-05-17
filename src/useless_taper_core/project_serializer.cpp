@@ -14,6 +14,7 @@ namespace {
 constexpr std::array<uint8_t, 8> kProjectMagic{{'U', 'T', 'P', 'R', 'J', '0', '0', '1'}};
 constexpr uint32_t kGridChunkMagic = 0x44524947u;
 constexpr uint32_t kDualChunkMagic = 0x4455414cu;
+constexpr uint32_t kLivePhaseChunkMagic = 0x48504c56u;
 
 void writeU8(std::vector<uint8_t>& bytes, uint8_t value) {
   bytes.push_back(value);
@@ -370,10 +371,57 @@ bool readDualTape(ByteReader& reader, int formatVersion, DualTapeState* dualTape
   return true;
 }
 
+void writeLivePhase(std::vector<uint8_t>& bytes, const LivePhaseState& phase) {
+  writeU8(bytes, phase.enabled ? 1 : 0);
+  writeI32(bytes, static_cast<int32_t>(phase.assignment));
+  writeI32(bytes, static_cast<int32_t>(phase.target));
+  writeI32(bytes, static_cast<int32_t>(phase.waveform));
+  writeDouble(bytes, phase.valueA);
+  writeDouble(bytes, phase.valueB);
+  writeI64(bytes, phase.cycleSamples);
+  writeDouble(bytes, phase.depth);
+  writeI64(bytes, phase.elapsedSamples);
+}
+
+bool readLivePhase(ByteReader& reader, LivePhaseState* phase) {
+  if (phase == nullptr) {
+    return false;
+  }
+  uint8_t enabled = 0;
+  int32_t assignment = 0;
+  int32_t target = 0;
+  int32_t waveform = 0;
+  if (!reader.readU8(&enabled) || !reader.readI32(&assignment) || !reader.readI32(&target) ||
+      !reader.readI32(&waveform) || !reader.readDouble(&phase->valueA) || !reader.readDouble(&phase->valueB) ||
+      !reader.readI64(&phase->cycleSamples) || !reader.readDouble(&phase->depth) ||
+      !reader.readI64(&phase->elapsedSamples)) {
+    return false;
+  }
+  phase->enabled = enabled != 0;
+  phase->assignment = static_cast<LivePhaseAssignment>(assignment);
+  phase->target = static_cast<LivePhaseTarget>(target);
+  phase->waveform = static_cast<PhaseWaveform>(waveform);
+  return true;
+}
+
 bool validGrid(const TapeGrid& grid) {
   const int mode = static_cast<int>(grid.mode);
   return std::isfinite(grid.bpm) && grid.bpm > 0.0 && grid.beatsPerBar > 0 && grid.beatUnit > 0 &&
          mode >= static_cast<int>(GridMode::Off) && mode <= static_cast<int>(GridMode::Bar);
+}
+
+bool validLivePhase(const LivePhaseState& phase) {
+  const int assignment = static_cast<int>(phase.assignment);
+  const int target = static_cast<int>(phase.target);
+  const int waveform = static_cast<int>(phase.waveform);
+  return assignment >= static_cast<int>(LivePhaseAssignment::Normal) &&
+         assignment <= static_cast<int>(LivePhaseAssignment::MachineB) &&
+         target >= static_cast<int>(LivePhaseTarget::ReadOffset) &&
+         target <= static_cast<int>(LivePhaseTarget::ReverseGate) &&
+         waveform >= static_cast<int>(PhaseWaveform::Triangle) &&
+         waveform <= static_cast<int>(PhaseWaveform::Square) &&
+         std::isfinite(phase.valueA) && std::isfinite(phase.valueB) && phase.cycleSamples > 0 &&
+         std::isfinite(phase.depth) && phase.depth >= 0.0 && phase.depth <= 1.0 && phase.elapsedSamples >= 0;
 }
 
 } // namespace
@@ -387,6 +435,7 @@ ProjectData Engine::exportProject() const {
   project.transport.isPlaying = false;
   project.transport.isRecording = false;
   project.dualTape = dualTape_;
+  project.phase = phase_;
   for (DualMachineState& machine : project.dualTape.machines) {
     machine.isPlaying = false;
   }
@@ -447,6 +496,8 @@ std::vector<uint8_t> serializeProjectBytes(const ProjectData& project) {
   }
   writeU32(bytes, kDualChunkMagic);
   writeDualTape(bytes, project.dualTape);
+  writeU32(bytes, kLivePhaseChunkMagic);
+  writeLivePhase(bytes, project.phase);
   writeU32(bytes, static_cast<uint32_t>(project.sources.size()));
   for (const ProjectSourceData& source : project.sources) {
     writeI32(bytes, source.id);
@@ -505,6 +556,9 @@ Result Engine::restoreProject(const ProjectData& project) {
     return {ErrorCode::InvalidArgument};
   }
   if (!validDualTapeState(project.dualTape)) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (!validLivePhase(project.phase)) {
     return {ErrorCode::InvalidArgument};
   }
 
@@ -586,6 +640,7 @@ Result Engine::restoreProject(const ProjectData& project) {
   transport_.isPlaying = false;
   transport_.isRecording = false;
   dualTape_ = project.dualTape;
+  phase_ = project.phase;
   syncDualMachineDirections();
   for (DualMachineState& machine : dualTape_.machines) {
     machine.isPlaying = false;
@@ -701,6 +756,17 @@ Result deserializeProjectBytes(const std::vector<uint8_t>& bytes, ProjectData* p
     if (!reader.readU32(&chunkMagic) || chunkMagic != kDualChunkMagic) {
       reader.offset = beforeDual;
     } else if (!readDualTape(reader, project.formatVersion, &project.dualTape)) {
+      return {ErrorCode::InvalidArgument};
+    }
+  }
+
+  if (reader.offset != reader.bytes.size()) {
+    const size_t beforeLivePhase = reader.offset;
+    uint32_t chunkMagic = 0;
+    if (!reader.readU32(&chunkMagic) || chunkMagic != kLivePhaseChunkMagic) {
+      reader.offset = beforeLivePhase;
+      project.phase = {};
+    } else if (!readLivePhase(reader, &project.phase)) {
       return {ErrorCode::InvalidArgument};
     }
   }

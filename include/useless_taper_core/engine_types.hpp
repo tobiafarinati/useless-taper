@@ -46,6 +46,18 @@ enum class PhasePrintTarget {
   ReadSpeed = 1,
 };
 
+enum class LivePhaseAssignment {
+  Normal = 0,
+  MachineA = 1,
+  MachineB = 2,
+};
+
+enum class LivePhaseTarget {
+  ReadOffset = 0,
+  ReadSpeed = 1,
+  ReverseGate = 2,
+};
+
 enum class ErrorCode {
   Ok,
   InvalidArgument,
@@ -159,6 +171,34 @@ struct PhasePrintPreviewState {
   int64_t cycleSamples = 1;
   double depth = 1.0;
   PhasePrintTarget target = PhasePrintTarget::ReadSpeed;
+};
+
+struct LivePhaseState {
+  bool enabled = false;
+  LivePhaseAssignment assignment = LivePhaseAssignment::Normal;
+  LivePhaseTarget target = LivePhaseTarget::ReadSpeed;
+  PhaseWaveform waveform = PhaseWaveform::Triangle;
+  double valueA = 1.0;
+  double valueB = 1.0;
+  int64_t cycleSamples = 1;
+  double depth = 1.0;
+  int64_t elapsedSamples = 0;
+};
+
+struct ResampleRuntimeState {
+  bool active = false;
+  int targetTrack = -1;
+  char targetMachineId = 0;
+  uint8_t sourceTrackMask = 0;
+  char sourceMachineId = 0;
+  double writeSample = 0.0;
+  double readSample = 0.0;
+  double readSpeed = 1.0;
+  int readDirection = 1;
+  bool phaseAssigned = false;
+  bool replaceOverlap = true;
+  double startedAtSample = 0.0;
+  int64_t elapsedSamples = 0;
 };
 
 struct TransferState {

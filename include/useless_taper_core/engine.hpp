@@ -19,6 +19,7 @@ public:
   [[nodiscard]] int64_t tapeLengthSamples() const { return tapeLengthSamples_; }
   [[nodiscard]] const Transport& transport() const { return transport_; }
   [[nodiscard]] const DualTapeState& dualTape() const { return dualTape_; }
+  [[nodiscard]] const LivePhaseState& phase() const { return phase_; }
   [[nodiscard]] const TransferState& transfer() const { return transfer_; }
 
   Result createSource(const std::vector<float>& left, const std::vector<float>& right, int* sourceIdOut);
@@ -56,6 +57,17 @@ public:
   Result setPhaseEnabled(bool enabled);
   Result phaseReset();
   Result phaseResync();
+  Result setLivePhase(bool enabled,
+                      LivePhaseAssignment assignment,
+                      LivePhaseTarget target,
+                      PhaseWaveform waveform,
+                      double valueA,
+                      double valueB,
+                      int64_t cycleSamples,
+                      double depth);
+  Result setLivePhaseEnabled(bool enabled);
+  Result setLivePhaseAssignment(LivePhaseAssignment assignment);
+  Result resetLivePhase();
   Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
   Result toggleLoop();
   Result toggleMachineLoop(char machineId);
@@ -100,6 +112,14 @@ public:
                             bool replaceOverlap,
                             int* takeIdOut);
   Result bounceToTrack(int targetTrack, uint8_t sourceTrackMask, int64_t startSample, int64_t lengthSamples, int* takeIdOut);
+  Result beginResample(int targetTrack, bool replaceOverlap = true);
+  Result toggleResampleSourceTrack(int track);
+  Result setResampleReadHead(double sample);
+  Result setResampleReadSpeed(double speed);
+  Result setResampleReadDirection(int direction);
+  Result advanceResample(int64_t frames);
+  Result commitResample(int* takeIdOut);
+  Result cancelResample();
   Result phasePrint(char sourceMachineId,
                     char destinationMachineId,
                     int destinationTrack,
@@ -351,8 +371,13 @@ private:
   [[nodiscard]] double wrapOrClampMachinePlayhead(const DualMachineState& machine, double sample) const;
   [[nodiscard]] bool validDualTapeState(const DualTapeState& state) const;
   [[nodiscard]] std::pair<int64_t, double> phaseSegmentForMachine(const DualMachineState& machine, int64_t maxFrames);
+  [[nodiscard]] double livePhaseReadSpeedMultiplier(LivePhaseAssignment assignment, int64_t frames);
   [[nodiscard]] double phasePrintPreviewModValue(const PhasePrintPreviewState& preview, int64_t sampleOffset) const;
   [[nodiscard]] double phasePrintPreviewReadSample(const PhasePrintPreviewState& preview, int64_t elapsedSamples) const;
+  [[nodiscard]] char machineIdForTrack(int track) const;
+  [[nodiscard]] bool resampleSourcesStayOnOneMachine(uint8_t sourceTrackMask, char* machineIdOut = nullptr) const;
+  [[nodiscard]] std::array<float, kChannels> readResampleSourceAt(double timelineSample) const;
+  [[nodiscard]] double advanceResampleReadSample(double sample) const;
   void refreshPhasePrintPreviewHeads();
   void syncPlaybackPositionToTransport();
   Result jumpByGridToStep(int steps, int64_t step);
@@ -373,7 +398,13 @@ private:
   int64_t tapeLengthSamples_ = 0;
   Transport transport_;
   DualTapeState dualTape_;
+  LivePhaseState phase_;
   PhasePrintPreviewState phasePrintPreview_;
+  ResampleRuntimeState resample_;
+  Transport resampleBeforeTransport_;
+  DualTapeState resampleBeforeDualTape_;
+  std::vector<float> resampleLeft_;
+  std::vector<float> resampleRight_;
   TransferState transfer_;
   std::array<double, 2> dualPlaybackPosition_{0.0, 0.0};
   double playbackPosition_ = 0.0;

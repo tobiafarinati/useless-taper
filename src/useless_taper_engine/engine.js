@@ -177,6 +177,41 @@ function defaultPhaseProcessState() {
   };
 }
 
+function defaultLivePhaseState() {
+  return {
+    enabled: false,
+    assignment: "normal",
+    target: "read_speed",
+    waveform: "triangle",
+    valueA: 1,
+    valueB: 1,
+    cycleSamples: 1,
+    depth: 1,
+    elapsedSamples: 0,
+  };
+}
+
+function defaultResampleState() {
+  return {
+    active: false,
+    targetTrack: -1,
+    targetMachineId: null,
+    sourceTrackMask: 0,
+    sourceMachineId: null,
+    writeSample: 0,
+    readSample: 0,
+    readSpeed: 1,
+    readDirection: 1,
+    phaseAssigned: false,
+    replaceOverlap: true,
+    startedAtSample: 0,
+    elapsedSamples: 0,
+    left: [],
+    right: [],
+    preCommitCheckpoint: null,
+  };
+}
+
 class UselessTaperEngine {
   constructor(options = {}) {
     this.sampleRate = options.sampleRate || DEFAULT_SAMPLE_RATE;
@@ -226,6 +261,8 @@ class UselessTaperEngine {
     this.trackState = defaultTrackState();
     this.recordControls = defaultRecordControls();
     this.dualTape = defaultDualTapeState();
+    this.phase = defaultLivePhaseState();
+    this.resample = defaultResampleState();
     this.recording = null;
     this.undoStack = [];
     this.redoStack = [];
@@ -740,6 +777,81 @@ class UselessTaperEngine {
     }, { destructive: false });
   }
 
+  setPhase(options = {}) {
+    return this.transact("set_phase", () => {
+      const next = { ...this.phase };
+      if (Object.prototype.hasOwnProperty.call(options, "enabled")) {
+        next.enabled = Boolean(options.enabled);
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "assignment")) {
+        const value = String(options.assignment || "normal");
+        if (!["normal", "A", "B"].includes(value)) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "invalid phase assignment");
+        }
+        next.assignment = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "target")) {
+        const value = String(options.target || "read_speed");
+        if (!["read_offset", "read_speed", "reverse_gate"].includes(value)) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "invalid phase target");
+        }
+        next.target = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "waveform")) {
+        const value = String(options.waveform || "triangle");
+        if (!["sine", "triangle", "ramp_up", "ramp_down", "square"].includes(value)) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "invalid phase waveform");
+        }
+        next.waveform = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "valueA")) {
+        const value = Number(options.valueA);
+        if (!Number.isFinite(value)) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase valueA must be finite");
+        next.valueA = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "valueB")) {
+        const value = Number(options.valueB);
+        if (!Number.isFinite(value)) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase valueB must be finite");
+        next.valueB = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "cycleSamples")) {
+        const value = Math.trunc(Number(options.cycleSamples));
+        if (!Number.isFinite(value) || value <= 0) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase cycle must be positive");
+        next.cycleSamples = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "cycleMs")) {
+        const value = Number(options.cycleMs);
+        if (!Number.isFinite(value) || value <= 0) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase cycle ms must be positive");
+        next.cycleSamples = Math.max(1, Math.round((value * this.sampleRate) / 1000));
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "depth")) {
+        const value = Number(options.depth);
+        if (!Number.isFinite(value)) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase depth must be finite");
+        next.depth = Math.max(0, Math.min(1, value));
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "elapsedSamples")) {
+        const value = Math.trunc(Number(options.elapsedSamples));
+        if (!Number.isFinite(value) || value < 0) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase elapsed must be non-negative");
+        next.elapsedSamples = value;
+      }
+      this.phase = next;
+      this.emit("phase_changed", {});
+      return cloneJson(this.phase);
+    }, { destructive: false });
+  }
+
+  phaseEnable(enabled) {
+    return this.setPhase({ enabled });
+  }
+
+  phaseAssign(assignment) {
+    return this.setPhase({ assignment });
+  }
+
+  phaseResetLive() {
+    return this.setPhase({ elapsedSamples: 0 });
+  }
+
   setPhaseProcess(options = {}) {
     return this.transact("set_phase_process", () => {
       const phase = this.dualTape.phase || defaultPhaseProcessState();
@@ -980,7 +1092,8 @@ class UselessTaperEngine {
       while (remaining > 0 && machine.isPlaying) {
         const segment = this.phaseSegmentForMachine(machine, remaining);
         const frames = Math.max(1, Math.min(remaining, Math.trunc(segment.frames)));
-        const effectiveSpeed = Math.max(1e-9, machine.speed + segment.speedOffset);
+        const phaseSpeed = this.livePhaseReadSpeedMultiplier(machine.id, frames);
+        const effectiveSpeed = (machine.speed + segment.speedOffset) * phaseSpeed;
         const next = machine.playheadSample + frames * machine.direction * effectiveSpeed;
         if (machine.loop.enabled) {
           machine.playheadSample = this.wrapMachineSample(machine, next);
@@ -1430,7 +1543,9 @@ class UselessTaperEngine {
   advanceTransport(sampleCount = 1) {
     return this.transact("advance_transport", () => {
       const count = Math.max(0, Math.trunc(sampleCount));
-      const speed = this.advanceTapePhysics(count);
+      const baseSpeed = this.advanceTapePhysics(count);
+      const phaseSpeed = this.dualTape.enabled ? 1 : this.livePhaseReadSpeedMultiplier("normal", count);
+      const speed = baseSpeed * phaseSpeed;
       const step = count * this.transport.direction * speed;
       const next = this.transport.playheadSample + step;
       if (this.loop.enabled) {
@@ -1814,6 +1929,201 @@ class UselessTaperEngine {
       this.selectTakeInternal(takeId);
       return takeId;
     });
+  }
+
+  beginResample(targetTrack = this.transport.activeTrack, { replaceOverlap = true, readSample = null } = {}) {
+    return this.transact("begin_resample", () => {
+      this.assertTrack(targetTrack);
+      if (this.resample && this.resample.active) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "resample is already active");
+      }
+      const targetMachine = this.dualTape.enabled ? this.machineForTrack(targetTrack) : null;
+      const start = targetMachine ? targetMachine.playheadSample : this.transport.playheadSample;
+      const read = readSample == null ? start : Number(readSample);
+      if (!Number.isFinite(read)) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "resample read head must be finite");
+      }
+      this.resample = {
+        ...defaultResampleState(),
+        active: true,
+        targetTrack: Math.trunc(targetTrack),
+        targetMachineId: targetMachine ? targetMachine.id : null,
+        writeSample: start,
+        readSample: read,
+        replaceOverlap: Boolean(replaceOverlap),
+        startedAtSample: start,
+        preCommitCheckpoint: this.captureCheckpoint("resample"),
+      };
+      this.emit("resample_changed", {});
+      return cloneJson(this.resample);
+    }, { destructive: false });
+  }
+
+  toggleResampleSourceTrack(track) {
+    return this.transact("toggle_resample_source", () => {
+      this.ensureActiveResample();
+      this.assertTrack(track);
+      const bit = 1 << track;
+      if (track === this.resample.targetTrack) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "resample source cannot be the target track");
+      }
+      const isEnabled = (this.resample.sourceTrackMask & bit) !== 0;
+      if (isEnabled) {
+        this.resample.sourceTrackMask &= ~bit;
+        if (this.resample.sourceTrackMask === 0) this.resample.sourceMachineId = null;
+      } else {
+        const sourceMachine = this.dualTape.enabled ? this.machineForTrack(track).id : null;
+        if (this.dualTape.enabled && this.resample.sourceMachineId && this.resample.sourceMachineId !== sourceMachine) {
+          throw new EngineError(ErrorCodes.INVALID_COMMAND, "resample sources cannot span machines");
+        }
+        const wasEmpty = this.resample.sourceTrackMask === 0;
+        this.resample.sourceTrackMask |= bit;
+        if (sourceMachine) {
+          this.resample.sourceMachineId = sourceMachine;
+          if (wasEmpty) {
+            const machine = this.machine(sourceMachine);
+            this.resample.readSample = machine.playheadSample;
+            this.resample.readSpeed = machine.speed;
+            this.resample.readDirection = machine.direction;
+          }
+        }
+      }
+      this.emit("resample_changed", {});
+      return cloneJson(this.resample);
+    }, { destructive: false });
+  }
+
+  setResampleReadHead(sample) {
+    return this.transact("set_resample_read_head", () => {
+      this.ensureActiveResample();
+      const value = Number(sample);
+      if (!Number.isFinite(value)) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "resample read head must be finite");
+      }
+      this.resample.readSample = this.clampToTape(value);
+      this.emit("resample_changed", {});
+      return this.resample.readSample;
+    }, { destructive: false });
+  }
+
+  setResampleReadSpeed(speed) {
+    return this.transact("set_resample_read_speed", () => {
+      this.ensureActiveResample();
+      const value = Number(speed);
+      if (!Number.isFinite(value) || value < 0) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "resample read speed must be non-negative");
+      }
+      this.resample.readSpeed = value;
+      this.emit("resample_changed", {});
+      return this.resample.readSpeed;
+    }, { destructive: false });
+  }
+
+  setResampleReadDirection(direction) {
+    return this.transact("set_resample_read_direction", () => {
+      this.ensureActiveResample();
+      const value = Number(direction);
+      if (value !== 1 && value !== -1) {
+        throw new EngineError(ErrorCodes.INVALID_COMMAND, "resample read direction must be 1 or -1");
+      }
+      this.resample.readDirection = value;
+      this.emit("resample_changed", {});
+      return this.resample.readDirection;
+    }, { destructive: false });
+  }
+
+  advanceResample(frames) {
+    return this.transact("advance_resample", () => {
+      this.ensureActiveResample();
+      const len = Math.trunc(frames);
+      if (len < 0) throw new EngineError(ErrorCodes.INVALID_COMMAND, "resample frames must be non-negative");
+      if (this.resample.sourceTrackMask === 0 && len > 0) {
+        throw new EngineError(ErrorCodes.INVALID_SELECTION, "resample needs at least one source track");
+      }
+      const tape = this.getTape(this.transport.activeTapeId);
+      if (this.resample.writeSample + len > tape.lengthSamples) {
+        throw new EngineError(ErrorCodes.INVALID_SELECTION, "resample write range exceeds tape");
+      }
+      for (let i = 0; i < len; i += 1) {
+        const frame = this.readResampleSourceAt(this.resample.readSample);
+        this.resample.left.push(frame[0]);
+        this.resample.right.push(frame[1]);
+        const phaseSpeed = this.livePhaseReadSpeedMultiplier("normal", 1);
+        this.resample.phaseAssigned = this.phase.enabled && this.phase.assignment === "normal";
+        this.resample.readSample = this.advanceResampleReadSample(
+          this.resample.readSample + this.resample.readSpeed * phaseSpeed * this.resample.readDirection
+        );
+        this.resample.writeSample += 1;
+        this.resample.elapsedSamples += 1;
+      }
+      this.emit("resample_changed", {});
+      return cloneJson(this.resample);
+    }, { destructive: false });
+  }
+
+  commitResample() {
+    const rollback = this.captureFullState();
+    try {
+      this.ensureActiveResample();
+      const rec = this.resample;
+      const len = rec.elapsedSamples;
+      if (rec.sourceTrackMask === 0) {
+        throw new EngineError(ErrorCodes.INVALID_SELECTION, "resample needs at least one source track");
+      }
+      if (len <= 0) {
+        throw new EngineError(ErrorCodes.INVALID_SELECTION, "resample length is zero");
+      }
+      const start = Math.trunc(rec.startedAtSample);
+      const end = start + len;
+      if (rec.replaceOverlap) {
+        this.removeRangeOnTrack(this.transport.activeTapeId, rec.targetTrack, start, end);
+      } else if (this.hasOverlap(this.transport.activeTapeId, rec.targetTrack, start, end)) {
+        throw new EngineError(ErrorCodes.COLLISION_BLOCKED, "resample would overlap existing take");
+      }
+      const sourceId = this.createSourceInternal({ left: rec.left, right: rec.right, type: "resample" });
+      const takeId = this.createTakeInternal({
+        tapeId: this.transport.activeTapeId,
+        track: rec.targetTrack,
+        startSample: start,
+        lengthSamples: len,
+        sourceId,
+        sourceStartSample: 0,
+        sourceLengthSamples: len,
+      });
+      if (rec.targetMachineId) {
+        const machine = this.machine(rec.targetMachineId);
+        machine.playheadSample = machine.loop.enabled ? this.wrapMachineSample(machine, end) : this.clampToTape(end);
+        this.dualTape.activeMachineId = machine.id;
+      } else {
+        this.transport.playheadSample = this.clampToTape(end);
+      }
+      const undoCheckpoint = rec.preCommitCheckpoint || this.captureCheckpoint("resample");
+      this.resample = defaultResampleState();
+      this.selectTakeInternal(takeId);
+      this.pushUndo(undoCheckpoint);
+      this.redoStack = [];
+      this.emit("resample_committed", { takeId });
+      this.emit("undo_changed", {});
+      this.validateState();
+      return takeId;
+    } catch (error) {
+      this.restoreFullState(rollback);
+      if (error instanceof EngineError) {
+        this.emitError(error.code, error.message, error.details);
+        throw error;
+      }
+      const wrapped = new EngineError(ErrorCodes.INVALID_COMMAND, error.message);
+      this.emitError(wrapped.code, wrapped.message, wrapped.details);
+      throw wrapped;
+    }
+  }
+
+  cancelResample() {
+    return this.transact("cancel_resample", () => {
+      this.ensureActiveResample();
+      this.resample = defaultResampleState();
+      this.emit("resample_changed", {});
+    }, { destructive: false });
   }
 
   phasePrint({
@@ -2500,6 +2810,56 @@ class UselessTaperEngine {
     return { left, right };
   }
 
+  resampleSourceTracks() {
+    const tracks = [];
+    const mask = this.resample ? this.resample.sourceTrackMask : 0;
+    for (let track = 0; track < TRACKS; track += 1) {
+      if ((mask & (1 << track)) !== 0) tracks.push(track);
+    }
+    return tracks;
+  }
+
+  readResampleSourceAt(sample) {
+    const leftRight = [0, 0];
+    const anySolo = this.trackState.some((track) => track.solo);
+    for (const track of this.resampleSourceTracks()) {
+      const state = this.trackState[track];
+      if (state.mute || (anySolo && !state.solo)) continue;
+      let readSample = sample;
+      if (this.dualTape.enabled && this.resample.sourceMachineId) {
+        const sourceMachine = this.machine(this.resample.sourceMachineId);
+        if (sourceMachine.loop.enabled) readSample = this.wrapMachineSample(sourceMachine, readSample);
+      } else if (this.loop.enabled) {
+        readSample = this.wrapLoopSample(this.loop, readSample);
+      }
+      const frame = this.readAtInterpolated(track, readSample);
+      const pan = panGainsLinear(state.level, state.pan);
+      leftRight[0] += frame[0] * pan.left;
+      leftRight[1] += frame[1] * pan.right;
+    }
+    return leftRight;
+  }
+
+  advanceResampleReadSample(sample) {
+    if (this.dualTape.enabled && this.resample.sourceMachineId) {
+      const machine = this.machine(this.resample.sourceMachineId);
+      return machine.loop.enabled ? this.wrapMachineSample(machine, sample) : this.clampToTape(sample);
+    }
+    return this.loop.enabled ? this.wrapLoopSample(this.loop, sample) : this.clampToTape(sample);
+  }
+
+  livePhaseReadSpeedMultiplier(assignment, frames = 1) {
+    const phase = this.phase || defaultLivePhaseState();
+    const count = Math.max(0, Math.trunc(frames));
+    if (!phase.enabled || phase.assignment !== assignment || count <= 0) return 1;
+    const value = phaseModValue(phase, phase.elapsedSamples);
+    phase.elapsedSamples += count;
+    this.phase = phase;
+    if (phase.target === "reverse_gate") return value >= 0.5 ? -1 : 1;
+    if (phase.target !== "read_speed") return 1;
+    return Math.max(0.01, Math.min(8, value));
+  }
+
   renderMachineMix(machineId, lengthSamples, options = {}) {
     const machine = this.machine(machineId);
     const len = Math.max(0, Math.trunc(lengthSamples));
@@ -2794,6 +3154,52 @@ class UselessTaperEngine {
     return this.dualTape;
   }
 
+  ensureResampleState() {
+    const current = this.resample || {};
+    this.resample = {
+      ...defaultResampleState(),
+      ...current,
+      active: Boolean(current.active),
+      targetTrack: Number.isFinite(Number(current.targetTrack)) ? Math.trunc(Number(current.targetTrack)) : -1,
+      targetMachineId: current.targetMachineId === "A" || current.targetMachineId === "B" ? current.targetMachineId : null,
+      sourceTrackMask: Number.isFinite(Number(current.sourceTrackMask)) ? Math.trunc(Number(current.sourceTrackMask)) & 0xf : 0,
+      sourceMachineId: current.sourceMachineId === "A" || current.sourceMachineId === "B" ? current.sourceMachineId : null,
+      writeSample: Number.isFinite(Number(current.writeSample)) ? Number(current.writeSample) : 0,
+      readSample: Number.isFinite(Number(current.readSample)) ? Number(current.readSample) : 0,
+      readSpeed: Number.isFinite(Number(current.readSpeed)) ? Math.max(0, Number(current.readSpeed)) : 1,
+      readDirection: current.readDirection === -1 ? -1 : 1,
+      phaseAssigned: Boolean(current.phaseAssigned),
+      replaceOverlap: current.replaceOverlap == null ? true : Boolean(current.replaceOverlap),
+      startedAtSample: Number.isFinite(Number(current.startedAtSample)) ? Number(current.startedAtSample) : 0,
+      elapsedSamples: Number.isFinite(Number(current.elapsedSamples)) ? Math.max(0, Math.trunc(Number(current.elapsedSamples))) : 0,
+      left: Array.isArray(current.left) ? current.left.slice() : [],
+      right: Array.isArray(current.right) ? current.right.slice() : [],
+      preCommitCheckpoint: current.preCommitCheckpoint || null,
+    };
+    return this.resample;
+  }
+
+  ensureLivePhaseState() {
+    const current = this.phase || {};
+    const assignment = ["normal", "A", "B"].includes(current.assignment) ? current.assignment : "normal";
+    const target = ["read_offset", "read_speed", "reverse_gate"].includes(current.target) ? current.target : "read_speed";
+    const waveform = ["sine", "triangle", "ramp_up", "ramp_down", "square"].includes(current.waveform) ? current.waveform : "triangle";
+    this.phase = {
+      ...defaultLivePhaseState(),
+      ...current,
+      enabled: Boolean(current.enabled),
+      assignment,
+      target,
+      waveform,
+      valueA: Number.isFinite(Number(current.valueA)) ? Number(current.valueA) : 1,
+      valueB: Number.isFinite(Number(current.valueB)) ? Number(current.valueB) : 1,
+      cycleSamples: Number.isFinite(Number(current.cycleSamples)) ? Math.max(1, Math.trunc(Number(current.cycleSamples))) : 1,
+      depth: Number.isFinite(Number(current.depth)) ? Math.max(0, Math.min(1, Number(current.depth))) : 1,
+      elapsedSamples: Number.isFinite(Number(current.elapsedSamples)) ? Math.max(0, Math.trunc(Number(current.elapsedSamples))) : 0,
+    };
+    return this.phase;
+  }
+
   syncRuntimeFromTape(tapeId) {
     const tape = this.ensureTapeMetadata(this.getTape(tapeId));
     this.loop = cloneJson(tape.loop);
@@ -2887,6 +3293,8 @@ class UselessTaperEngine {
 
   validateState() {
     this.ensureDualTapeState();
+    this.ensureLivePhaseState();
+    this.ensureResampleState();
     for (const source of this.sources.filter((item) => item.active)) {
       const audio = this.sourceAudio.get(source.id);
       if (!audio) {
@@ -2911,6 +3319,19 @@ class UselessTaperEngine {
     }
     if (this.recordControls.countInRemainingSamples < 0) {
       throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "count-in remaining samples must be non-negative");
+    }
+    const livePhase = this.phase || defaultLivePhaseState();
+    if (!["normal", "A", "B"].includes(livePhase.assignment)) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase assignment is invalid");
+    }
+    if (!["read_offset", "read_speed", "reverse_gate"].includes(livePhase.target)) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase target is invalid");
+    }
+    if (!Number.isFinite(livePhase.cycleSamples) || livePhase.cycleSamples <= 0) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase cycle must be positive");
+    }
+    if (!Number.isFinite(livePhase.depth) || livePhase.depth < 0 || livePhase.depth > 1) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase depth must be between 0 and 1");
     }
     const phase = this.dualTape.phase || defaultPhaseProcessState();
     if (phase.enabled && !this.dualTape.enabled) {
@@ -2949,6 +3370,25 @@ class UselessTaperEngine {
         throw new EngineError(ErrorCodes.INVALID_LOOP_RANGE, `dual machine ${id} loop start must be before loop end`);
       }
     }
+    if (this.resample.active) {
+      this.assertTrack(this.resample.targetTrack);
+      if (this.resample.sourceTrackMask & (1 << this.resample.targetTrack)) {
+        throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "resample target cannot also be a source");
+      }
+      if (this.resample.left.length !== this.resample.right.length || this.resample.left.length !== this.resample.elapsedSamples) {
+        throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "resample audio length mismatch");
+      }
+      if (this.dualTape.enabled) {
+        const targetMachineId = this.machineForTrack(this.resample.targetTrack).id;
+        if (this.resample.targetMachineId !== targetMachineId) {
+          throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "resample target machine does not match target track");
+        }
+        const sourceMachines = new Set(this.resampleSourceTracks().map((track) => this.machineForTrack(track).id));
+        if (sourceMachines.size > 1) {
+          throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "resample sources cannot span machines");
+        }
+      }
+    }
     return true;
   }
 
@@ -2981,6 +3421,12 @@ class UselessTaperEngine {
   emitError(code, message, details = {}) {
     this.errors.push({ code, message, details });
     this.emit("error", { code });
+  }
+
+  ensureActiveResample() {
+    if (!this.resample || !this.resample.active) {
+      throw new EngineError(ErrorCodes.INVALID_COMMAND, "resample is not active");
+    }
   }
 
   pushUndo(checkpoint) {
@@ -3035,6 +3481,8 @@ class UselessTaperEngine {
       trackState: cloneJson(this.trackState),
       recordControls: cloneJson(this.recordControls),
       dualTape: cloneJson(this.dualTape),
+      phase: cloneJson(this.phase),
+      resample: cloneJson(this.resample),
       recording: cloneJson(this.recording),
     };
   }
@@ -3059,6 +3507,10 @@ class UselessTaperEngine {
     this.recordControls = cloneJson(state.recordControls || defaultRecordControls());
     this.dualTape = cloneJson(state.dualTape || defaultDualTapeState());
     this.ensureDualTapeState();
+    this.phase = cloneJson(state.phase || defaultLivePhaseState());
+    this.ensureLivePhaseState();
+    this.resample = cloneJson(state.resample || defaultResampleState());
+    this.ensureResampleState();
     this.recording = cloneJson(state.recording);
   }
 
@@ -3094,6 +3546,8 @@ class UselessTaperEngine {
     return {
       transport: cloneJson(this.transport),
       dualTape: cloneJson(this.dualTape),
+      phase: cloneJson(this.phase),
+      resample: cloneJson(this.resample),
       recordControls: cloneJson(this.recordControls),
       loop: cloneJson(this.loop),
       selection: cloneJson(this.selection),

@@ -35,6 +35,7 @@ struct ProjectData {
   int64_t tapeLengthSamples = 48000 * kDefaultTapeLengthSeconds;
   Transport transport;
   DualTapeState dualTape;
+  LivePhaseState phase;
   std::array<TrackMixer, kTracks> mixer;
   std::array<TapeGrid, kMaxTapes> grids;
   std::vector<ProjectSourceData> sources;

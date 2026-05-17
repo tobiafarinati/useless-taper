@@ -607,6 +607,25 @@ test("tape physics ramps actual speed when enabled and snaps when disabled", () 
   assert.strictEqual(engine.advanceTransport(5), 117.5);
 });
 
+test("Phase live read-speed changes normal playhead motion without writing audio", () => {
+  const engine = makeEngine();
+  engine.seek(100);
+  engine.setPhase({
+    enabled: true,
+    assignment: "normal",
+    target: "read_speed",
+    waveform: "square",
+    valueA: 2,
+    valueB: 2,
+    cycleSamples: 8,
+  });
+  assert.strictEqual(engine.advanceTransport(5), 110);
+  assert.strictEqual(engine.snapshot().phase.elapsedSamples, 5);
+  engine.phaseEnable(false);
+  assert.strictEqual(engine.snapshot().transport.playheadSample, 110);
+  assert.strictEqual(engine.advanceTransport(5), 115);
+});
+
 test("scrubTo returns audio under the moved playhead", () => {
   const engine = makeEngine();
   const sid = source(engine, 20);
@@ -900,6 +919,170 @@ test("bounce can print live speed changes onto destination track", () => {
     ],
   });
   assertArrayClose(engine.renderTrack(1, 0, 6).left, [0, 1, 2, 3, 5, 7]);
+});
+
+test("Resample runtime keeps target write-head stable while source read-head follows speed", () => {
+  const engine = makeEngine();
+  const sid = source(engine, 20);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 20, sourceId: sid });
+  engine.seek(10);
+  engine.beginResample(2);
+  engine.toggleResampleSourceTrack(0);
+  engine.setResampleReadHead(0);
+  engine.setResampleReadSpeed(2);
+  engine.advanceResample(4);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.resample.writeSample, 14);
+  assert.strictEqual(snap.resample.readSample, 8);
+  const takeId = engine.commitResample();
+  assert.ok(takeId > 0);
+  assertArrayClose(engine.renderTrack(2, 10, 4).left, [0, 2, 4, 6]);
+  assert.strictEqual(engine.snapshot().resample.active, false);
+});
+
+test("Resample reverse prints source reverse without reversing target timeline", () => {
+  const engine = makeEngine();
+  const sid = source(engine, 20);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 20, sourceId: sid });
+  engine.seek(5);
+  engine.beginResample(1);
+  engine.toggleResampleSourceTrack(0);
+  engine.setResampleReadHead(8);
+  engine.setResampleReadDirection(-1);
+  engine.advanceResample(4);
+  engine.commitResample();
+  assertArrayClose(engine.renderTrack(1, 5, 4).left, [8, 7, 6, 5]);
+  assert.strictEqual(engine.snapshot().transport.playheadSample, 9);
+});
+
+test("Resample source seek during capture prints discontinuity", () => {
+  const engine = makeEngine();
+  const sid = source(engine, 20);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 20, sourceId: sid });
+  engine.beginResample(1);
+  engine.toggleResampleSourceTrack(0);
+  engine.setResampleReadHead(0);
+  engine.advanceResample(2);
+  engine.setResampleReadHead(10);
+  engine.advanceResample(3);
+  engine.commitResample();
+  assertArrayClose(engine.renderTrack(1, 0, 5).left, [0, 1, 10, 11, 12]);
+});
+
+test("Resample rejects target as source and cancel exits without mutation", () => {
+  const engine = makeEngine();
+  const sid = source(engine, 10);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 10, sourceId: sid });
+  engine.beginResample(1);
+  assert.throws(
+    () => engine.toggleResampleSourceTrack(1),
+    (err) => err.code === ErrorCodes.INVALID_COMMAND
+  );
+  engine.toggleResampleSourceTrack(0);
+  engine.advanceResample(3);
+  engine.cancelResample();
+  assert.strictEqual(engine.snapshot().resample.active, false);
+  assert.strictEqual(engine.snapshot().takes.length, 1);
+  assertArrayClose(engine.renderTrack(1, 0, 3).left, [0, 0, 0]);
+});
+
+test("Normal Resample captures Phase read-speed while target write-head stays stable", () => {
+  const engine = makeEngine();
+  const sid = source(engine, 20);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 20, sourceId: sid });
+  engine.setPhase({
+    enabled: true,
+    assignment: "normal",
+    target: "read_speed",
+    waveform: "square",
+    valueA: 2,
+    valueB: 2,
+    cycleSamples: 8,
+  });
+  engine.beginResample(1);
+  engine.toggleResampleSourceTrack(0);
+  engine.setResampleReadHead(0);
+  engine.advanceResample(4);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.resample.writeSample, 4);
+  assert.strictEqual(snap.resample.readSample, 8);
+  assert.strictEqual(snap.resample.phaseAssigned, true);
+  engine.commitResample();
+  assertArrayClose(engine.renderTrack(1, 0, 4).left, [0, 2, 4, 6]);
+});
+
+test("Resample replaces only committed target overlap and undo redo restore layouts", () => {
+  const engine = makeEngine();
+  const sid = constantSource(engine, 4, 1);
+  const old = source(engine, 12, 100);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 4, sourceId: sid });
+  engine.createTake({ track: 2, startSample: 8, lengthSamples: 12, sourceId: old });
+  engine.seek(10);
+  engine.beginResample(2);
+  engine.toggleResampleSourceTrack(0);
+  engine.setResampleReadHead(0);
+  engine.advanceResample(4);
+  engine.commitResample();
+  let takes = engine.snapshot().takes.filter((take) => take.track === 2).sort((a, b) => a.startSample - b.startSample);
+  assert.deepStrictEqual(takes.map((take) => [take.startSample, take.lengthSamples]), [[8, 2], [10, 4], [14, 6]]);
+  assertArrayClose(engine.renderTrack(2, 8, 8).left, [100, 101, 1, 1, 1, 1, 106, 107]);
+  engine.undo();
+  assertArrayClose(engine.renderTrack(2, 8, 8).left, [100, 101, 102, 103, 104, 105, 106, 107]);
+  assert.strictEqual(engine.snapshot().resample.active, false);
+  engine.redo();
+  assertArrayClose(engine.renderTrack(2, 8, 8).left, [100, 101, 1, 1, 1, 1, 106, 107]);
+});
+
+test("Dual Machine Resample derives target machine from target track and rejects mixed source machines", () => {
+  const engine = makeEngine();
+  engine.setDualMode(true);
+  engine.beginResample(3);
+  let snap = engine.snapshot();
+  assert.strictEqual(snap.resample.targetMachineId, "B");
+  engine.toggleResampleSourceTrack(0);
+  snap = engine.snapshot();
+  assert.strictEqual(snap.resample.sourceMachineId, "A");
+  assert.throws(
+    () => engine.toggleResampleSourceTrack(2),
+    (err) => err.code === ErrorCodes.INVALID_COMMAND
+  );
+});
+
+test("Dual Machine Resample captures A speed and reverse into B target track", () => {
+  const engine = makeEngine();
+  const sid = source(engine, 40);
+  engine.createTake({ track: 0, startSample: 0, lengthSamples: 40, sourceId: sid });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 10);
+  engine.seekMachine("B", 20);
+  engine.setMachineSpeed("A", 2);
+  engine.setMachineDirection("A", -1);
+  engine.beginResample(3);
+  engine.toggleResampleSourceTrack(0);
+  engine.advanceResample(4);
+  engine.commitResample();
+  assertArrayClose(engine.renderTrack(3, 20, 4).left, [10, 8, 6, 4]);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.activeMachineId, "B");
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 24);
+});
+
+test("Dual Machine B to A Resample preserves target edge material", () => {
+  const engine = makeEngine();
+  const src = constantSource(engine, 4, 3);
+  const old = source(engine, 10, 50);
+  engine.createTake({ track: 2, startSample: 0, lengthSamples: 4, sourceId: src });
+  engine.createTake({ track: 0, startSample: 5, lengthSamples: 10, sourceId: old });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 7);
+  engine.seekMachine("B", 0);
+  engine.beginResample(0);
+  engine.toggleResampleSourceTrack(2);
+  engine.advanceResample(4);
+  engine.commitResample();
+  const takes = engine.snapshot().takes.filter((take) => take.track === 0).sort((a, b) => a.startSample - b.startSample);
+  assert.deepStrictEqual(takes.map((take) => [take.startSample, take.lengthSamples]), [[5, 2], [7, 4], [11, 4]]);
+  assertArrayClose(engine.renderTrack(0, 5, 8).left, [50, 51, 3, 3, 3, 3, 56, 57]);
 });
 
 test("removeRangeOnTrack removes a whole take", () => {
@@ -1608,6 +1791,77 @@ test("Dual Tape Mode v0 advances Machine A and B playheads independently", () =>
   const snap = engine.snapshot();
   assert.strictEqual(snap.dualTape.machines.A.playheadSample, 10);
   assert.strictEqual(snap.dualTape.machines.B.playheadSample, 43);
+});
+
+test("Phase assigned to Machine A does not affect Machine B", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 10);
+  engine.seekMachine("B", 10);
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.setPhase({
+    enabled: true,
+    assignment: "A",
+    target: "read_speed",
+    waveform: "square",
+    valueA: 2,
+    valueB: 2,
+    cycleSamples: 8,
+  });
+  engine.advanceMachineTransport("A", 5);
+  engine.advanceMachineTransport("B", 5);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 20);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 15);
+  assert.strictEqual(snap.phase.elapsedSamples, 5);
+});
+
+test("Phase assigned to Machine B does not affect Machine A", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 10);
+  engine.seekMachine("B", 10);
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.setPhase({
+    enabled: true,
+    assignment: "B",
+    target: "read_speed",
+    waveform: "square",
+    valueA: 0.5,
+    valueB: 0.5,
+    cycleSamples: 8,
+  });
+  engine.advanceMachineTransport("A", 6);
+  engine.advanceMachineTransport("B", 6);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 16);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 13);
+  assert.strictEqual(snap.phase.elapsedSamples, 6);
+});
+
+test("Phase reverse_gate flips only the assigned machine read direction", () => {
+  const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setDualMode(true);
+  engine.seekMachine("A", 10);
+  engine.seekMachine("B", 10);
+  engine.playMachine("A");
+  engine.playMachine("B");
+  engine.setPhase({
+    enabled: true,
+    assignment: "B",
+    target: "reverse_gate",
+    waveform: "square",
+    valueA: 1,
+    valueB: 1,
+    cycleSamples: 8,
+  });
+  engine.advanceMachineTransport("A", 3);
+  engine.advanceMachineTransport("B", 3);
+  const snap = engine.snapshot();
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 13);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 7);
 });
 
 test("Dual Tape Mode v0 supports different machine speeds and directions", () => {

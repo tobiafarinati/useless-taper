@@ -219,6 +219,159 @@ const cases = [
     };
   }),
 
+  buildCase("resample_normal_speed", ({ engine, addSource, addTake }) => {
+    const sourceId = addSource(16, 0);
+    addTake({ track: 0, startSample: 0, lengthSamples: 16, sourceId });
+    engine.seek(4);
+    engine.beginResample(2);
+    engine.toggleResampleSourceTrack(0);
+    engine.setResampleReadHead(0);
+    engine.advanceResample(6);
+    engine.commitResample();
+    return {
+      resample: {
+        targetTrack: 2,
+        sourceTrackMask: 1,
+        startedAtSample: 4,
+        lengthSamples: 6,
+        readSpeed: 1,
+        readDirection: 1,
+      },
+      renderTrack: { track: 2, startSample: 4, lengthSamples: 6, ...roundBuffer(engine.renderTrack(2, 4, 6)) },
+    };
+  }),
+
+  buildCase("resample_reverse_source", ({ engine, addSource, addTake }) => {
+    const sourceId = addSource(16, 0);
+    addTake({ track: 0, startSample: 0, lengthSamples: 16, sourceId });
+    engine.seek(3);
+    engine.beginResample(1);
+    engine.toggleResampleSourceTrack(0);
+    engine.setResampleReadHead(8);
+    engine.setResampleReadDirection(-1);
+    engine.advanceResample(5);
+    engine.commitResample();
+    return {
+      resample: {
+        targetTrack: 1,
+        sourceTrackMask: 1,
+        startedAtSample: 3,
+        lengthSamples: 5,
+        readSpeed: 1,
+        readDirection: -1,
+      },
+      renderTrack: { track: 1, startSample: 3, lengthSamples: 5, ...roundBuffer(engine.renderTrack(1, 3, 5)) },
+    };
+  }),
+
+  buildCase("resample_source_seek_discontinuity", ({ engine, addSource, addTake }) => {
+    const sourceId = addSource(24, 0);
+    addTake({ track: 0, startSample: 0, lengthSamples: 24, sourceId });
+    engine.beginResample(1);
+    engine.toggleResampleSourceTrack(0);
+    engine.setResampleReadHead(0);
+    engine.advanceResample(3);
+    engine.setResampleReadHead(12);
+    engine.advanceResample(3);
+    engine.commitResample();
+    return {
+      resample: {
+        targetTrack: 1,
+        sourceTrackMask: 1,
+        startedAtSample: 0,
+        lengthSamples: 6,
+        discontinuityAt: 3,
+      },
+      renderTrack: { track: 1, startSample: 0, lengthSamples: 6, ...roundBuffer(engine.renderTrack(1, 0, 6)) },
+    };
+  }),
+
+  buildCase("phase_normal_resample_capture", ({ engine, addSource, addTake }) => {
+    const sourceId = addSource(24, 0);
+    addTake({ track: 0, startSample: 0, lengthSamples: 24, sourceId });
+    engine.setPhase({
+      enabled: true,
+      assignment: "normal",
+      target: "read_speed",
+      waveform: "square",
+      valueA: 2,
+      valueB: 2,
+      cycleSamples: 8,
+    });
+    engine.beginResample(1);
+    engine.toggleResampleSourceTrack(0);
+    engine.setResampleReadHead(0);
+    engine.advanceResample(6);
+    engine.commitResample();
+    return {
+      phase: {
+        assignment: "normal",
+        target: "read_speed",
+        valueA: 2,
+        valueB: 2,
+        elapsedSamples: 6,
+      },
+      resample: {
+        targetTrack: 1,
+        sourceTrackMask: 1,
+        startedAtSample: 0,
+        lengthSamples: 6,
+        phaseAssigned: true,
+      },
+      renderTrack: { track: 1, startSample: 0, lengthSamples: 6, ...roundBuffer(engine.renderTrack(1, 0, 6)) },
+    };
+  }),
+
+  buildCase("resample_dual_a_to_b", ({ engine, addSource, addTake }) => {
+    const sourceId = addSource(32, 0);
+    addTake({ track: 0, startSample: 0, lengthSamples: 32, sourceId });
+    engine.setDualMode(true);
+    engine.seekMachine("A", 10);
+    engine.seekMachine("B", 20);
+    engine.setMachineSpeed("A", 2);
+    engine.setMachineDirection("A", -1);
+    engine.beginResample(3);
+    engine.toggleResampleSourceTrack(0);
+    engine.advanceResample(4);
+    engine.commitResample();
+    return {
+      resample: {
+        targetTrack: 3,
+        targetMachineId: "B",
+        sourceTrackMask: 1,
+        sourceMachineId: "A",
+        startedAtSample: 20,
+        lengthSamples: 4,
+      },
+      renderTrack: { track: 3, startSample: 20, lengthSamples: 4, ...roundBuffer(engine.renderTrack(3, 20, 4)) },
+    };
+  }),
+
+  buildCase("resample_dual_b_to_a_edge_preserve", ({ engine, addSource, addTake }) => {
+    const sourceB = addSource(8, 200);
+    const oldA = addSource(10, 50);
+    addTake({ track: 2, startSample: 0, lengthSamples: 8, sourceId: sourceB });
+    addTake({ track: 0, startSample: 5, lengthSamples: 10, sourceId: oldA });
+    engine.setDualMode(true);
+    engine.seekMachine("A", 7);
+    engine.seekMachine("B", 0);
+    engine.beginResample(0);
+    engine.toggleResampleSourceTrack(2);
+    engine.advanceResample(4);
+    engine.commitResample();
+    return {
+      resample: {
+        targetTrack: 0,
+        targetMachineId: "A",
+        sourceTrackMask: 4,
+        sourceMachineId: "B",
+        startedAtSample: 7,
+        lengthSamples: 4,
+      },
+      renderTrack: { track: 0, startSample: 5, lengthSamples: 8, ...roundBuffer(engine.renderTrack(0, 5, 8)) },
+    };
+  }),
+
   buildCase("dual_tape_phase_print_a_to_b", ({ engine, addSource, addTake }) => {
     const sourceA = addSource(32, 0);
     const oldB = addSource(12, 900);

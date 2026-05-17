@@ -11,6 +11,28 @@ Phase = live playhead/read-head modulation
 Print = not a separate product verb for now
 ```
 
+## Current Implementation Status
+
+Completed:
+
+- Step 1 vocabulary freeze is reflected in the roadmap/product direction.
+- Step 2 Resample runtime state exists in JS and C++ snapshots.
+- Step 3 JS oracle behavior is implemented and covered by unit tests, fuzz compatibility, and golden fixtures.
+- Step 4 live Phase state/behavior is implemented in JS and covered by tests.
+- Step 5 Resample runtime is ported to C++ core and `EngineController`, with C++ smoke tests and golden parity coverage.
+- Step 6 live Phase is ported to C++ core and `EngineController`, with C++ smoke tests and project save/load coverage.
+
+Current caveats:
+
+- Live Phase `read_speed` and `reverse_gate` are behaviorally implemented. `read_offset` is represented in JS/C++ state and APIs but still needs a dedicated live application path.
+- Existing `phase_print` code remains legacy/provisional compatibility material.
+- Max product message/UI wiring has not yet been updated to the new C++ Resample/live Phase APIs.
+- The installed Max external has not yet been rebuilt/copied after the latest C++ changes; run `tools/build_max_external.sh` before manual Max validation.
+
+Next active step:
+
+- Step 7: Max Message And UI Wiring.
+
 ## Final Product Model
 
 Useless Taper should expose one realtime capture operation:
