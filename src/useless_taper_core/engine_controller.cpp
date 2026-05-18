@@ -122,10 +122,12 @@ Result EngineController::setLivePhase(bool enabled,
                                       double valueA,
                                       double valueB,
                                       int64_t cycleSamples,
+                                      LivePhaseState::SyncMode syncMode,
+                                      double rate,
                                       double depth) {
   return runMutation(
-      [this, enabled, assignment, target, waveform, valueA, valueB, cycleSamples, depth]() {
-        return engine_.setLivePhase(enabled, assignment, target, waveform, valueA, valueB, cycleSamples, depth);
+      [this, enabled, assignment, target, waveform, valueA, valueB, cycleSamples, syncMode, rate, depth]() {
+        return engine_.setLivePhase(enabled, assignment, target, waveform, valueA, valueB, cycleSamples, syncMode, rate, depth);
       },
       EngineEventKind::SnapshotRefreshed);
 }

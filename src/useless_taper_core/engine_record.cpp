@@ -40,6 +40,33 @@ float fadeGainForOffset(int64_t offset, int64_t length, int64_t fadeIn, int64_t 
   return std::max(0.0f, gain);
 }
 
+float cubicInterpolate(float y0, float y1, float y2, float y3, double t) {
+  const double t2 = t * t;
+  const double t3 = t2 * t;
+  return static_cast<float>(0.5 * ((2.0 * y1) + (-y0 + y2) * t + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * t2 +
+                                   (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * t3));
+}
+
+float readSourceCubic(const std::vector<float>& pool, int64_t sourceStartFrame, int64_t sourceLengthFrames, double sourcePosition) {
+  if (!std::isfinite(sourcePosition) || sourceLengthFrames <= 0) {
+    return 0.0f;
+  }
+  const double clamped = std::max(0.0, std::min(static_cast<double>(sourceLengthFrames - 1), sourcePosition));
+  const int64_t base = static_cast<int64_t>(std::floor(clamped));
+  const double frac = clamped - static_cast<double>(base);
+  const int64_t maxIndex = sourceLengthFrames - 1;
+  const auto valueAt = [&](int64_t relativeFrame) {
+    const int64_t clampedFrame = std::max<int64_t>(0, std::min<int64_t>(maxIndex, relativeFrame));
+    return pool[static_cast<size_t>(sourceStartFrame + clampedFrame)];
+  };
+  if (base <= 0 || base + 2 > maxIndex) {
+    const float a = valueAt(base);
+    const float b = valueAt(base + 1);
+    return a + static_cast<float>((b - a) * frac);
+  }
+  return cubicInterpolate(valueAt(base - 1), valueAt(base), valueAt(base + 1), valueAt(base + 2), frac);
+}
+
 } // namespace
 
 Result Engine::startRecord(int track, int64_t startSample) {
@@ -289,11 +316,7 @@ Result Engine::stopRecord(int* takeIdOut) {
     delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
     delta.sourceChangeCount = 1;
 
-    if (Take* take = findTake(takeId)) {
-      take->selected = true;
-      delta.takeChanges[static_cast<size_t>(delta.takeChangeCount - 1)].after = captureTakeState(takeId);
-    }
-    transport_.selectedTakeId = takeId;
+    transport_.selectedTakeId = 0;
     transport_.activeTrack = rec.track;
     delta.afterTransport = transport_;
     *takeIdOut = takeId;
@@ -582,11 +605,7 @@ Result Engine::stopRecord(int* takeIdOut) {
       take->fadeOut = std::max(take->fadeOut, fade);
     }
   }
-  if (Take* take = findTake(*takeIdOut)) {
-    take->selected = true;
-  }
-
-  transport_.selectedTakeId = *takeIdOut;
+  transport_.selectedTakeId = 0;
   transport_.activeTrack = rec.track;
 
   delta.afterTransport = transport_;
@@ -607,7 +626,7 @@ Result Engine::advanceTransport(int64_t frames) {
   if (frames < 0) {
     return {ErrorCode::InvalidArgument};
   }
-  const double phaseSpeed = dualTape_.enabled ? 1.0 : livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, frames);
+  const double phaseSpeed = dualTape_.enabled ? 1.0 : livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, playbackPosition_);
   const double delta = static_cast<double>(frames) * transport_.actualSpeed * phaseSpeed * static_cast<double>(transport_.direction);
   playbackPosition_ = wrapOrClampPlayhead(playbackPosition_ + delta);
   transport_.playheadSample = static_cast<int64_t>(std::llround(playbackPosition_));
@@ -643,7 +662,7 @@ Result Engine::processPlaybackBlock(const AudioBlock& output) {
         output.right[i] += sample[1];
 
         const LivePhaseAssignment assignment = machine.id == 'A' ? LivePhaseAssignment::MachineA : LivePhaseAssignment::MachineB;
-        const double phaseSpeed = livePhaseReadSpeedMultiplier(assignment, 1);
+        const double phaseSpeed = livePhaseReadSpeedMultiplier(assignment, dualPlaybackPosition_[machineIndex]);
         const double next =
             dualPlaybackPosition_[machineIndex] + machine.speed * phaseSpeed * static_cast<double>(machine.direction);
         dualPlaybackPosition_[machineIndex] = wrapOrClampMachinePlayhead(machine, next);
@@ -667,7 +686,7 @@ Result Engine::processPlaybackBlock(const AudioBlock& output) {
     output.left[i] = sample[0];
     output.right[i] = sample[1];
 
-    const double phaseSpeed = livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, 1);
+    const double phaseSpeed = livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, playbackPosition_);
     const double delta = transport_.actualSpeed * phaseSpeed * static_cast<double>(transport_.direction);
     const double next = playbackPosition_ + delta;
     playbackPosition_ = wrapOrClampPlayhead(next);
@@ -699,21 +718,13 @@ std::array<float, kChannels> Engine::readAt(int track, int64_t timelineSample) c
   const int64_t offsetOnTape = timelineSample - take->start;
   const double sourceRatio = static_cast<double>(take->sourceLength) / static_cast<double>(take->length);
   const double sourcePosition = static_cast<double>(take->sourceStart) + static_cast<double>(offsetOnTape) * sourceRatio;
-  const int64_t sourceFrame0 = source->startFrame + static_cast<int64_t>(std::floor(sourcePosition));
-  const int64_t sourceFrame1 = sourceFrame0 + 1;
-  if (sourceFrame0 < source->startFrame || sourceFrame0 >= source->startFrame + source->lengthFrames) {
+  if (sourcePosition < 0.0 || sourcePosition > static_cast<double>(source->lengthFrames - 1)) {
     return {0.0f, 0.0f};
   }
 
-  const double frac = sourcePosition - std::floor(sourcePosition);
-  const bool canInterpolate = sourceFrame1 < source->startFrame + source->lengthFrames;
-  const float left0 = sourcePoolLeft_[sourceFrame0];
-  const float right0 = sourcePoolRight_[sourceFrame0];
-  const float left1 = canInterpolate ? sourcePoolLeft_[sourceFrame1] : left0;
-  const float right1 = canInterpolate ? sourcePoolRight_[sourceFrame1] : right0;
   const float fadeGain = fadeGainForOffset(offsetOnTape, take->length, take->fadeIn, take->fadeOut);
-  const float left = (left0 + static_cast<float>((left1 - left0) * frac)) * fadeGain;
-  const float right = (right0 + static_cast<float>((right1 - right0) * frac)) * fadeGain;
+  const float left = readSourceCubic(sourcePoolLeft_, source->startFrame, source->lengthFrames, sourcePosition) * fadeGain;
+  const float right = readSourceCubic(sourcePoolRight_, source->startFrame, source->lengthFrames, sourcePosition) * fadeGain;
   return applyPan(left * take->gain, right * take->gain, take->pan);
 }
 
@@ -763,22 +774,14 @@ std::array<float, kChannels> Engine::readAtInterpolated(int track, double timeli
   const double offsetOnTape = timelineSample - static_cast<double>(take->start);
   const double sourceRatio = static_cast<double>(take->sourceLength) / static_cast<double>(take->length);
   const double sourcePosition = static_cast<double>(take->sourceStart) + offsetOnTape * sourceRatio;
-  const int64_t sourceFrame0 = source->startFrame + static_cast<int64_t>(std::floor(sourcePosition));
-  const int64_t sourceFrame1 = sourceFrame0 + 1;
-  if (sourceFrame0 < source->startFrame || sourceFrame0 >= source->startFrame + source->lengthFrames) {
+  if (sourcePosition < 0.0 || sourcePosition > static_cast<double>(source->lengthFrames - 1)) {
     return {0.0f, 0.0f};
   }
 
-  const double frac = sourcePosition - std::floor(sourcePosition);
-  const bool canInterpolate = sourceFrame1 < source->startFrame + source->lengthFrames;
-  const float left0 = sourcePoolLeft_[sourceFrame0];
-  const float right0 = sourcePoolRight_[sourceFrame0];
-  const float left1 = canInterpolate ? sourcePoolLeft_[sourceFrame1] : left0;
-  const float right1 = canInterpolate ? sourcePoolRight_[sourceFrame1] : right0;
   const int64_t fadeOffset = static_cast<int64_t>(std::floor(offsetOnTape));
   const float fadeGain = fadeGainForOffset(fadeOffset, take->length, take->fadeIn, take->fadeOut);
-  const float left = (left0 + static_cast<float>((left1 - left0) * frac)) * fadeGain;
-  const float right = (right0 + static_cast<float>((right1 - right0) * frac)) * fadeGain;
+  const float left = readSourceCubic(sourcePoolLeft_, source->startFrame, source->lengthFrames, sourcePosition) * fadeGain;
+  const float right = readSourceCubic(sourcePoolRight_, source->startFrame, source->lengthFrames, sourcePosition) * fadeGain;
   return applyPan(left * take->gain, right * take->gain, take->pan);
 }
 

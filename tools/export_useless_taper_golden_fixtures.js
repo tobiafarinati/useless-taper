@@ -309,7 +309,6 @@ const cases = [
         target: "read_speed",
         valueA: 2,
         valueB: 2,
-        elapsedSamples: 6,
       },
       resample: {
         targetTrack: 1,

@@ -85,6 +85,15 @@ commands to C++.
 
 Do not hide durable product behavior inside `.maxpat` patch wiring.
 
+Engineering quality rule:
+
+```text
+Do not ship "toppa" fixes for core behavior. When a symptom points to a weak model, solve the model at the
+right layer even if it requires refactoring a larger subsystem. Short smoothing/crossfade guards are allowed
+only when they are an explicit part of the product behavior or a documented numerical safety boundary, not as
+a substitute for correct transport, resampling, or state design.
+```
+
 Max external verification rule:
 
 ```text

@@ -609,6 +609,17 @@ test("tape physics ramps actual speed when enabled and snaps when disabled", () 
 
 test("Phase live read-speed changes normal playhead motion without writing audio", () => {
   const engine = makeEngine();
+  engine.setPhase({
+    enabled: true,
+    assignment: "normal",
+    target: "read_speed",
+    waveform: "sine",
+    valueA: 1,
+    valueB: 1,
+    syncMode: "free",
+    rate: 4,
+  });
+  assert.strictEqual(engine.snapshot().phase.cycleSamples, engine.snapshot().tapes[0].lengthSamples / 4);
   engine.seek(100);
   engine.setPhase({
     enabled: true,
@@ -620,7 +631,6 @@ test("Phase live read-speed changes normal playhead motion without writing audio
     cycleSamples: 8,
   });
   assert.strictEqual(engine.advanceTransport(5), 110);
-  assert.strictEqual(engine.snapshot().phase.elapsedSamples, 5);
   engine.phaseEnable(false);
   assert.strictEqual(engine.snapshot().transport.playheadSample, 110);
   assert.strictEqual(engine.advanceTransport(5), 115);
@@ -1814,7 +1824,6 @@ test("Phase assigned to Machine A does not affect Machine B", () => {
   const snap = engine.snapshot();
   assert.strictEqual(snap.dualTape.machines.A.playheadSample, 20);
   assert.strictEqual(snap.dualTape.machines.B.playheadSample, 15);
-  assert.strictEqual(snap.phase.elapsedSamples, 5);
 });
 
 test("Phase assigned to Machine B does not affect Machine A", () => {
@@ -1838,30 +1847,15 @@ test("Phase assigned to Machine B does not affect Machine A", () => {
   const snap = engine.snapshot();
   assert.strictEqual(snap.dualTape.machines.A.playheadSample, 16);
   assert.strictEqual(snap.dualTape.machines.B.playheadSample, 13);
-  assert.strictEqual(snap.phase.elapsedSamples, 6);
 });
 
-test("Phase reverse_gate flips only the assigned machine read direction", () => {
+test("Phase target is speed in normal and allows drift only for dual assignments", () => {
   const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
+  engine.setPhase({ enabled: true, assignment: "normal", target: "drift" });
+  assert.strictEqual(engine.snapshot().phase.target, "read_speed");
   engine.setDualMode(true);
-  engine.seekMachine("A", 10);
-  engine.seekMachine("B", 10);
-  engine.playMachine("A");
-  engine.playMachine("B");
-  engine.setPhase({
-    enabled: true,
-    assignment: "B",
-    target: "reverse_gate",
-    waveform: "square",
-    valueA: 1,
-    valueB: 1,
-    cycleSamples: 8,
-  });
-  engine.advanceMachineTransport("A", 3);
-  engine.advanceMachineTransport("B", 3);
-  const snap = engine.snapshot();
-  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 13);
-  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 7);
+  engine.setPhase({ enabled: true, assignment: "B", target: "drift" });
+  assert.strictEqual(engine.snapshot().phase.target, "drift");
 });
 
 test("Dual Tape Mode v0 supports different machine speeds and directions", () => {

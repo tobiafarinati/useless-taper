@@ -38,6 +38,30 @@ function sampleArrayAt(values, position) {
   return Object.is(value, -0) ? 0 : value;
 }
 
+function cubicInterpolate(y0, y1, y2, y3, t) {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return 0.5 * ((2 * y1) + (-y0 + y2) * t + (2 * y0 - 5 * y1 + 4 * y2 - y3) * t2 + (-y0 + 3 * y1 - 3 * y2 + y3) * t3);
+}
+
+function sampleArrayAtCubic(values, position) {
+  if (values.length <= 0) return 0;
+  if (position <= 0) return Object.is(values[0], -0) ? 0 : values[0];
+  if (position >= values.length - 1) return Object.is(values[values.length - 1], -0) ? 0 : values[values.length - 1];
+  const base = Math.floor(position);
+  const frac = position - base;
+  const valueAt = (index) => {
+    const clamped = Math.max(0, Math.min(values.length - 1, index));
+    return values[clamped];
+  };
+  if (base <= 0 || base + 2 > values.length - 1) {
+    const value = valueAt(base) + (valueAt(base + 1) - valueAt(base)) * frac;
+    return Object.is(value, -0) ? 0 : value;
+  }
+  const value = cubicInterpolate(valueAt(base - 1), valueAt(base), valueAt(base + 1), valueAt(base + 2), frac);
+  return Object.is(value, -0) ? 0 : value;
+}
+
 function resampleArray(values, length) {
   if (length <= 0) return [];
   if (values.length === length) return values.slice();
@@ -84,7 +108,7 @@ function phaseWaveformUnit(waveform, phase) {
   }
 }
 
-function phaseModValue({ waveform, valueA, valueB, cycleSamples, depth }, sampleOffset) {
+function phaseModValue({ waveform, valueA, valueB, depth }, sampleOffset, cycleSamples) {
   const cycle = Math.max(1, cycleSamples);
   const center = (valueA + valueB) * 0.5;
   const raw = valueA + (valueB - valueA) * phaseWaveformUnit(waveform, sampleOffset / cycle);
@@ -186,8 +210,9 @@ function defaultLivePhaseState() {
     valueA: 1,
     valueB: 1,
     cycleSamples: 1,
+    syncMode: "free",
+    rate: 0.125,
     depth: 1,
-    elapsedSamples: 0,
   };
 }
 
@@ -779,7 +804,8 @@ class UselessTaperEngine {
 
   setPhase(options = {}) {
     return this.transact("set_phase", () => {
-      const next = { ...this.phase };
+      const current = this.phase || defaultLivePhaseState();
+      const next = { ...current };
       if (Object.prototype.hasOwnProperty.call(options, "enabled")) {
         next.enabled = Boolean(options.enabled);
       }
@@ -792,11 +818,12 @@ class UselessTaperEngine {
       }
       if (Object.prototype.hasOwnProperty.call(options, "target")) {
         const value = String(options.target || "read_speed");
-        if (!["read_offset", "read_speed", "reverse_gate"].includes(value)) {
+        if (!["drift", "read_offset", "read_speed"].includes(value)) {
           throw new EngineError(ErrorCodes.INVALID_COMMAND, "invalid phase target");
         }
-        next.target = value;
+        next.target = value === "read_offset" ? "drift" : value;
       }
+      if (next.assignment === "normal" && next.target === "drift") next.target = "read_speed";
       if (Object.prototype.hasOwnProperty.call(options, "waveform")) {
         const value = String(options.waveform || "triangle");
         if (!["sine", "triangle", "ramp_up", "ramp_down", "square"].includes(value)) {
@@ -824,15 +851,25 @@ class UselessTaperEngine {
         if (!Number.isFinite(value) || value <= 0) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase cycle ms must be positive");
         next.cycleSamples = Math.max(1, Math.round((value * this.sampleRate) / 1000));
       }
+      if (Object.prototype.hasOwnProperty.call(options, "syncMode")) {
+        const value = String(options.syncMode || "free");
+        if (!["free", "loop"].includes(value)) throw new EngineError(ErrorCodes.INVALID_COMMAND, "invalid phase sync mode");
+        next.syncMode = value;
+      }
+      if (Object.prototype.hasOwnProperty.call(options, "rate")) {
+        const value = Number(options.rate);
+        if (!Number.isFinite(value) || value <= 0) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase rate must be positive");
+        next.rate = value;
+      }
+      if ((next.syncMode || "free") === "free" &&
+          (Object.prototype.hasOwnProperty.call(options, "rate") || Object.prototype.hasOwnProperty.call(options, "syncMode"))) {
+        const tapeLength = this.getTape(this.transport.activeTapeId).lengthSamples;
+        next.cycleSamples = Math.max(1, Math.round(tapeLength / Math.max(0.01, next.rate)));
+      }
       if (Object.prototype.hasOwnProperty.call(options, "depth")) {
         const value = Number(options.depth);
         if (!Number.isFinite(value)) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase depth must be finite");
         next.depth = Math.max(0, Math.min(1, value));
-      }
-      if (Object.prototype.hasOwnProperty.call(options, "elapsedSamples")) {
-        const value = Math.trunc(Number(options.elapsedSamples));
-        if (!Number.isFinite(value) || value < 0) throw new EngineError(ErrorCodes.INVALID_COMMAND, "phase elapsed must be non-negative");
-        next.elapsedSamples = value;
       }
       this.phase = next;
       this.emit("phase_changed", {});
@@ -849,7 +886,7 @@ class UselessTaperEngine {
   }
 
   phaseResetLive() {
-    return this.setPhase({ elapsedSamples: 0 });
+    return this.setPhase({});
   }
 
   setPhaseProcess(options = {}) {
@@ -1092,7 +1129,7 @@ class UselessTaperEngine {
       while (remaining > 0 && machine.isPlaying) {
         const segment = this.phaseSegmentForMachine(machine, remaining);
         const frames = Math.max(1, Math.min(remaining, Math.trunc(segment.frames)));
-        const phaseSpeed = this.livePhaseReadSpeedMultiplier(machine.id, frames);
+        const phaseSpeed = this.livePhaseReadSpeedMultiplier(machine.id, machine.playheadSample);
         const effectiveSpeed = (machine.speed + segment.speedOffset) * phaseSpeed;
         const next = machine.playheadSample + frames * machine.direction * effectiveSpeed;
         if (machine.loop.enabled) {
@@ -1544,7 +1581,7 @@ class UselessTaperEngine {
     return this.transact("advance_transport", () => {
       const count = Math.max(0, Math.trunc(sampleCount));
       const baseSpeed = this.advanceTapePhysics(count);
-      const phaseSpeed = this.dualTape.enabled ? 1 : this.livePhaseReadSpeedMultiplier("normal", count);
+      const phaseSpeed = this.dualTape.enabled ? 1 : this.livePhaseReadSpeedMultiplier("normal", this.transport.playheadSample);
       const speed = baseSpeed * phaseSpeed;
       const step = count * this.transport.direction * speed;
       const next = this.transport.playheadSample + step;
@@ -2048,7 +2085,7 @@ class UselessTaperEngine {
         const frame = this.readResampleSourceAt(this.resample.readSample);
         this.resample.left.push(frame[0]);
         this.resample.right.push(frame[1]);
-        const phaseSpeed = this.livePhaseReadSpeedMultiplier("normal", 1);
+        const phaseSpeed = this.livePhaseReadSpeedMultiplier("normal", this.resample.readSample);
         this.resample.phaseAssigned = this.phase.enabled && this.phase.assignment === "normal";
         this.resample.readSample = this.advanceResampleReadSample(
           this.resample.readSample + this.resample.readSpeed * phaseSpeed * this.resample.readDirection
@@ -2196,9 +2233,8 @@ class UselessTaperEngine {
             waveform,
             valueA: valueASamples,
             valueB: valueBSamples,
-            cycleSamples: cycle,
             depth: d,
-          }, i);
+          }, i, cycle);
           readSample = sourceStart + i * sourceMachine.speed * sourceMachine.direction + offset;
         }
         const frame = this.readMachineAt(sourceMachine.id, readSample);
@@ -2209,9 +2245,8 @@ class UselessTaperEngine {
             waveform,
             valueA: a,
             valueB: b,
-            cycleSamples: cycle,
             depth: d,
-          }, i)));
+          }, i, cycle)));
           speedReadSample += sourceMachine.speed * sourceMachine.direction * speedMod;
         }
       }
@@ -2737,8 +2772,8 @@ class UselessTaperEngine {
     const idx = take.sourceStartSample + sourceOffsetForTapeOffset(take, tapeOffset);
     const fade = this.fadeGainForTake(take, sample);
     return [
-      sampleArrayAt(source.left, idx) * take.gain * fade,
-      sampleArrayAt(source.right, idx) * take.gain * fade,
+      sampleArrayAtCubic(source.left, idx) * take.gain * fade,
+      sampleArrayAtCubic(source.right, idx) * take.gain * fade,
     ];
   }
 
@@ -2848,16 +2883,41 @@ class UselessTaperEngine {
     return this.loop.enabled ? this.wrapLoopSample(this.loop, sample) : this.clampToTape(sample);
   }
 
-  livePhaseReadSpeedMultiplier(assignment, frames = 1) {
+  livePhaseReadSpeedMultiplier(assignment, positionSample = 0) {
     const phase = this.phase || defaultLivePhaseState();
-    const count = Math.max(0, Math.trunc(frames));
-    if (!phase.enabled || phase.assignment !== assignment || count <= 0) return 1;
-    const value = phaseModValue(phase, phase.elapsedSamples);
-    phase.elapsedSamples += count;
-    this.phase = phase;
-    if (phase.target === "reverse_gate") return value >= 0.5 ? -1 : 1;
+    const position = Number(positionSample);
+    if (!phase.enabled || phase.assignment !== assignment || !Number.isFinite(position)) return 1;
     if (phase.target !== "read_speed") return 1;
+    const cycleSamples = this.livePhaseCycleSamples(assignment);
+    const phaseSample = position - this.livePhaseOriginSample(assignment);
+    const value = phaseModValue(phase, phaseSample, cycleSamples);
     return Math.max(0.01, Math.min(8, value));
+  }
+
+  livePhaseOriginSample(assignment) {
+    const phase = this.phase || defaultLivePhaseState();
+    if (phase.syncMode !== "loop") return 0;
+    if (assignment === "normal") {
+      return this.loop && this.loop.enabled && this.loop.endSample > this.loop.startSample ? this.loop.startSample : 0;
+    }
+    const machine = this.dualTape?.machines?.[assignment];
+    return machine && machine.loopEnabled && machine.loopEndSample > machine.loopStartSample ? machine.loopStartSample : 0;
+  }
+
+  livePhaseCycleSamples(assignment) {
+    const phase = this.phase || defaultLivePhaseState();
+    if (phase.syncMode !== "loop") return Math.max(1, phase.cycleSamples);
+    let loop = null;
+    if (assignment === "normal") {
+      loop = this.loop && this.loop.enabled && this.loop.endSample > this.loop.startSample ? this.loop : null;
+    } else {
+      const machine = this.dualTape?.machines?.[assignment];
+      loop = machine && machine.loopEnabled && machine.loopEndSample > machine.loopStartSample
+        ? { startSample: machine.loopStartSample, endSample: machine.loopEndSample }
+        : null;
+    }
+    if (!loop) return Math.max(1, phase.cycleSamples);
+    return Math.max(1, Math.round((loop.endSample - loop.startSample) / Math.max(0.01, phase.rate)));
   }
 
   renderMachineMix(machineId, lengthSamples, options = {}) {
@@ -3182,8 +3242,11 @@ class UselessTaperEngine {
   ensureLivePhaseState() {
     const current = this.phase || {};
     const assignment = ["normal", "A", "B"].includes(current.assignment) ? current.assignment : "normal";
-    const target = ["read_offset", "read_speed", "reverse_gate"].includes(current.target) ? current.target : "read_speed";
+    let target = ["drift", "read_offset", "read_speed"].includes(current.target) ? current.target : "read_speed";
+    if (target === "read_offset") target = "drift";
+    if (assignment === "normal" && target === "drift") target = "read_speed";
     const waveform = ["sine", "triangle", "ramp_up", "ramp_down", "square"].includes(current.waveform) ? current.waveform : "triangle";
+    const syncMode = ["free", "loop"].includes(current.syncMode) ? current.syncMode : "free";
     this.phase = {
       ...defaultLivePhaseState(),
       ...current,
@@ -3194,8 +3257,9 @@ class UselessTaperEngine {
       valueA: Number.isFinite(Number(current.valueA)) ? Number(current.valueA) : 1,
       valueB: Number.isFinite(Number(current.valueB)) ? Number(current.valueB) : 1,
       cycleSamples: Number.isFinite(Number(current.cycleSamples)) ? Math.max(1, Math.trunc(Number(current.cycleSamples))) : 1,
+      syncMode,
+      rate: Number.isFinite(Number(current.rate)) ? Math.max(0.01, Number(current.rate)) : 0.125,
       depth: Number.isFinite(Number(current.depth)) ? Math.max(0, Math.min(1, Number(current.depth))) : 1,
-      elapsedSamples: Number.isFinite(Number(current.elapsedSamples)) ? Math.max(0, Math.trunc(Number(current.elapsedSamples))) : 0,
     };
     return this.phase;
   }
@@ -3324,11 +3388,17 @@ class UselessTaperEngine {
     if (!["normal", "A", "B"].includes(livePhase.assignment)) {
       throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase assignment is invalid");
     }
-    if (!["read_offset", "read_speed", "reverse_gate"].includes(livePhase.target)) {
+    if (!["drift", "read_speed"].includes(livePhase.target)) {
       throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase target is invalid");
     }
     if (!Number.isFinite(livePhase.cycleSamples) || livePhase.cycleSamples <= 0) {
       throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase cycle must be positive");
+    }
+    if (!["free", "loop"].includes(livePhase.syncMode || "free")) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase sync mode is invalid");
+    }
+    if (!Number.isFinite(livePhase.rate) || livePhase.rate <= 0) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase rate must be positive");
     }
     if (!Number.isFinite(livePhase.depth) || livePhase.depth < 0 || livePhase.depth > 1) {
       throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase depth must be between 0 and 1");

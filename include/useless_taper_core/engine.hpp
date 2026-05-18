@@ -21,6 +21,7 @@ public:
   [[nodiscard]] const DualTapeState& dualTape() const { return dualTape_; }
   [[nodiscard]] const LivePhaseState& phase() const { return phase_; }
   [[nodiscard]] const TransferState& transfer() const { return transfer_; }
+  [[nodiscard]] const ResampleRuntimeState& resample() const { return resample_; }
 
   Result createSource(const std::vector<float>& left, const std::vector<float>& right, int* sourceIdOut);
   Result createTake(int track,
@@ -64,6 +65,8 @@ public:
                       double valueA,
                       double valueB,
                       int64_t cycleSamples,
+                      LivePhaseState::SyncMode syncMode,
+                      double rate,
                       double depth);
   Result setLivePhaseEnabled(bool enabled);
   Result setLivePhaseAssignment(LivePhaseAssignment assignment);
@@ -120,6 +123,7 @@ public:
   Result advanceResample(int64_t frames);
   Result commitResample(int* takeIdOut);
   Result cancelResample();
+  [[nodiscard]] std::array<float, kChannels> readActiveResampleSource() const;
   Result phasePrint(char sourceMachineId,
                     char destinationMachineId,
                     int destinationTrack,
@@ -371,7 +375,9 @@ private:
   [[nodiscard]] double wrapOrClampMachinePlayhead(const DualMachineState& machine, double sample) const;
   [[nodiscard]] bool validDualTapeState(const DualTapeState& state) const;
   [[nodiscard]] std::pair<int64_t, double> phaseSegmentForMachine(const DualMachineState& machine, int64_t maxFrames);
-  [[nodiscard]] double livePhaseReadSpeedMultiplier(LivePhaseAssignment assignment, int64_t frames);
+  [[nodiscard]] double livePhaseReadSpeedMultiplier(LivePhaseAssignment assignment, double positionSample) const;
+  [[nodiscard]] int64_t livePhaseCycleSamples(LivePhaseAssignment assignment) const;
+  [[nodiscard]] double livePhaseOriginSample(LivePhaseAssignment assignment) const;
   [[nodiscard]] double phasePrintPreviewModValue(const PhasePrintPreviewState& preview, int64_t sampleOffset) const;
   [[nodiscard]] double phasePrintPreviewReadSample(const PhasePrintPreviewState& preview, int64_t elapsedSamples) const;
   [[nodiscard]] char machineIdForTrack(int track) const;

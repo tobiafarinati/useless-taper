@@ -71,6 +71,8 @@ public:
                                     double valueA,
                                     double valueB,
                                     int64_t cycleSamples,
+                                    LivePhaseState::SyncMode syncMode,
+                                    double rate,
                                     double depth);
   [[nodiscard]] Result setLivePhaseEnabled(bool enabled);
   [[nodiscard]] Result setLivePhaseAssignment(LivePhaseAssignment assignment);
@@ -157,9 +159,13 @@ public:
   [[nodiscard]] Result setResampleReadHead(double sample);
   [[nodiscard]] Result setResampleReadSpeed(double speed);
   [[nodiscard]] Result setResampleReadDirection(int direction);
+  [[nodiscard]] Result setResampleReadHeadRealtime(double sample) { return engine_.setResampleReadHead(sample); }
+  [[nodiscard]] Result setResampleReadSpeedRealtime(double speed) { return engine_.setResampleReadSpeed(speed); }
   [[nodiscard]] Result advanceResample(int64_t frames);
+  [[nodiscard]] Result advanceResampleRealtime(int64_t frames) { return engine_.advanceResample(frames); }
   [[nodiscard]] Result commitResample(int* takeIdOut);
   [[nodiscard]] Result cancelResample();
+  [[nodiscard]] std::array<float, kChannels> readActiveResampleSource() const { return engine_.readActiveResampleSource(); }
   void finishTransfer();
   [[nodiscard]] bool transferRangeValid() const { return engine_.transferRangeValid(); }
   [[nodiscard]] int64_t transferStartSample() const { return engine_.transferStartSample(); }

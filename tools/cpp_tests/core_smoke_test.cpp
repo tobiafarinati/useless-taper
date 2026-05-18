@@ -722,6 +722,22 @@ void testDualTapePhasePrint() {
 }
 
 void testLivePhaseNormalTransportAndDualIsolation() {
+  Engine freeRate(10, 100);
+  expect(freeRate
+             .setLivePhase(true,
+                           LivePhaseAssignment::Normal,
+                           LivePhaseTarget::ReadSpeed,
+                           PhaseWaveform::Sine,
+                           1.0,
+                           1.0,
+                           1,
+                           useless_taper::LivePhaseState::SyncMode::Free,
+                           4.0,
+                           1.0)
+             .ok(),
+         "live phase free rate configure");
+  expect(freeRate.snapshot().phase.cycleSamples == 25, "live phase free rate is cycles across tape");
+
   Engine normal(48000, 100);
   expect(normal.seek(10).ok(), "live phase normal seek");
   expect(normal.setLivePhase(true,
@@ -731,12 +747,13 @@ void testLivePhaseNormalTransportAndDualIsolation() {
                              2.0,
                              2.0,
                              8,
+                             useless_taper::LivePhaseState::SyncMode::Free,
+                             0.125,
                              1.0)
              .ok(),
          "live phase normal configure");
   expect(normal.advanceTransport(5).ok(), "live phase normal advance");
   expect(normal.transport().playheadSample == 20, "live phase normal doubles playhead advance");
-  expect(normal.snapshot().phase.elapsedSamples == 5, "live phase normal elapsed");
   expect(normal.setLivePhaseEnabled(false).ok(), "live phase disable");
   expect(normal.advanceTransport(5).ok(), "live phase disabled advance");
   expect(normal.transport().playheadSample == 25, "live phase disabled preserves playhead continuity");
@@ -754,7 +771,9 @@ void testLivePhaseNormalTransportAndDualIsolation() {
                            2.0,
                            2.0,
                            8,
-                           1.0)
+                           useless_taper::LivePhaseState::SyncMode::Free,
+                             0.125,
+                             1.0)
              .ok(),
          "live phase A configure");
   expect(dual.advanceMachineTransport('A', 5).ok(), "live phase advance A");
@@ -764,20 +783,18 @@ void testLivePhaseNormalTransportAndDualIsolation() {
   expect(snap.dualTape.machines[1].playheadSample == 15, "live phase does not affect B");
 
   expect(dual.setLivePhase(true,
-                           LivePhaseAssignment::MachineB,
-                           LivePhaseTarget::ReverseGate,
+                           LivePhaseAssignment::Normal,
+                           LivePhaseTarget::Drift,
                            PhaseWaveform::Square,
                            1.0,
                            1.0,
                            8,
-                           1.0)
+                           useless_taper::LivePhaseState::SyncMode::Free,
+                             10.0,
+                             1.0)
              .ok(),
-         "live phase reverse gate B configure");
-  expect(dual.resetLivePhase().ok(), "live phase reset");
-  expect(dual.advanceMachineTransport('B', 3).ok(), "live phase reverse gate B advance");
-  snap = dual.snapshot();
-  expect(snap.dualTape.machines[0].playheadSample == 20, "reverse gate leaves A");
-  expect(snap.dualTape.machines[1].playheadSample == 12, "reverse gate flips B read direction");
+         "live phase drift coerces out of normal");
+  expect(dual.snapshot().phase.target == LivePhaseTarget::ReadSpeed, "live phase normal target is speed only");
 }
 
 void testLivePhaseResampleCaptureAndProjectRoundTrip() {
@@ -792,6 +809,8 @@ void testLivePhaseResampleCaptureAndProjectRoundTrip() {
                              2.0,
                              2.0,
                              8,
+                             useless_taper::LivePhaseState::SyncMode::Free,
+                             0.125,
                              1.0)
              .ok(),
          "live phase resample configure");
@@ -819,7 +838,6 @@ void testLivePhaseResampleCaptureAndProjectRoundTrip() {
   expect(restoredPhase.assignment == LivePhaseAssignment::Normal, "live phase restore assignment");
   expect(restoredPhase.target == LivePhaseTarget::ReadSpeed, "live phase restore target");
   expect(restoredPhase.valueA == 2.0 && restoredPhase.valueB == 2.0, "live phase restore values");
-  expect(restoredPhase.elapsedSamples == 4, "live phase restore elapsed");
 }
 
 void testPlaybackBlockMatchesRenderAndAdvances() {
@@ -1683,7 +1701,7 @@ void testImportAudioToTrackCreatesTakeAndReplacesOverlap() {
   const useless_taper::StereoBuffer expected{{9.0f, 10.0f, 1.0f, 2.0f, 3.0f, 14.0f, 15.0f, 16.0f},
                                              {-9.0f, -10.0f, 4.0f, 5.0f, 6.0f, -14.0f, -15.0f, -16.0f}};
   expectBuffersNear(rendered, expected, "import replaces only covered span");
-  expect(engine.transport().selectedTakeId == importedId, "import selects imported take");
+  expect(engine.transport().selectedTakeId == 0, "import leaves take unselected");
   expect(engine.transport().playheadSample == 15, "import advances playhead to end");
 
   expect(engine.undo().ok(), "undo import");
@@ -1998,7 +2016,8 @@ void testReverseSelectedTakeUsesTransportSelectedTakeFallback() {
   expect(engine.recordInputBlock({input, input, 4}).ok(), "reverse recorded fallback input");
   int recordedId = 0;
   expect(engine.stopRecord(&recordedId).ok(), "reverse recorded fallback stop");
-  expect(engine.transport().selectedTakeId == recordedId, "recording selects transport take");
+  expect(engine.transport().selectedTakeId == 0, "recording leaves take unselected");
+  expect(engine.selectTake(recordedId).ok(), "select recorded take before reverse");
   int reversedId = 0;
   expect(engine.reverseSelectedTake(&reversedId).ok(), "reverse uses selectedTakeId fallback");
   const auto rendered = engine.renderTrack(0, 10, 4);

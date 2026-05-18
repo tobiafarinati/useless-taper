@@ -17,6 +17,13 @@ var viewStartSample = 0;
 var viewLengthSamples = 48000 * 10;
 var viewEndSample = viewStartSample + viewLengthSamples;
 var scrubDown = false;
+var resampleScrubDown = false;
+var keyboardScrubDown = false;
+var keyboardScrubDirection = 0;
+var keyboardScrubModifiers = 0;
+var keyboardScrubLastMs = 0;
+var keyboardScrubTask = null;
+var keyboardScrubTaskRunning = false;
 var machineScrubKey = "";
 var loopEnabled = false;
 var loopStartSample = 0;
@@ -46,6 +53,7 @@ var gridBpm = 120;
 var gridBeatsPerBar = 4;
 var gridBeatUnit = 4;
 var gridMode = 0;
+var currentGridDivision = 16;
 var loopDragActive = false;
 var loopDragMode = "";
 var loopDragStartSample = 0;
@@ -65,6 +73,34 @@ var transferSourceMask = 0;
 var transferPhase = 0;
 var transferSourceTracksSelectable = false;
 var transferActive = false;
+var resampleRuntime = {
+  active: false,
+  targetTrack: -1,
+  targetMachineKey: "",
+  sourceMask: 0,
+  sourceMachineKey: "",
+  writeSample: 0,
+  readSample: 0,
+  readSpeed: 1,
+  readDirection: 1,
+  phaseAssigned: false,
+  replaceOverlap: true,
+  elapsedSamples: 0,
+  capturing: false
+};
+var livePhase = {
+  enabled: false,
+  assignment: "normal",
+  target: "read_speed",
+  waveform: "triangle",
+  valueA: 1,
+  valueB: 1,
+  cycleMs: 1,
+  depth: 1,
+  cycleSamples: 1,
+  syncMode: "free",
+  rate: 0.125
+};
 var trackMixers = [
   { level: 1, pan: 0, mute: false, solo: false },
   { level: 1, pan: 0, mute: false, solo: false },
@@ -89,10 +125,13 @@ var colors = {
   loop: [0.58, 0.39, 0.19, 0.62],
   grid: [0.62, 0.62, 0.62, 1],
   playhead: [0.62, 0.62, 0.62, 1],
+  resampleOutline: [0.62, 0.62, 0.62, 1],
+  sourceHead: [1.0, 0.78, 0.12, 1],
   machineA: [0.30, 0.62, 0.95, 1],
   machineB: [0.25, 0.74, 0.48, 1],
   transferTarget: [0.98, 0.36, 0.20, 1],
-  transferSource: [0.28, 0.58, 0.95, 1]
+  transferSource: [0.28, 0.58, 0.95, 1],
+  sourceArm: [1.0, 0.78, 0.12, 1]
 };
 
 function transport(playhead, track, selected, playing, recording, direction, speed, count) {
@@ -229,6 +268,45 @@ function phase_print_view(sourceMachineId, destinationMachineId, waveform, value
   };
   mgraphics.redraw();
 }
+function live_phase(enabled, assignment, target, waveform, valueA, valueB, cycleMs, depth, cycleSamples, syncMode, rate) {
+  var assign = String(assignment || "normal");
+  var phaseTarget = String(target || "read_speed");
+  var sync = String(syncMode || "free").toLowerCase();
+  livePhase = {
+    enabled: Number(enabled) !== 0,
+    assignment: assign,
+    target: phaseTarget,
+    waveform: String(waveform || "triangle"),
+    valueA: Number(valueA) || 0,
+    valueB: Number(valueB) || 0,
+    cycleMs: Math.max(1, Number(cycleMs) || 1),
+    depth: Math.max(0, Math.min(1, Number(depth) || 0)),
+    cycleSamples: Math.max(1, Number(cycleSamples) || 1),
+    syncMode: sync === "loop" ? "loop" : "free",
+    rate: Math.max(0.01, Number(rate) || 0.125)
+  };
+  mgraphics.redraw();
+}
+function resample_runtime(active, targetTrack, targetMachineId, sourceMask, sourceMachineId, writeSample, readSample, readSpeed, readDirection, phaseAssigned, replaceOverlap, elapsedSamples, capturing) {
+  var targetKey = String(targetMachineId || "").toUpperCase();
+  var sourceKey = String(sourceMachineId || "").toUpperCase();
+  resampleRuntime = {
+    active: Number(active) !== 0,
+    targetTrack: Math.max(-1, Math.floor(Number(targetTrack) || 0)),
+    targetMachineKey: targetKey === "A" || targetKey === "B" ? targetKey : "",
+    sourceMask: Math.max(0, Math.floor(Number(sourceMask) || 0)),
+    sourceMachineKey: sourceKey === "A" || sourceKey === "B" ? sourceKey : "",
+    writeSample: Number(writeSample) || 0,
+    readSample: Number(readSample) || 0,
+    readSpeed: Number(readSpeed) || 0,
+    readDirection: Number(readDirection) < 0 ? -1 : 1,
+    phaseAssigned: Number(phaseAssigned) !== 0,
+    replaceOverlap: Number(replaceOverlap) !== 0,
+    elapsedSamples: Math.max(0, Number(elapsedSamples) || 0),
+    capturing: Number(capturing) !== 0
+  };
+  mgraphics.redraw();
+}
 function machine(id, playhead, playing, direction, speed, machineLoopEnabled, loopStart, loopEnd, trackA, trackB) {
   var key = String(id || "").toUpperCase();
   if (key !== "A" && key !== "B") {
@@ -252,6 +330,10 @@ function grid(bpm, beatsPerBar, beatUnit, mode) {
   gridBeatUnit = Math.max(1, Math.floor(Number(beatUnit) || 4));
   gridMode = Math.max(0, Math.min(2, Math.floor(Number(mode) || 0)));
   mgraphics.redraw();
+}
+
+function grid_division(denominator) {
+  currentGridDivision = Math.max(1, Math.floor(Number(denominator) || 16));
 }
 function transfer(mode, target, sourceMask, phase, sourceTracksSelectable, active) {
   transferMode = Number(mode) || 0;
@@ -301,6 +383,12 @@ function onclick(x, y) {
     return;
   }
 
+  if (resampleReadHeadAtPoint(x, y, metrics)) {
+    resampleScrubDown = true;
+    scrubResampleFromX(x, metrics);
+    return;
+  }
+
   if (dualEnabled) {
     var hitMachine = machinePlayheadAtPoint(x, y, metrics);
     if (hitMachine) {
@@ -314,6 +402,12 @@ function onclick(x, y) {
     scrubDown = true;
     selectTrackAtY(y, metrics);
     seekFromX(x, metrics, true);
+    return;
+  }
+
+  if (resampleRuntime.active && resampleRuntime.capturing && isTimelinePoint(x, y, metrics) && isResampleSourceLaneAtPoint(y, metrics)) {
+    resampleScrubDown = true;
+    scrubResampleFromX(x, metrics);
     return;
   }
 
@@ -340,6 +434,11 @@ function onclick(x, y) {
   }
 
   if (isTimelinePoint(x, y, metrics)) {
+    if (resampleRuntime.active && resampleRuntime.capturing && isResampleSourceLaneAtPoint(y, metrics)) {
+      resampleScrubDown = true;
+      scrubResampleFromX(x, metrics);
+      return;
+    }
     if (dualEnabled) {
       var timelineMachine = machineAtTimelinePoint(y, metrics);
       if (timelineMachine) {
@@ -378,6 +477,11 @@ function ondrag(x, y, button) {
     return;
   }
 
+  if (resampleScrubDown) {
+    scrubResampleFromX(x, metrics);
+    return;
+  }
+
   if (scrubDown) {
     selectTrackAtY(y, metrics);
     seekFromX(x, metrics, true);
@@ -385,6 +489,11 @@ function ondrag(x, y, button) {
   }
 
   if (isTimelinePoint(x, y, metrics)) {
+    if (resampleRuntime.active && resampleRuntime.capturing && isResampleSourceLaneAtPoint(y, metrics)) {
+      resampleScrubDown = true;
+      scrubResampleFromX(x, metrics);
+      return;
+    }
     if (dualEnabled) {
       var dragMachine = machineAtTimelinePoint(y, metrics);
       if (dragMachine) {
@@ -397,6 +506,107 @@ function ondrag(x, y, button) {
     selectTrackAtY(y, metrics);
     seekFromX(x, metrics, true);
   }
+}
+
+function onkeydown(key, modifiers) {
+  return handleTimelineKey(key, modifiers);
+}
+
+function keydown(key, modifiers) {
+  return handleTimelineKey(key, modifiers);
+}
+
+function timeline_key(key, modifiers) {
+  return handleTimelineKey(key, modifiers);
+}
+
+function onkeyup(key) {
+  if (keyboardScrubDown && isHorizontalArrowKey(key)) {
+    stopKeyboardScrub();
+    return 1;
+  }
+  return 0;
+}
+
+function keyup(key) {
+  return onkeyup(key);
+}
+
+function timeline_keyup(key) {
+  return onkeyup(key);
+}
+
+function handleTimelineKey(key, modifiers) {
+  if (!isHorizontalArrowKey(key)) {
+    return 0;
+  }
+  var modText = String(modifiers || "").toLowerCase();
+  var modNumber = Number(modifiers) || 0;
+  var shift = modText.indexOf("shift") >= 0 || (modNumber & 1) !== 0;
+  var direction = isLeftArrowKey(key) ? -1 : 1;
+  if (shift) {
+    keyboardScrubStep(direction, gridDivisionSamples());
+    outlet(0, "scrub_end");
+    return 1;
+  }
+  keyboardScrubDirection = direction;
+  keyboardScrubModifiers = modifiers || 0;
+  keyboardScrubDown = true;
+  keyboardScrubLastMs = nowMs();
+  keyboardScrubStep(direction, keyboardContinuousStepSamples(modifiers, 16));
+  startKeyboardScrubTask();
+  return 1;
+}
+
+function keyboardScrubStep(direction, step) {
+  var sample = keyboardScrubSample() + direction * step;
+  sample = Math.max(0, Math.min(tapeLengthSamples, sample));
+  outlet(0, "scrub", sample);
+}
+
+function startKeyboardScrubTask() {
+  if (keyboardScrubTask === null) {
+    keyboardScrubTask = new Task(keyboardScrubTick, this);
+  }
+  keyboardScrubTask.interval = 16;
+  if (!keyboardScrubTaskRunning) {
+    keyboardScrubTaskRunning = true;
+    keyboardScrubTask.repeat();
+  }
+}
+
+function stopKeyboardScrub() {
+  keyboardScrubDown = false;
+  keyboardScrubDirection = 0;
+  if (keyboardScrubTask !== null) {
+    keyboardScrubTask.cancel();
+  }
+  keyboardScrubTaskRunning = false;
+  outlet(0, "scrub_end");
+}
+
+function keyboardScrubTick() {
+  if (!keyboardScrubDown || keyboardScrubDirection === 0) {
+    stopKeyboardScrub();
+    return;
+  }
+  var now = nowMs();
+  var elapsed = Math.max(1, Math.min(50, now - keyboardScrubLastMs));
+  keyboardScrubLastMs = now;
+  keyboardScrubStep(keyboardScrubDirection, keyboardContinuousStepSamples(keyboardScrubModifiers, elapsed));
+}
+
+function keyboardContinuousStepSamples(modifiers, elapsedMs) {
+  var metrics = layoutMetrics();
+  var pixelsPerSecond = 260;
+  var modText = String(modifiers || "").toLowerCase();
+  var modNumber = Number(modifiers) || 0;
+  var slow = modText.indexOf("alt") >= 0 || modText.indexOf("option") >= 0 || (modNumber & 4) !== 0;
+  if (slow) {
+    pixelsPerSecond = 70;
+  }
+  var samplesPerPixel = viewLengthSamples / Math.max(1, metrics.timelineW);
+  return Math.max(1, samplesPerPixel * pixelsPerSecond * (Math.max(1, elapsedMs) / 1000));
 }
 
 function onmouseup() {
@@ -452,6 +662,11 @@ function endLoopDrag() {
 }
 
 function endScrub() {
+  if (resampleScrubDown) {
+    resampleScrubDown = false;
+    outlet(0, "scrub_end");
+    return;
+  }
   if (machineScrubKey) {
     machineScrubKey = "";
     outlet(0, "scrub_end");
@@ -519,6 +734,24 @@ function isPlayheadPoint(x, y, metrics) {
   return Math.abs(x - xFromSample(playheadSample, metrics)) <= playheadHitPixels;
 }
 
+function resampleReadHeadAtPoint(x, y, metrics) {
+  if (!resampleRuntime.active || !resampleRuntime.capturing || !isTimelinePoint(x, y, metrics)) {
+    return false;
+  }
+  if (!isResampleSourceLaneAtPoint(y, metrics)) {
+    return false;
+  }
+  if (resampleRuntime.readSample < viewStartSample || resampleRuntime.readSample > viewEndSample) {
+    return false;
+  }
+  return Math.abs(x - xFromSample(resampleRuntime.readSample, metrics)) <= Math.max(18, playheadHitPixels);
+}
+
+function isResampleSourceLaneAtPoint(y, metrics) {
+  var lane = trackAtY(y, metrics);
+  return lane >= 0 && (resampleSourceMask() & (1 << lane)) !== 0;
+}
+
 function toggleLoop() {
   outlet(0, "loop_toggle");
 }
@@ -538,8 +771,12 @@ function takeAtPoint(x, y, metrics) {
 }
 
 function seekFromX(x, metrics, scrub) {
-  var sample = sampleFromX(x, metrics);
+  var sample = scrub ? sampleFromXExact(x, metrics) : sampleFromX(x, metrics);
   outlet(0, scrub ? "scrub" : "seek", sample);
+}
+
+function scrubResampleFromX(x, metrics) {
+  outlet(0, "scrub", sampleFromXExact(x, metrics));
 }
 
 function selectTrackAtY(y, metrics) {
@@ -638,12 +875,111 @@ function machinePlayheadAtPoint(x, y, metrics) {
 }
 
 function sampleFromX(x, metrics) {
+  return Math.round(sampleFromXExact(x, metrics));
+}
+
+function sampleFromXExact(x, metrics) {
   var ratio = Math.max(0, Math.min(1, (x - metrics.timelineX) / metrics.timelineW));
-  return Math.round(viewStartSample + ratio * viewLengthSamples);
+  return viewStartSample + ratio * viewLengthSamples;
+}
+
+function snappedLoopSampleFromX(x, metrics) {
+  return snapSampleToVisibleGrid(sampleFromXExact(x, metrics), metrics);
+}
+
+function snapSampleToVisibleGrid(sample, metrics) {
+  var step = visibleGridStepSamples(metrics);
+  var snapped = step > 0 ? Math.round(sample / step) * step : Math.round(sample);
+  return Math.max(0, Math.min(tapeLengthSamples, Math.round(snapped)));
+}
+
+function visibleGridStepSamples(metrics) {
+  if (gridBpm <= 0) {
+    return 1;
+  }
+  var beatSamples = (48000 * 60) / gridBpm;
+  var barSamples = beatSamples * Math.max(1, gridBeatsPerBar);
+  if (beatSamples <= 0 || barSamples <= 0) {
+    return 1;
+  }
+  var minGridPixels = 24;
+  var barPixels = (barSamples / viewLengthSamples) * metrics.timelineW;
+  if (barPixels < minGridPixels) {
+    var multipliers = [1, 2, 5, 10, 20, 50, 100, 200];
+    for (var i = 0; i < multipliers.length; i++) {
+      if (barPixels * multipliers[i] >= minGridPixels) {
+        return barSamples * multipliers[i];
+      }
+    }
+    return barSamples * multipliers[multipliers.length - 1];
+  }
+
+  var wholeSamples = beatSamples * Math.max(1, gridBeatUnit);
+  var denominators = [64, 32, 16, 8, 4, 2, 1];
+  for (var d = 0; d < denominators.length; d++) {
+    var candidateStep = wholeSamples / denominators[d];
+    if ((candidateStep / viewLengthSamples) * metrics.timelineW >= 12) {
+      return candidateStep;
+    }
+  }
+
+  if ((beatSamples / viewLengthSamples) * metrics.timelineW >= 16) {
+    return beatSamples;
+  }
+  return barSamples;
+}
+
+function keyboardScrubSample() {
+  if (resampleRuntime.active && resampleRuntime.capturing) {
+    return resampleRuntime.readSample;
+  }
+  return playheadSample;
+}
+
+function keyboardNudgeSamples(modifiers) {
+  var metrics = layoutMetrics();
+  var base = Math.max(1, viewLengthSamples / Math.max(1, metrics.timelineW));
+  var modText = String(modifiers || "").toLowerCase();
+  var modNumber = Number(modifiers) || 0;
+  var fast = modText.indexOf("shift") >= 0 || (modNumber & 1) !== 0;
+  var slow = modText.indexOf("alt") >= 0 || modText.indexOf("option") >= 0 || (modNumber & 4) !== 0;
+  if (fast) {
+    return gridDivisionSamples();
+  }
+  if (slow) {
+    return Math.max(1, base * 0.25);
+  }
+  return base;
+}
+
+function gridDivisionSamples() {
+  var denominator = Math.max(1, currentGridDivision);
+  if (denominator === 1) {
+    return Math.max(1, ((48000 * 60) / Math.max(1, gridBpm)) * Math.max(1, gridBeatsPerBar));
+  }
+  var beatSamples = (48000 * 60) / Math.max(1, gridBpm);
+  var wholeSamples = beatSamples * Math.max(1, gridBeatUnit);
+  return Math.max(1, wholeSamples / denominator);
+}
+
+function isHorizontalArrowKey(key) {
+  return isLeftArrowKey(key) || isRightArrowKey(key);
+}
+
+function isLeftArrowKey(key) {
+  var value = String(key).toLowerCase();
+  var code = Number(key);
+  return value === "left" || value === "arrowleft" || value === "leftarrow" || code === 28 || code === 37 || code === 63234;
+}
+
+function isRightArrowKey(key) {
+  var value = String(key).toLowerCase();
+  var code = Number(key);
+  return value === "right" || value === "arrowright" || value === "rightarrow" || code === 29 || code === 39 || code === 63235;
 }
 
 function updateLoopDrag(x, metrics) {
-  var sample = sampleFromX(x, metrics);
+  var sample = snappedLoopSampleFromX(x, metrics);
   if (loopDragMachineKey) {
     outlet(0, "loop_edit_update", sample);
     return;
@@ -652,11 +988,11 @@ function updateLoopDrag(x, metrics) {
 }
 
 function updateMachineLoopDrag(key, sample) {
-  outlet(0, "loop_edit_update", sample);
+  outlet(0, "loop_edit_update", snapSampleToVisibleGrid(sample, layoutMetrics()));
 }
 
 function startLoopDrag(x, metrics) {
-  var sample = sampleFromX(x, metrics);
+  var sample = snappedLoopSampleFromX(x, metrics);
   var handle = Math.max(8, metrics.timelineW * 0.02);
   var startX = xFromSample(loopStartSample, metrics);
   var endX = xFromSample(loopEndSample, metrics);
@@ -682,7 +1018,7 @@ function startMachineLoopDrag(key, x, metrics) {
   if (!machine) {
     return;
   }
-  var sample = sampleFromX(x, metrics);
+  var sample = snappedLoopSampleFromX(x, metrics);
   var handle = Math.max(8, metrics.timelineW * 0.02);
   var startX = xFromSample(machine.loopStartSample, metrics);
   var endX = xFromSample(machine.loopEndSample, metrics);
@@ -787,25 +1123,7 @@ function paint() {
   if (dualEnabled) {
     drawDualMachineBar("A", metrics.machineBarA, metrics);
   } else {
-    setColor(loopEnabled ? colors.loop : colors.labelDim);
-    var knobSize = metrics.loopBarHeight;
-    var knobX = loopEnabled ? timelineX - 8 - knobSize : pad + 2;
-    fillCircle(knobX + knobSize * 0.5, pad + knobSize * 0.5, knobSize * 0.5);
-
-    drawGrid(metrics);
-
-    if (loopEnabled && loopEndSample > loopStartSample) {
-      var loopRect = clipRectToTimeline({
-        x: xFromSample(loopStartSample, metrics),
-        y: pad,
-        w: ((loopEndSample - loopStartSample) / viewLengthSamples) * timelineW,
-        h: metrics.loopBarHeight
-      }, metrics);
-      if (loopRect.w > 0) {
-        setColor(colors.loop);
-        fillRoundedRect(loopRect.x, loopRect.y, Math.max(2, loopRect.w), loopRect.h, 4);
-      }
-    }
+    drawNormalLoopBar(metrics);
   }
 
   for (var lane = 0; lane < lanes; lane++) {
@@ -817,7 +1135,9 @@ function paint() {
     setColor(isActive ? colors.laneActive : colors.panel);
     fillRoundedRect(timelineX, y, timelineW, laneHeight, 6);
 
-    if (dualEnabled) {
+    if (resampleTrackLabelDisabled(lane)) {
+      setColor(colors.labelDim);
+    } else if (dualEnabled) {
       setColor(machineColor(machineKeyForTrack(lane)));
     } else {
       setColor(isActive ? colors.playhead : colors.labelDim);
@@ -896,7 +1216,7 @@ function paint() {
     drawDashedVertical(lineEndX, metrics.lanesY, height - pad, colors.loop);
   }
 
-  if (!dualEnabled && playheadSample >= viewStartSample && playheadSample <= viewEndSample) {
+  if (!dualEnabled && !resampleRuntime.active && playheadSample >= viewStartSample && playheadSample <= viewEndSample) {
     var px = xFromSample(playheadSample, metrics);
     setColor(colors.playhead);
     mgraphics.set_line_width(2);
@@ -905,14 +1225,82 @@ function paint() {
     mgraphics.stroke();
   }
 
+  drawResampleHeads(metrics);
+
+  if (!resampleRuntime.active || resampleRuntime.capturing) {
+    drawLivePhaseView(metrics);
+  }
+
   if (dualEnabled) {
     drawDualMachineLoop("A", metrics);
     drawDualMachineLoop("B", metrics);
-    drawPhasePrintView(metrics);
-    drawDualMachinePlayhead("A", metrics);
-    drawDualMachinePlayhead("B", metrics);
+    if (!resampleRuntime.active) {
+      drawDualMachinePlayhead("A", metrics);
+      drawDualMachinePlayhead("B", metrics);
+    }
   }
 
+}
+
+function drawResampleHeads(metrics) {
+  if (!resampleRuntime.active || !resampleRuntime.capturing) {
+    return;
+  }
+  drawTrackHeadMarker(resampleRuntime.writeSample, resampleRuntime.targetTrack, colors.resampleOutline, metrics, "W", 2.5);
+  var sourceMask = resampleSourceMask();
+  for (var lane = 0; lane < 4; lane++) {
+    if ((sourceMask & (1 << lane)) !== 0) {
+      drawTrackHeadMarker(resampleRuntime.readSample, lane, colors.resampleOutline, metrics, "R", 2);
+    }
+  }
+}
+
+function drawTrackHeadMarker(sample, track, color, metrics, label, width) {
+  if (track < 0 || track >= 4 || sample < viewStartSample || sample > viewEndSample) {
+    return;
+  }
+  var px = xFromSample(sample, metrics);
+  var y = laneYForTrack(track, metrics);
+  var top = y + 2;
+  var bottom = y + metrics.laneHeight - 2;
+  setColor(color);
+  mgraphics.set_line_width(width);
+  mgraphics.move_to(px, top);
+  mgraphics.line_to(px, bottom);
+  mgraphics.stroke();
+  mgraphics.select_font_face("Arial");
+  mgraphics.set_font_size(9);
+  mgraphics.move_to(px + 4, Math.max(top + 9, y + 11));
+  mgraphics.show_text(label);
+}
+
+function drawNormalLoopBar(metrics) {
+  setColor(colors.panel);
+  fillRoundedRect(metrics.pad, metrics.pad, metrics.timelineX - metrics.pad - 4, metrics.loopBarHeight, 4);
+  fillRoundedRect(metrics.timelineX, metrics.pad, metrics.timelineW, metrics.loopBarHeight, 4);
+
+  setColor(loopEnabled ? colors.loop : colors.labelDim);
+  var knobSize = metrics.loopBarHeight;
+  var knobX = loopEnabled ? metrics.timelineX - 8 - knobSize : metrics.pad + 2;
+  fillCircle(knobX + knobSize * 0.5, metrics.pad + knobSize * 0.5, knobSize * 0.5);
+
+  if (loopEnabled && loopEndSample > loopStartSample) {
+    var loopRect = clipRectToTimeline({
+      x: xFromSample(loopStartSample, metrics),
+      y: metrics.pad,
+      w: ((loopEndSample - loopStartSample) / viewLengthSamples) * metrics.timelineW,
+      h: metrics.loopBarHeight
+    }, metrics);
+    if (loopRect.w > 0) {
+      setColor([colors.loop[0], colors.loop[1], colors.loop[2], 0.95]);
+      mgraphics.set_line_width(2);
+      mgraphics.move_to(loopRect.x, loopRect.y + loopRect.h * 0.5);
+      mgraphics.line_to(loopRect.x + Math.max(2, loopRect.w), loopRect.y + loopRect.h * 0.5);
+      mgraphics.stroke();
+    }
+  }
+
+  drawDualGridInBar(metrics.pad, metrics.loopBarHeight, metrics);
 }
 
 function drawDualMachineBar(key, bar, metrics) {
@@ -927,8 +1315,6 @@ function drawDualMachineBar(key, bar, metrics) {
   var knobX = machineState.loopEnabled ? metrics.timelineX - 8 - knobSize : metrics.pad + 2;
   fillCircle(knobX + knobSize * 0.5, bar.y + knobSize * 0.5, knobSize * 0.5);
 
-  drawDualGridInBar(bar.y, bar.h, metrics);
-
   if (machineState.loopEnabled && machineState.loopEndSample > machineState.loopStartSample) {
     var loopRect = clipRectToTimeline({
       x: xFromSample(machineState.loopStartSample, metrics),
@@ -938,12 +1324,111 @@ function drawDualMachineBar(key, bar, metrics) {
     }, metrics);
     if (loopRect.w > 0) {
       setColor([loopColor[0], loopColor[1], loopColor[2], 0.95]);
-      mgraphics.set_line_width(1.5);
+      mgraphics.set_line_width(2);
       mgraphics.move_to(loopRect.x, loopRect.y + loopRect.h * 0.5);
       mgraphics.line_to(loopRect.x + Math.max(2, loopRect.w), loopRect.y + loopRect.h * 0.5);
       mgraphics.stroke();
     }
   }
+
+  drawDualGridInBar(bar.y, bar.h, metrics);
+}
+
+function drawLivePhaseView(metrics) {
+  if (!livePhase.enabled) {
+    return;
+  }
+  var assignment = String(livePhase.assignment || "normal").toUpperCase();
+  var color = phaseColorForAssignment(assignment);
+  var h = 14;
+  var y = phaseViewYForAssignment(assignment, metrics, h);
+  var range = livePhaseDrawRange(assignment, metrics);
+  var cycleSamples = livePhaseCycleSamplesForView(assignment);
+  var centerValue = (livePhase.valueA + livePhase.valueB) * 0.5;
+  var centerNorm = normalizePhaseValue(centerValue);
+
+  setColor([color[0], color[1], color[2], 0.22]);
+  mgraphics.set_line_width(1);
+  var centerY = y + h - 2 - centerNorm * (h - 4);
+  mgraphics.move_to(range.x, centerY);
+  mgraphics.line_to(range.x + range.w, centerY);
+  mgraphics.stroke();
+
+  setColor([color[0], color[1], color[2], 0.86]);
+  mgraphics.set_line_width(1.5);
+  mgraphics.new_path();
+  var columns = Math.max(80, Math.floor(range.w));
+  for (var i = 0; i <= columns; i++) {
+    var px = range.x + (range.w * i) / columns;
+    var sample = viewStartSample + ((px - metrics.timelineX) / metrics.timelineW) * viewLengthSamples;
+    var phase = livePhasePhaseAtSample(sample, range.startSample, cycleSamples);
+    var value = livePhaseModValue(phase);
+    var py = y + h - 2 - normalizePhaseValue(value) * (h - 4);
+    if (i === 0) {
+      mgraphics.move_to(px, py);
+    } else {
+      mgraphics.line_to(px, py);
+    }
+  }
+  mgraphics.stroke();
+}
+
+function phaseColorForAssignment(assignment) {
+  if (assignment === "B") {
+    return colors.machineB;
+  }
+  if (assignment === "A") {
+    return colors.machineA;
+  }
+  return colors.selectedStroke;
+}
+
+function livePhaseModValue(phase) {
+  return livePhase.valueA + (livePhase.valueB - livePhase.valueA) * phaseWaveValue(livePhase.waveform, phase);
+}
+
+function normalizePhaseValue(value) {
+  return Math.max(0, Math.min(1, value / 4));
+}
+
+function livePhaseDrawRange(assignment, metrics) {
+  var loop = livePhaseLoopRange(assignment);
+  if (livePhase.syncMode === "loop" && loop && loop.end > loop.start) {
+    var x1 = Math.max(metrics.timelineX, xFromSample(loop.start, metrics));
+    var x2 = Math.min(metrics.timelineX + metrics.timelineW, xFromSample(loop.end, metrics));
+    if (x2 > x1) {
+      return { x: x1, w: x2 - x1, startSample: loop.start, endSample: loop.end };
+    }
+  }
+  return { x: metrics.timelineX, w: metrics.timelineW, startSample: viewStartSample, endSample: viewEndSample };
+}
+
+function livePhaseCycleSamplesForView(assignment) {
+  if (livePhase.syncMode === "loop") {
+    var loop = livePhaseLoopRange(assignment);
+    if (loop && loop.end > loop.start) {
+      return Math.max(1, (loop.end - loop.start) / Math.max(0.01, livePhase.rate));
+    }
+  }
+  return Math.max(1, livePhase.cycleSamples);
+}
+
+function livePhaseLoopRange(assignment) {
+  if (assignment === "A" || assignment === "B") {
+    var machine = machines[assignment];
+    if (machine && machine.loopEnabled && machine.loopEndSample > machine.loopStartSample) {
+      return { start: machine.loopStartSample, end: machine.loopEndSample };
+    }
+    return null;
+  }
+  if (loopEnabled && loopEndSample > loopStartSample) {
+    return { start: loopStartSample, end: loopEndSample };
+  }
+  return null;
+}
+
+function livePhasePhaseAtSample(sample, startSample, cycleSamples) {
+  return (sample - startSample) / Math.max(1, cycleSamples);
 }
 
 function drawPhasePrintView(metrics) {
@@ -1139,6 +1624,34 @@ function drawDualMachinePlayhead(key, metrics) {
 }
 
 function drawTransferTrackOutline(lane, x, y, w, h) {
+  if (resampleRuntime.active) {
+    var sourceMask = resampleSourceMask();
+    if (lane === resampleRuntime.targetTrack) {
+      setColor(resampleOutlineColorForLane(lane));
+      mgraphics.set_line_width(2);
+      strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 5);
+      return;
+    }
+    if ((sourceMask & (1 << lane)) !== 0) {
+      setColor(resampleOutlineColorForLane(lane));
+      mgraphics.set_line_width(1.25);
+      strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 5);
+      return;
+    }
+    if (!resampleRuntime.capturing && resampleSourceEligible(lane)) {
+      var blinkOn = Math.floor(new Date().getTime() / 260) % 2 === 0;
+      if (blinkOn) {
+        setColor(resampleOutlineColorForLane(lane));
+        mgraphics.set_line_width(1.25);
+        strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 5);
+      }
+      return;
+    }
+    if (!resampleSourceEligible(lane)) {
+      return;
+    }
+    return;
+  }
   if (!transferActive) {
     return;
   }
@@ -1159,6 +1672,68 @@ function drawTransferTrackOutline(lane, x, y, w, h) {
     mgraphics.set_line_width(isSource ? 2 : 1.5);
     strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, 6);
   }
+}
+
+function resampleOutlineColorForLane(lane) {
+  return dualEnabled ? machineColor(machineKeyForTrack(lane)) : colors.resampleOutline;
+}
+
+function resampleSourceEligible(lane) {
+  if (!resampleRuntime.active || lane === resampleRuntime.targetTrack) {
+    return false;
+  }
+  if (!trackHasAudibleTake(lane)) {
+    return false;
+  }
+  if (!dualEnabled || resampleSourceMask() === 0) {
+    return true;
+  }
+  var existingKey = resampleRuntime.sourceMachineKey;
+  return !existingKey || machineKeyForTrack(lane) === existingKey;
+}
+
+function trackHasAudibleTake(lane) {
+  for (var i = 0; i < takes.length; i++) {
+    var item = takes[i];
+    if (item.track !== lane || item.length <= 0) {
+      continue;
+    }
+    var view = waveformViews[item.id];
+    var peaks = waveforms[item.id] || (view && view.peaks ? view.peaks : []);
+    if (peaks.length > 0 && maxPeak(peaks) >= 0.015) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resampleTrackLabelDisabled(lane) {
+  if (!resampleRuntime.active || lane === resampleRuntime.targetTrack) {
+    return false;
+  }
+  if ((resampleSourceMask() & (1 << lane)) !== 0) {
+    return false;
+  }
+  return !resampleSourceEligible(lane);
+}
+
+function resampleSourceMask() {
+  var mask = Math.max(0, Math.floor(Number(resampleRuntime.sourceMask) || 0));
+  var target = Math.max(-1, Math.floor(Number(resampleRuntime.targetTrack) || -1));
+  if (target >= 0 && target < 4) {
+    mask &= ~(1 << target);
+  }
+  return mask;
+}
+
+function phaseViewYForAssignment(assignment, metrics, h) {
+  if (assignment === "A") {
+    return laneYForTrack(1, metrics) + metrics.laneHeight - h - 3;
+  }
+  if (assignment === "B") {
+    return laneYForTrack(3, metrics) + metrics.laneHeight - h - 3;
+  }
+  return laneYForTrack(metrics.lanes - 1, metrics) + metrics.laneHeight - h - 3;
 }
 
 function drawGrid(metrics) {
@@ -1372,13 +1947,13 @@ function fillCircle(cx, cy, radius) {
   mgraphics.fill();
 }
 
-function drawDashedVertical(x, y1, y2, color) {
+function drawDashedVertical(x, y1, y2, color, lineWidth) {
   var metrics = layoutMetrics();
   if (x < metrics.timelineX || x > metrics.timelineX + metrics.timelineW) {
     return;
   }
   mgraphics.set_source_rgba(color[0], color[1], color[2], 0.75);
-  mgraphics.set_line_width(1);
+  mgraphics.set_line_width(Number(lineWidth) || 1);
   for (var y = y1; y < y2; y += 8) {
     mgraphics.move_to(x, y);
     mgraphics.line_to(x, Math.min(y + 4, y2));

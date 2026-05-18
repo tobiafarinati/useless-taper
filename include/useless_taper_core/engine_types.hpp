@@ -53,9 +53,9 @@ enum class LivePhaseAssignment {
 };
 
 enum class LivePhaseTarget {
+  Drift = 0,
   ReadOffset = 0,
   ReadSpeed = 1,
-  ReverseGate = 2,
 };
 
 enum class ErrorCode {
@@ -174,6 +174,8 @@ struct PhasePrintPreviewState {
 };
 
 struct LivePhaseState {
+  enum class SyncMode { Free, Loop };
+
   bool enabled = false;
   LivePhaseAssignment assignment = LivePhaseAssignment::Normal;
   LivePhaseTarget target = LivePhaseTarget::ReadSpeed;
@@ -181,8 +183,9 @@ struct LivePhaseState {
   double valueA = 1.0;
   double valueB = 1.0;
   int64_t cycleSamples = 1;
+  SyncMode syncMode = SyncMode::Free;
+  double rate = 0.125;
   double depth = 1.0;
-  int64_t elapsedSamples = 0;
 };
 
 struct ResampleRuntimeState {

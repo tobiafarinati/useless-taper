@@ -247,7 +247,7 @@ Result Engine::advanceResample(int64_t frames) {
     const auto sample = readResampleSourceAt(resample_.readSample);
     resampleLeft_.push_back(sample[0]);
     resampleRight_.push_back(sample[1]);
-    const double phaseSpeed = livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, 1);
+    const double phaseSpeed = livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, resample_.readSample);
     resample_.phaseAssigned = phase_.enabled && phase_.assignment == LivePhaseAssignment::Normal;
     resample_.readSample = advanceResampleReadSample(
         resample_.readSample + resample_.readSpeed * phaseSpeed * static_cast<double>(resample_.readDirection));
@@ -265,6 +265,13 @@ Result Engine::cancelResample() {
   resampleLeft_.clear();
   resampleRight_.clear();
   return {};
+}
+
+std::array<float, kChannels> Engine::readActiveResampleSource() const {
+  if (!resample_.active || resample_.sourceTrackMask == 0) {
+    return {0.0f, 0.0f};
+  }
+  return readResampleSourceAt(resample_.readSample);
 }
 
 Result Engine::commitResample(int* takeIdOut) {
@@ -434,12 +441,11 @@ Result Engine::commitResample(int* takeIdOut) {
   resampled.sourceId = source.id;
   resampled.sourceStart = 0;
   resampled.sourceLength = lengthSamples;
-  resampled.selected = true;
   delta.takeChanges[static_cast<size_t>(changeIndex)] = {resampledTakeId, {}, captureTakeState(resampledTakeId)};
   ++changeIndex;
   delta.takeChangeCount = changeIndex;
 
-  transport_.selectedTakeId = resampledTakeId;
+  transport_.selectedTakeId = 0;
   transport_.activeTrack = targetTrack;
   if (resample_.targetMachineId != 0) {
     DualMachineState* targetMachine = findMachine(resample_.targetMachineId);

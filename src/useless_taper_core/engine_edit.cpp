@@ -1107,13 +1107,12 @@ Result Engine::importAudioToTrack(const StereoBuffer& audio,
   imported.sourceLength = lengthSamples;
   imported.fadeIn = autoFadeForLength(lengthSamples);
   imported.fadeOut = autoFadeForLength(lengthSamples);
-  imported.selected = true;
   delta.takeChanges[static_cast<size_t>(changeIndex)] = {importedTakeId, {}, captureTakeState(importedTakeId)};
   ++changeIndex;
   delta.takeChangeCount = changeIndex;
 
   *takeIdOut = importedTakeId;
-  transport_.selectedTakeId = importedTakeId;
+  transport_.selectedTakeId = 0;
   transport_.activeTrack = track;
   transport_.playheadSample = replaceEnd;
   delta.afterTransport = transport_;
@@ -1303,13 +1302,12 @@ Result Engine::bounceToTrack(int targetTrack,
   bounced.sourceLength = lengthSamples;
   bounced.fadeIn = autoFadeForLength(lengthSamples);
   bounced.fadeOut = autoFadeForLength(lengthSamples);
-  bounced.selected = true;
   delta.takeChanges[static_cast<size_t>(changeIndex)] = {bouncedTakeId, {}, captureTakeState(bouncedTakeId)};
   ++changeIndex;
   delta.takeChangeCount = changeIndex;
 
   *takeIdOut = bouncedTakeId;
-  transport_.selectedTakeId = bouncedTakeId;
+  transport_.selectedTakeId = 0;
   transport_.activeTrack = targetTrack;
   transport_.playheadSample = startSample + lengthSamples;
   delta.afterTransport = transport_;
@@ -1527,13 +1525,12 @@ Result Engine::phasePrint(char sourceMachineId,
   printed.sourceLength = lengthSamples;
   printed.fadeIn = autoFadeForLength(lengthSamples);
   printed.fadeOut = autoFadeForLength(lengthSamples);
-  printed.selected = true;
   delta.takeChanges[static_cast<size_t>(changeIndex)] = {printedTakeId, {}, captureTakeState(printedTakeId)};
   ++changeIndex;
   delta.takeChangeCount = changeIndex;
 
   *takeIdOut = printedTakeId;
-  transport_.selectedTakeId = printedTakeId;
+  transport_.selectedTakeId = 0;
   transport_.activeTrack = destinationTrack;
   destinationMachine->playheadSample = static_cast<int64_t>(std::llround(wrapOrClampMachinePlayhead(*destinationMachine, static_cast<double>(startSample + lengthSamples))));
   dualPlaybackPosition_[static_cast<size_t>(destinationMachine->id == 'A' ? 0 : 1)] =

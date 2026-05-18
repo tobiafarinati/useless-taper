@@ -379,8 +379,9 @@ void writeLivePhase(std::vector<uint8_t>& bytes, const LivePhaseState& phase) {
   writeDouble(bytes, phase.valueA);
   writeDouble(bytes, phase.valueB);
   writeI64(bytes, phase.cycleSamples);
+  writeI32(bytes, static_cast<int32_t>(phase.syncMode));
+  writeDouble(bytes, phase.rate);
   writeDouble(bytes, phase.depth);
-  writeI64(bytes, phase.elapsedSamples);
 }
 
 bool readLivePhase(ByteReader& reader, LivePhaseState* phase) {
@@ -391,16 +392,18 @@ bool readLivePhase(ByteReader& reader, LivePhaseState* phase) {
   int32_t assignment = 0;
   int32_t target = 0;
   int32_t waveform = 0;
+  int32_t syncMode = 0;
   if (!reader.readU8(&enabled) || !reader.readI32(&assignment) || !reader.readI32(&target) ||
       !reader.readI32(&waveform) || !reader.readDouble(&phase->valueA) || !reader.readDouble(&phase->valueB) ||
-      !reader.readI64(&phase->cycleSamples) || !reader.readDouble(&phase->depth) ||
-      !reader.readI64(&phase->elapsedSamples)) {
+      !reader.readI64(&phase->cycleSamples) || !reader.readI32(&syncMode) || !reader.readDouble(&phase->rate) ||
+      !reader.readDouble(&phase->depth)) {
     return false;
   }
   phase->enabled = enabled != 0;
   phase->assignment = static_cast<LivePhaseAssignment>(assignment);
   phase->target = static_cast<LivePhaseTarget>(target);
   phase->waveform = static_cast<PhaseWaveform>(waveform);
+  phase->syncMode = static_cast<LivePhaseState::SyncMode>(syncMode);
   return true;
 }
 
@@ -414,14 +417,18 @@ bool validLivePhase(const LivePhaseState& phase) {
   const int assignment = static_cast<int>(phase.assignment);
   const int target = static_cast<int>(phase.target);
   const int waveform = static_cast<int>(phase.waveform);
+  const int syncMode = static_cast<int>(phase.syncMode);
   return assignment >= static_cast<int>(LivePhaseAssignment::Normal) &&
          assignment <= static_cast<int>(LivePhaseAssignment::MachineB) &&
-         target >= static_cast<int>(LivePhaseTarget::ReadOffset) &&
-         target <= static_cast<int>(LivePhaseTarget::ReverseGate) &&
+         target >= static_cast<int>(LivePhaseTarget::Drift) &&
+         target <= static_cast<int>(LivePhaseTarget::ReadSpeed) &&
          waveform >= static_cast<int>(PhaseWaveform::Triangle) &&
          waveform <= static_cast<int>(PhaseWaveform::Square) &&
+         syncMode >= static_cast<int>(LivePhaseState::SyncMode::Free) &&
+         syncMode <= static_cast<int>(LivePhaseState::SyncMode::Loop) &&
          std::isfinite(phase.valueA) && std::isfinite(phase.valueB) && phase.cycleSamples > 0 &&
-         std::isfinite(phase.depth) && phase.depth >= 0.0 && phase.depth <= 1.0 && phase.elapsedSamples >= 0;
+         std::isfinite(phase.rate) && phase.rate > 0.0 &&
+         std::isfinite(phase.depth) && phase.depth >= 0.0 && phase.depth <= 1.0;
 }
 
 } // namespace

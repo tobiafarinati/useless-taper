@@ -25,11 +25,11 @@ double livePhaseWaveformUnit(PhaseWaveform waveform, double phase) {
   }
 }
 
-double livePhaseModValue(const LivePhaseState& phase) {
-  const double cycle = static_cast<double>(std::max<int64_t>(1, phase.cycleSamples));
+double livePhaseModValue(const LivePhaseState& phase, double phaseSample, int64_t cycleSamples) {
+  const double cycle = static_cast<double>(std::max<int64_t>(1, cycleSamples));
   const double center = (phase.valueA + phase.valueB) * 0.5;
-  const double raw = phase.valueA + (phase.valueB - phase.valueA) *
-                                        livePhaseWaveformUnit(phase.waveform, static_cast<double>(phase.elapsedSamples) / cycle);
+  const double raw =
+      phase.valueA + (phase.valueB - phase.valueA) * livePhaseWaveformUnit(phase.waveform, phaseSample / cycle);
   return center + (raw - center) * phase.depth;
 }
 
@@ -40,7 +40,7 @@ bool validLivePhaseAssignment(LivePhaseAssignment assignment) {
 
 bool validLivePhaseTarget(LivePhaseTarget target) {
   const int value = static_cast<int>(target);
-  return value >= static_cast<int>(LivePhaseTarget::ReadOffset) && value <= static_cast<int>(LivePhaseTarget::ReverseGate);
+  return value >= static_cast<int>(LivePhaseTarget::Drift) && value <= static_cast<int>(LivePhaseTarget::ReadSpeed);
 }
 
 } // namespace
@@ -150,7 +150,15 @@ Result Engine::setDualMode(bool enabled) {
     dualTape_.globalDirection = transport_.direction;
     dualTape_.machines[0].speed = transport_.actualSpeed;
     dualTape_.machines[1].speed = transport_.actualSpeed;
+    if (phase_.assignment == LivePhaseAssignment::Normal) {
+      phase_.assignment = LivePhaseAssignment::MachineA;
+    }
     syncDualMachineDirections();
+  } else {
+    phase_.assignment = LivePhaseAssignment::Normal;
+    if (phase_.target == LivePhaseTarget::Drift) {
+      phase_.target = LivePhaseTarget::ReadSpeed;
+    }
   }
   return {};
 }
@@ -365,20 +373,27 @@ Result Engine::setLivePhase(bool enabled,
                             double valueA,
                             double valueB,
                             int64_t cycleSamples,
+                            LivePhaseState::SyncMode syncMode,
+                            double rate,
                             double depth) {
   const int waveformValue = static_cast<int>(waveform);
   if (!validLivePhaseAssignment(assignment) || !validLivePhaseTarget(target) || waveformValue < static_cast<int>(PhaseWaveform::Triangle) ||
       waveformValue > static_cast<int>(PhaseWaveform::Square) || !std::isfinite(valueA) || !std::isfinite(valueB) ||
-      cycleSamples <= 0 || !std::isfinite(depth)) {
+      cycleSamples <= 0 || !std::isfinite(rate) || rate <= 0.0 || !std::isfinite(depth)) {
     return {ErrorCode::InvalidArgument};
   }
   phase_.enabled = enabled;
   phase_.assignment = assignment;
-  phase_.target = target;
+  phase_.target = assignment == LivePhaseAssignment::Normal && target == LivePhaseTarget::Drift ? LivePhaseTarget::ReadSpeed : target;
   phase_.waveform = waveform;
   phase_.valueA = valueA;
   phase_.valueB = valueB;
-  phase_.cycleSamples = cycleSamples;
+  phase_.syncMode = syncMode;
+  phase_.rate = std::max(0.01, rate);
+  phase_.cycleSamples =
+      syncMode == LivePhaseState::SyncMode::Free
+          ? std::max<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(tapeLengthSamples_) / phase_.rate)))
+          : cycleSamples;
   phase_.depth = std::max(0.0, std::min(1.0, depth));
   return {};
 }
@@ -393,27 +408,72 @@ Result Engine::setLivePhaseAssignment(LivePhaseAssignment assignment) {
     return {ErrorCode::InvalidArgument};
   }
   phase_.assignment = assignment;
+  if (assignment == LivePhaseAssignment::Normal && phase_.target == LivePhaseTarget::Drift) {
+    phase_.target = LivePhaseTarget::ReadSpeed;
+  }
   return {};
 }
 
 Result Engine::resetLivePhase() {
-  phase_.elapsedSamples = 0;
   return {};
 }
 
-double Engine::livePhaseReadSpeedMultiplier(LivePhaseAssignment assignment, int64_t frames) {
-  if (!phase_.enabled || phase_.assignment != assignment || frames <= 0) {
+double Engine::livePhaseReadSpeedMultiplier(LivePhaseAssignment assignment, double positionSample) const {
+  if (!phase_.enabled || phase_.assignment != assignment || !std::isfinite(positionSample)) {
     return 1.0;
-  }
-  const double value = livePhaseModValue(phase_);
-  phase_.elapsedSamples += frames;
-  if (phase_.target == LivePhaseTarget::ReverseGate) {
-    return value >= 0.5 ? -1.0 : 1.0;
   }
   if (phase_.target != LivePhaseTarget::ReadSpeed) {
     return 1.0;
   }
+  const int64_t cycleSamples = livePhaseCycleSamples(assignment);
+  const double phaseSample = positionSample - livePhaseOriginSample(assignment);
+  const double value = livePhaseModValue(phase_, phaseSample, cycleSamples);
   return std::max(0.01, std::min(8.0, value));
+}
+
+double Engine::livePhaseOriginSample(LivePhaseAssignment assignment) const {
+  if (phase_.syncMode != LivePhaseState::SyncMode::Loop) {
+    return 0.0;
+  }
+
+  if (assignment == LivePhaseAssignment::Normal) {
+    if (transport_.loopEnabled && transport_.loopEndSample > transport_.loopStartSample) {
+      return static_cast<double>(transport_.loopStartSample);
+    }
+    return 0.0;
+  }
+
+  const char machineId = assignment == LivePhaseAssignment::MachineB ? 'B' : 'A';
+  if (const DualMachineState* machine = findMachine(machineId);
+      machine != nullptr && machine->loopEnabled && machine->loopEndSample > machine->loopStartSample) {
+    return static_cast<double>(machine->loopStartSample);
+  }
+  return 0.0;
+}
+
+int64_t Engine::livePhaseCycleSamples(LivePhaseAssignment assignment) const {
+  if (phase_.syncMode != LivePhaseState::SyncMode::Loop) {
+    return std::max<int64_t>(1, phase_.cycleSamples);
+  }
+
+  int64_t loopLength = 0;
+  if (assignment == LivePhaseAssignment::Normal) {
+    if (transport_.loopEnabled && transport_.loopEndSample > transport_.loopStartSample) {
+      loopLength = transport_.loopEndSample - transport_.loopStartSample;
+    }
+  } else {
+    const char machineId = assignment == LivePhaseAssignment::MachineB ? 'B' : 'A';
+    if (const DualMachineState* machine = findMachine(machineId);
+        machine != nullptr && machine->loopEnabled && machine->loopEndSample > machine->loopStartSample) {
+      loopLength = machine->loopEndSample - machine->loopStartSample;
+    }
+  }
+
+  if (loopLength <= 0) {
+    return std::max<int64_t>(1, phase_.cycleSamples);
+  }
+  const double cycles = std::max(0.01, phase_.rate);
+  return std::max<int64_t>(1, static_cast<int64_t>(std::llround(static_cast<double>(loopLength) / cycles)));
 }
 
 std::pair<int64_t, double> Engine::phaseSegmentForMachine(const DualMachineState& machine, int64_t maxFrames) {
@@ -483,7 +543,7 @@ Result Engine::advanceMachineTransport(char machineId, int64_t frames) {
     const auto segment = phaseSegmentForMachine(*machine, remaining);
     const int64_t segmentFrames = std::max<int64_t>(1, std::min<int64_t>(remaining, segment.first));
     const LivePhaseAssignment assignment = machine->id == 'A' ? LivePhaseAssignment::MachineA : LivePhaseAssignment::MachineB;
-    const double phaseSpeed = livePhaseReadSpeedMultiplier(assignment, segmentFrames);
+    const double phaseSpeed = livePhaseReadSpeedMultiplier(assignment, dualPlaybackPosition_[static_cast<size_t>(index)]);
     const double effectiveSpeed = (machine->speed + segment.second) * phaseSpeed;
     const double next = dualPlaybackPosition_[static_cast<size_t>(index)] +
                         static_cast<double>(segmentFrames) * effectiveSpeed * static_cast<double>(machine->direction);
