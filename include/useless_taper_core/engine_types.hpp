@@ -58,6 +58,39 @@ enum class LivePhaseTarget {
   ReadSpeed = 1,
 };
 
+enum class ControlCommandType {
+  Play,
+  Stop,
+  PlayStop,
+  SetTransportDirection,
+  ToggleTransportDirection,
+  SetTransportSpeed,
+  AdjustTransportSpeed,
+  AdjustTransportSpeedSemitones,
+  SelectTrack,
+  ToggleTrackMute,
+  ToggleTrackSolo,
+  AdjustTrackPan,
+  AdjustTrackLevel,
+  Split,
+  GridCut,
+  Lift,
+  Drop,
+  MergeDrop,
+  Join,
+  NormalizeRegion,
+  ReverseRegion,
+  ToggleRegionUnderPlayhead,
+};
+
+struct ControlCommand {
+  ControlCommandType type = ControlCommandType::PlayStop;
+  int track = 0;
+  int direction = 1;
+  int gridDenominator = 16;
+  double value = 0.0;
+};
+
 enum class ErrorCode {
   Ok,
   InvalidArgument,
@@ -202,6 +235,12 @@ struct ResampleRuntimeState {
   bool replaceOverlap = true;
   double startedAtSample = 0.0;
   int64_t elapsedSamples = 0;
+};
+
+struct KeyboardShuttleState {
+  bool active = false;
+  int direction = 1;
+  double speed = 1.0;
 };
 
 struct TransferState {

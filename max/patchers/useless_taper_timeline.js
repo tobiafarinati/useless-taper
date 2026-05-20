@@ -7,6 +7,10 @@ mgraphics.autofill = 0;
 
 var playheadSample = 0;
 var activeTrack = 0;
+var transportPlaying = false;
+var transportRecording = false;
+var transportDirection = 1;
+var transportSpeed = 1;
 var takes = [];
 var waveforms = {};
 var waveformViews = {};
@@ -16,14 +20,27 @@ var tapeLengthSamples = 48000 * 10 * 60;
 var viewStartSample = 0;
 var viewLengthSamples = 48000 * 10;
 var viewEndSample = viewStartSample + viewLengthSamples;
+var recordingAutoFitPadding = 0.08;
+var recordingAutoFitLead = 0.18;
+var autoViewStartSample = viewStartSample;
+var autoViewLengthSamples = viewLengthSamples;
+var autoViewTask = null;
+var autoViewTaskRunning = false;
 var scrubDown = false;
 var resampleScrubDown = false;
 var keyboardScrubDown = false;
 var keyboardScrubDirection = 0;
 var keyboardScrubModifiers = 0;
-var keyboardScrubLastMs = 0;
-var keyboardScrubTask = null;
-var keyboardScrubTaskRunning = false;
+var keyboardLeftDown = false;
+var keyboardRightDown = false;
+var keyboardTrackHeld = [-1, -1, -1, -1];
+var keyboardTrackPrefix = -1;
+var keyboardSpeedDirection = 0;
+var keyboardSpeedTask = null;
+var keyboardSpeedTaskRunning = false;
+var keyboardEncoderKind = "";
+var keyboardEncoderTrack = -1;
+var uiControlValues = {};
 var machineScrubKey = "";
 var loopEnabled = false;
 var loopStartSample = 0;
@@ -107,6 +124,23 @@ var trackMixers = [
   { level: 1, pan: 0, mute: false, solo: false },
   { level: 1, pan: 0, mute: false, solo: false }
 ];
+var KEY_MOD_CMD = 256;
+var KEY_MOD_SHIFT = 512;
+var KEY_MOD_ALT = 2048;
+var KEY_MOD_CTRL = 4096;
+var KEY_SPACE_CODES = [32, 49];
+var KEY_ENTER_CODES = [3, 13, 36, 76];
+var KEY_TAB_CODES = [9, 48];
+var KEY_LEFT_CODES = [28, 123, 63234];
+var KEY_RIGHT_CODES = [29, 124, 63235];
+var KEY_UP_CODES = [30, 126, 63232];
+var KEY_DOWN_CODES = [31, 125, 63233];
+var KEY_DIGIT_CODES = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25];
+var KEY_LETTER_CODES = {
+  a: 0, s: 1, d: 2, f: 3, h: 4, g: 5, z: 6, x: 7, c: 8, v: 9,
+  b: 11, q: 12, w: 13, e: 14, r: 15, y: 16, t: 17, o: 31, u: 32,
+  i: 34, p: 35, l: 37, j: 38, k: 40, n: 45, m: 46
+};
 var playheadHitPixels = 7;
 var colors = {
   bg: [0.0, 0.0, 0.0, 1],
@@ -122,7 +156,7 @@ var colors = {
   takeStroke: [0.73, 0.74, 0.67, 0],
   selectedStroke: [0.98, 0.36, 0.20, 1],
   waveform: [0.0, 0.0, 0.0, 1],
-  loop: [0.58, 0.39, 0.19, 0.62],
+  loop: [0.98, 0.36, 0.20, 1],
   grid: [0.62, 0.62, 0.62, 1],
   playhead: [0.62, 0.62, 0.62, 1],
   resampleOutline: [0.62, 0.62, 0.62, 1],
@@ -137,6 +171,11 @@ var colors = {
 function transport(playhead, track, selected, playing, recording, direction, speed, count) {
   playheadSample = Number(playhead) || 0;
   activeTrack = Number(track) || 0;
+  transportPlaying = Number(playing) !== 0;
+  transportRecording = Number(recording) !== 0;
+  transportDirection = Number(direction) < 0 ? -1 : 1;
+  transportSpeed = Math.max(0.01, Number(speed) || 1);
+  syncTransportControls();
   if (Number(recording) === 0) {
     recordingPreview = null;
   }
@@ -204,6 +243,7 @@ function recording(track, start, length, count) {
     selected: false,
     waveform: peaks
   };
+  autoFitRecordingPreview(recordingPreview);
   mgraphics.redraw();
 }
 
@@ -322,6 +362,7 @@ function machine(id, playhead, playing, direction, speed, machineLoopEnabled, lo
     loopEndSample: Math.max(0, Number(loopEnd) || 0),
     tracks: [Math.max(0, Math.floor(Number(trackA) || 0)), Math.max(0, Math.floor(Number(trackB) || 0))]
   };
+  syncMachineControls(key);
   mgraphics.redraw();
 }
 function grid(bpm, beatsPerBar, beatUnit, mode) {
@@ -354,10 +395,12 @@ function mixer(track, level, pan, mute, solo) {
     mute: Number(mute) !== 0,
     solo: Number(solo) !== 0
   };
+  syncMixerControls(index);
   mgraphics.redraw();
 }
 
 function onclick(x, y) {
+  claimKeyboardFocus();
   var metrics = layoutMetrics();
   if (dualEnabled) {
     var machineLoopToggle = machineLoopToggleAtPoint(x, y, metrics);
@@ -454,6 +497,7 @@ function onclick(x, y) {
 }
 
 function ondrag(x, y, button) {
+  claimKeyboardFocus();
   var metrics = layoutMetrics();
   if (button === 0) {
     endRegionDrag();
@@ -508,21 +552,38 @@ function ondrag(x, y, button) {
   }
 }
 
-function onkeydown(key, modifiers) {
-  return handleTimelineKey(key, modifiers);
+function onkeydown(key, textcharacter, updown, mod1, shift, caps, opt, mod2) {
+  if (arguments.length >= 8) {
+    return handleNativeKeydown(key, textcharacter, mod1, shift, opt, mod2);
+  }
+  return handleTimelineKey(key, textcharacter, updown);
 }
 
-function keydown(key, modifiers) {
-  return handleTimelineKey(key, modifiers);
+function keydown(key, modifiers, modifiers2) {
+  return handleTimelineKey(key, modifiers, modifiers2);
 }
 
-function timeline_key(key, modifiers) {
-  return handleTimelineKey(key, modifiers);
+function timeline_key(key, modifiers, modifiers2) {
+  return handleTimelineKey(key, modifiers, modifiers2);
 }
 
 function onkeyup(key) {
-  if (keyboardScrubDown && isHorizontalArrowKey(key)) {
-    stopKeyboardScrub();
+  var event = normalizeKeyEvent(key, 0, 0);
+  if (event.horizontal !== 0) {
+    stopKeyboardSpeedAdjust();
+    releaseKeyboardArrow(event.horizontal);
+    return 1;
+  }
+  if (event.vertical !== 0) {
+    stopKeyboardSpeedAdjust();
+    return 1;
+  }
+  var releasedTrack = trackNumberForEvent(event);
+  if (releasedTrack >= 0) {
+    keyboardTrackHeld[releasedTrack] = -1;
+    if (keyboardTrackPrefix === releasedTrack && !anyTrackKeyHeld()) {
+      keyboardTrackPrefix = -1;
+    }
     return 1;
   }
   return 0;
@@ -536,77 +597,502 @@ function timeline_keyup(key) {
   return onkeyup(key);
 }
 
-function handleTimelineKey(key, modifiers) {
-  if (!isHorizontalArrowKey(key)) {
-    return 0;
+function loadbang() {
+}
+
+function handleNativeKeydown(keycode, textcharacter, mod1, shift, opt, mod2) {
+  var modifiers = nativeModifierBits(mod1, shift, opt, mod2);
+  var handled = handleTimelineKey(keycode, modifiers, keycode);
+  if (!handled && textcharacter) {
+    handled = handleTimelineKey(textcharacter, modifiers, keycode);
   }
-  var modText = String(modifiers || "").toLowerCase();
-  var modNumber = Number(modifiers) || 0;
-  var shift = modText.indexOf("shift") >= 0 || (modNumber & 1) !== 0;
-  var direction = isLeftArrowKey(key) ? -1 : 1;
-  if (shift) {
-    keyboardScrubStep(direction, gridDivisionSamples());
-    outlet(0, "scrub_end");
+  return handled ? 1 : 0;
+}
+
+function nativeModifierBits(mod1, shift, opt, mod2) {
+  var bits = 0;
+  if (Number(mod1) !== 0) {
+    bits |= KEY_MOD_CMD;
+  }
+  if (Number(shift) !== 0) {
+    bits |= KEY_MOD_SHIFT;
+  }
+  if (Number(opt) !== 0) {
+    bits |= KEY_MOD_ALT;
+  }
+  if (Number(mod2) !== 0) {
+    bits |= KEY_MOD_CTRL;
+  }
+  return bits;
+}
+
+function handleTimelineKey(key, modifiers, modifiers2) {
+  var event = normalizeKeyEvent(key, modifiers, modifiers2);
+  var track = activeKeyboardTrack();
+
+  if (event.horizontal !== 0) {
+    if (track >= 0) {
+      if (keyboardScrubDown) {
+        stopKeyboardScrub();
+      }
+      if (event.modifiers.shift) {
+        stopKeyboardSpeedAdjust();
+        adjustTrackPanFine(track, event.horizontal);
+      } else {
+        startKeyboardTrackPanAdjust(track, event.horizontal);
+      }
+      return 1;
+    }
+    if (event.modifiers.shift) {
+      if (keyboardScrubDown) {
+        stopKeyboardScrub();
+      }
+      outlet(0, "jump_grid", event.horizontal, 2);
+      return 1;
+    }
+    pressKeyboardArrow(event.horizontal, event.modifiers);
     return 1;
   }
-  keyboardScrubDirection = direction;
-  keyboardScrubModifiers = modifiers || 0;
-  keyboardScrubDown = true;
-  keyboardScrubLastMs = nowMs();
-  keyboardScrubStep(direction, keyboardContinuousStepSamples(modifiers, 16));
-  startKeyboardScrubTask();
-  return 1;
+
+  if (event.vertical !== 0) {
+    if (track >= 0) {
+      if (event.modifiers.shift) {
+        stopKeyboardSpeedAdjust();
+        adjustTrackLevelFine(track, event.vertical);
+      } else {
+        startKeyboardTrackLevelAdjust(track, event.vertical);
+      }
+    } else if (event.modifiers.shift) {
+      stopKeyboardSpeedAdjust();
+      adjustTransportSpeedSemitone(event.vertical);
+    } else {
+      startKeyboardSpeedAdjust(event.vertical);
+    }
+    return 1;
+  }
+
+  var numberTrack = trackNumberForEvent(event);
+  if (numberTrack >= 0) {
+    keyboardTrackHeld[numberTrack] = numberTrack;
+    keyboardTrackPrefix = numberTrack;
+    outlet(0, "track", numberTrack);
+    return 1;
+  }
+
+  if (event.modifiers.cmd && event.letter === "i") {
+    triggerImportDialog();
+    return 1;
+  }
+
+  if (event.isSpace) {
+    outlet(0, (transportPlaying || transportRecording) ? "stop" : "play");
+    return 1;
+  }
+
+  if (event.isTab) {
+    outlet(0, "toggle_region_under_playhead");
+    return 1;
+  }
+
+  if (event.isEnter) {
+    outlet(0, "record");
+    return 1;
+  }
+
+  if (event.letter === "s") {
+    if (track >= 0) {
+      toggleTrackSolo(track);
+    } else if (event.modifiers.shift) {
+      outlet(0, "split_grid", currentGridDivision);
+    } else {
+      outlet(0, "split");
+    }
+    return 1;
+  }
+  if (event.letter === "m") {
+    if (track >= 0) {
+      toggleTrackMute(track);
+    } else {
+      outlet(0, "merge_drop");
+    }
+    return 1;
+  }
+  if (event.letter === "l") {
+    outlet(0, "lift");
+    return 1;
+  }
+  if (event.letter === "d") {
+    outlet(0, "drop");
+    return 1;
+  }
+  if (event.letter === "j") {
+    outlet(0, "join");
+    return 1;
+  }
+  if (event.letter === "n") {
+    outlet(0, "normalize_region", 1.0);
+    return 1;
+  }
+  if (event.letter === "b") {
+    outlet(0, "bounce");
+    return 1;
+  }
+  if (event.letter === "r") {
+    if (event.modifiers.shift) {
+      outlet(0, "reverse_region");
+    } else {
+      transportDirection = transportDirection > 0 ? -1 : 1;
+      syncTransportControls();
+      outlet(0, "reverse", transportDirection < 0 ? 1 : 0);
+    }
+    return 1;
+  }
+
+  return 0;
 }
 
-function keyboardScrubStep(direction, step) {
-  var sample = keyboardScrubSample() + direction * step;
-  sample = Math.max(0, Math.min(tapeLengthSamples, sample));
-  outlet(0, "scrub", sample);
-}
-
-function startKeyboardScrubTask() {
-  if (keyboardScrubTask === null) {
-    keyboardScrubTask = new Task(keyboardScrubTick, this);
-  }
-  keyboardScrubTask.interval = 16;
-  if (!keyboardScrubTaskRunning) {
-    keyboardScrubTaskRunning = true;
-    keyboardScrubTask.repeat();
-  }
+function keyboardModifierState(modifiers, modifiers2) {
+  var aText = String(modifiers || "").toLowerCase();
+  var bText = String(modifiers2 || "").toLowerCase();
+  var aNumber = Number(modifiers) || 0;
+  var bits = aNumber;
+  return {
+    value: bits,
+    shift: aText.indexOf("shift") >= 0 || bText.indexOf("shift") >= 0 ||
+           (bits & KEY_MOD_SHIFT) !== 0 || (bits & 1) !== 0,
+    cmd: aText.indexOf("cmd") >= 0 || aText.indexOf("command") >= 0 || aText.indexOf("ctrl") >= 0 ||
+         bText.indexOf("cmd") >= 0 || bText.indexOf("command") >= 0 || bText.indexOf("ctrl") >= 0 ||
+         (bits & KEY_MOD_CMD) !== 0 || (bits & KEY_MOD_CTRL) !== 0,
+    alt: aText.indexOf("alt") >= 0 || aText.indexOf("option") >= 0 ||
+         bText.indexOf("alt") >= 0 || bText.indexOf("option") >= 0 ||
+         (bits & KEY_MOD_ALT) !== 0 || (bits & 4) !== 0
+  };
 }
 
 function stopKeyboardScrub() {
   keyboardScrubDown = false;
   keyboardScrubDirection = 0;
-  if (keyboardScrubTask !== null) {
-    keyboardScrubTask.cancel();
-  }
-  keyboardScrubTaskRunning = false;
-  outlet(0, "scrub_end");
+  keyboardLeftDown = false;
+  keyboardRightDown = false;
+  outlet(0, "keyboard_shuttle_end");
 }
 
-function keyboardScrubTick() {
-  if (!keyboardScrubDown || keyboardScrubDirection === 0) {
-    stopKeyboardScrub();
+function startKeyboardSpeedAdjust(direction) {
+  startKeyboardEncoderAdjust("speed", -1, direction);
+}
+
+function startKeyboardTrackPanAdjust(track, direction) {
+  startKeyboardEncoderAdjust("pan", track, direction);
+}
+
+function startKeyboardTrackLevelAdjust(track, direction) {
+  startKeyboardEncoderAdjust("level", track, direction);
+}
+
+function startKeyboardEncoderAdjust(kind, track, direction) {
+  keyboardEncoderKind = kind;
+  keyboardEncoderTrack = Math.max(-1, Math.min(3, Math.floor(Number(track) || 0)));
+  keyboardSpeedDirection = direction < 0 ? -1 : 1;
+  applyKeyboardEncoderContinuousStep();
+  if (keyboardSpeedTask === null) {
+    keyboardSpeedTask = new Task(keyboardSpeedTick, this);
+  }
+  keyboardSpeedTask.interval = 16;
+  if (!keyboardSpeedTaskRunning) {
+    keyboardSpeedTaskRunning = true;
+    keyboardSpeedTask.repeat();
+  }
+}
+
+function stopKeyboardSpeedAdjust() {
+  keyboardSpeedDirection = 0;
+  keyboardEncoderKind = "";
+  keyboardEncoderTrack = -1;
+  if (keyboardSpeedTask !== null) {
+    keyboardSpeedTask.cancel();
+  }
+  keyboardSpeedTaskRunning = false;
+}
+
+function keyboardSpeedTick() {
+  if (keyboardSpeedDirection === 0) {
+    stopKeyboardSpeedAdjust();
     return;
   }
-  var now = nowMs();
-  var elapsed = Math.max(1, Math.min(50, now - keyboardScrubLastMs));
-  keyboardScrubLastMs = now;
-  keyboardScrubStep(keyboardScrubDirection, keyboardContinuousStepSamples(keyboardScrubModifiers, elapsed));
+  applyKeyboardEncoderContinuousStep();
 }
 
-function keyboardContinuousStepSamples(modifiers, elapsedMs) {
-  var metrics = layoutMetrics();
-  var pixelsPerSecond = 260;
-  var modText = String(modifiers || "").toLowerCase();
-  var modNumber = Number(modifiers) || 0;
-  var slow = modText.indexOf("alt") >= 0 || modText.indexOf("option") >= 0 || (modNumber & 4) !== 0;
-  if (slow) {
-    pixelsPerSecond = 70;
+function applyKeyboardEncoderContinuousStep() {
+  if (keyboardEncoderKind === "pan") {
+    adjustTrackPanByAmount(keyboardEncoderTrack, keyboardSpeedDirection * 0.01);
+  } else if (keyboardEncoderKind === "level") {
+    adjustTrackLevelByAmount(keyboardEncoderTrack, keyboardSpeedDirection * 0.01);
+  } else {
+    adjustTransportSpeed(keyboardSpeedDirection, 0.015);
   }
-  var samplesPerPixel = viewLengthSamples / Math.max(1, metrics.timelineW);
-  return Math.max(1, samplesPerPixel * pixelsPerSecond * (Math.max(1, elapsedMs) / 1000));
+}
+
+function keyboardTransportSpeed(modifiers) {
+  return 6.0;
+}
+
+function startKeyboardShuttle(direction, modifiers) {
+  keyboardScrubDirection = direction;
+  keyboardScrubModifiers = modifiers;
+  keyboardScrubDown = true;
+  outlet(0, "keyboard_shuttle", direction, keyboardTransportSpeed(modifiers));
+}
+
+function pressKeyboardArrow(direction, modifiers) {
+  if (direction < 0) {
+    keyboardLeftDown = true;
+  } else {
+    keyboardRightDown = true;
+  }
+  keyboardScrubModifiers = modifiers || keyboardModifierState(0, 0);
+  if (keyboardScrubDown && keyboardScrubDirection === direction) {
+    outlet(0, "keyboard_shuttle", direction, keyboardTransportSpeed(keyboardScrubModifiers));
+    return;
+  }
+  startKeyboardShuttle(direction, keyboardScrubModifiers);
+}
+
+function releaseKeyboardArrow(releasedDirection) {
+  if (releasedDirection < 0) {
+    keyboardLeftDown = false;
+  } else {
+    keyboardRightDown = false;
+  }
+
+  if (keyboardLeftDown && !keyboardRightDown) {
+    startKeyboardShuttle(-1, keyboardScrubModifiers);
+    return;
+  }
+  if (keyboardRightDown && !keyboardLeftDown) {
+    startKeyboardShuttle(1, keyboardScrubModifiers);
+    return;
+  }
+  if (keyboardScrubDown) {
+    keyboardScrubDown = false;
+    keyboardScrubDirection = 0;
+    outlet(0, "keyboard_shuttle_end");
+  }
+}
+
+function normalizeKeyEvent(key, modifiers, modifiers2) {
+  return {
+    key: key,
+    code: Number(key),
+    fallbackCode: Number(modifiers2),
+    text: String(key || "").toLowerCase(),
+    modifiers: keyboardModifierState(modifiers, modifiers2),
+    horizontal: horizontalArrowDirection(key, modifiers2),
+    vertical: verticalArrowDirection(key, modifiers2),
+    letter: letterForKey(key),
+    isSpace: keyMatchesCodes(key, KEY_SPACE_CODES) || String(key || "").toLowerCase() === "space",
+    isTab: keyMatchesCodes(key, KEY_TAB_CODES) || String(key || "").toLowerCase() === "tab",
+    isEnter: keyMatchesCodes(key, KEY_ENTER_CODES) || String(key || "").toLowerCase() === "enter" ||
+             String(key || "").toLowerCase() === "return"
+  };
+}
+
+function letterForKey(key) {
+  var text = String(key || "").toLowerCase();
+  if (text.length === 1 && text >= "a" && text <= "z") {
+    return text;
+  }
+  var code = Number(key);
+  for (var letter in KEY_LETTER_CODES) {
+    if (KEY_LETTER_CODES[letter] === code) {
+      return letter;
+    }
+  }
+  if (code >= 65 && code <= 90) {
+    return String.fromCharCode(code + 32);
+  }
+  if (code >= 97 && code <= 122) {
+    return String.fromCharCode(code);
+  }
+  return "";
+}
+
+function trackNumberForEvent(event) {
+  var text = event.text;
+  if (typeof event.key === "string" && text.length === 1 && text >= "1" && text <= "4") {
+    return Number(text) - 1;
+  }
+  var code = event.code;
+  for (var track = 0; track < 4; track++) {
+    if (KEY_DIGIT_CODES[track + 1] === code) {
+      return track;
+    }
+  }
+  return -1;
+}
+
+function activeKeyboardTrack() {
+  if (keyboardTrackPrefix >= 0) {
+    return keyboardTrackPrefix;
+  }
+  for (var i = 0; i < keyboardTrackHeld.length; i++) {
+    if (keyboardTrackHeld[i] >= 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function anyTrackKeyHeld() {
+  for (var i = 0; i < keyboardTrackHeld.length; i++) {
+    if (keyboardTrackHeld[i] >= 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function toggleTrackMute(track) {
+  var index = Math.max(0, Math.min(3, Math.floor(Number(track) || 0)));
+  trackMixers[index].mute = !trackMixers[index].mute;
+  syncMixerControls(index);
+  outlet(0, "track_mute", index, trackMixers[index].mute ? 1 : 0);
+}
+
+function toggleTrackSolo(track) {
+  var index = Math.max(0, Math.min(3, Math.floor(Number(track) || 0)));
+  trackMixers[index].solo = !trackMixers[index].solo;
+  syncMixerControls(index);
+  outlet(0, "track_solo", index, trackMixers[index].solo ? 1 : 0);
+}
+
+function adjustTrackPan(track, direction) {
+  adjustTrackPanByAmount(track, direction * 0.05);
+}
+
+function adjustTrackPanFine(track, direction) {
+  adjustTrackPanByAmount(track, direction * 0.01);
+}
+
+function adjustTrackPanByAmount(track, amount) {
+  var index = Math.max(0, Math.min(3, Math.floor(Number(track) || 0)));
+  var next = Math.max(-1, Math.min(1, trackMixers[index].pan + amount));
+  trackMixers[index].pan = next;
+  syncMixerControls(index);
+  outlet(0, "track_pan", index, next);
+}
+
+function adjustTrackLevel(track, direction) {
+  adjustTrackLevelByAmount(track, direction * 0.05);
+}
+
+function adjustTrackLevelFine(track, direction) {
+  adjustTrackLevelByAmount(track, direction * 0.01);
+}
+
+function adjustTrackLevelByAmount(track, amount) {
+  var index = Math.max(0, Math.min(3, Math.floor(Number(track) || 0)));
+  var next = Math.max(0, Math.min(2, trackMixers[index].level + amount));
+  trackMixers[index].level = next;
+  syncMixerControls(index);
+  outlet(0, "track_level", index, next);
+}
+
+function adjustTransportSpeed(direction, step) {
+  var amount = Number(step) > 0 ? Number(step) : 0.125;
+  var next = Math.max(0.125, Math.min(4, transportSpeed + direction * amount));
+  transportSpeed = next;
+  syncTransportControls();
+  outlet(0, "speed", next);
+}
+
+function adjustTransportSpeedSemitone(direction) {
+  var ratio = Math.pow(2, 1 / 12);
+  var next = direction > 0 ? transportSpeed * ratio : transportSpeed / ratio;
+  transportSpeed = Math.max(0.125, Math.min(4, next));
+  syncTransportControls();
+  outlet(0, "speed", transportSpeed);
+}
+
+function adjustTransportSpeedFine(direction) {
+  var ratio = Math.pow(2, 1 / 48);
+  var next = direction > 0 ? transportSpeed * ratio : transportSpeed / ratio;
+  transportSpeed = Math.max(0.125, Math.min(4, next));
+  syncTransportControls();
+  outlet(0, "speed", transportSpeed);
+}
+
+function syncTransportControls() {
+  setPatcherControl("reverse-live", transportDirection < 0 ? 1 : 0);
+  setPatcherControl("reverse-toggle", transportDirection < 0 ? 1 : 0);
+  setPatcherControl("speed_offset", speedOffsetFromSpeed(transportSpeed));
+}
+
+function syncMixerControls(track) {
+  var index = Math.max(0, Math.min(3, Math.floor(Number(track) || 0)));
+  var mixerState = trackMixers[index];
+  var prefix = "t" + (index + 1);
+  setPatcherControl(prefix + "_level", mixerState.level);
+  setPatcherControl(prefix + "_pan", mixerState.pan);
+  setPatcherControl("track" + (index + 1) + "-mute-toggle-live", mixerState.mute ? 1 : 0);
+  setPatcherControl("track" + (index + 1) + "-solo-toggle-live", mixerState.solo ? 1 : 0);
+}
+
+function syncMachineControls(key) {
+  var machine = machines[key];
+  if (!machine) {
+    return;
+  }
+  var prefix = key === "A" ? "dual-a" : "dual-b";
+  setPatcherControl(prefix + "-rev-live", machine.direction < 0 ? 1 : 0);
+  setPatcherControl(prefix + "-speed-dial", speedOffsetFromSpeed(machine.speed));
+}
+
+function speedOffsetFromSpeed(speed) {
+  var value = Math.max(0.125, Math.min(4, Number(speed) || 1));
+  if (value < 1) {
+    return Math.max(-100, Math.min(0, ((value - 1) / 0.75) * 100));
+  }
+  return Math.max(0, Math.min(100, ((value - 1) / 3) * 100));
+}
+
+function setPatcherControl(name, value) {
+  var numeric = Math.round((Number(value) || 0) * 1000000) / 1000000;
+  if (uiControlValues[name] === numeric) {
+    return;
+  }
+  uiControlValues[name] = numeric;
+  try {
+    var control = this.patcher.getnamed(name);
+    if (control) {
+      control.message("set", numeric);
+    }
+  } catch (err) {
+  }
+}
+
+function triggerImportDialog() {
+  try {
+    var dialog = this.patcher.getnamed("import-dialog");
+    if (dialog) {
+      dialog.message("bang");
+      return;
+    }
+  } catch (err) {
+  }
+}
+
+function keyMatchesCodes(key, codes) {
+  var text = String(key || "").toLowerCase();
+  var code = Number(key);
+  for (var i = 0; i < codes.length; i++) {
+    if (code === codes[i] || text === String(codes[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function claimKeyboardFocus() {
 }
 
 function onmouseup() {
@@ -966,16 +1452,52 @@ function isHorizontalArrowKey(key) {
   return isLeftArrowKey(key) || isRightArrowKey(key);
 }
 
+function horizontalArrowDirection(key, fallbackKey) {
+  if (isLeftArrowKey(key) || isLeftArrowKey(fallbackKey)) {
+    return -1;
+  }
+  if (isRightArrowKey(key) || isRightArrowKey(fallbackKey)) {
+    return 1;
+  }
+  return 0;
+}
+
+function verticalArrowDirection(key, fallbackKey) {
+  if (isUpArrowKey(key) || isUpArrowKey(fallbackKey)) {
+    return 1;
+  }
+  if (isDownArrowKey(key) || isDownArrowKey(fallbackKey)) {
+    return -1;
+  }
+  return 0;
+}
+
 function isLeftArrowKey(key) {
   var value = String(key).toLowerCase();
   var code = Number(key);
-  return value === "left" || value === "arrowleft" || value === "leftarrow" || code === 28 || code === 37 || code === 63234;
+  return value === "left" || value === "arrowleft" || value === "leftarrow" ||
+         KEY_LEFT_CODES.indexOf(code) >= 0;
 }
 
 function isRightArrowKey(key) {
   var value = String(key).toLowerCase();
   var code = Number(key);
-  return value === "right" || value === "arrowright" || value === "rightarrow" || code === 29 || code === 39 || code === 63235;
+  return value === "right" || value === "arrowright" || value === "rightarrow" ||
+         KEY_RIGHT_CODES.indexOf(code) >= 0;
+}
+
+function isUpArrowKey(key) {
+  var value = String(key).toLowerCase();
+  var code = Number(key);
+  return value === "up" || value === "arrowup" || value === "uparrow" ||
+         KEY_UP_CODES.indexOf(code) >= 0;
+}
+
+function isDownArrowKey(key) {
+  var value = String(key).toLowerCase();
+  var code = Number(key);
+  return value === "down" || value === "arrowdown" || value === "downarrow" ||
+         KEY_DOWN_CODES.indexOf(code) >= 0;
 }
 
 function updateLoopDrag(x, metrics) {
@@ -1047,6 +1569,7 @@ function xFromSample(sample, metrics) {
 function panView(deltaSamples) {
   viewStartSample = clampViewStart(Math.round(viewStartSample + deltaSamples));
   viewEndSample = viewStartSample + viewLengthSamples;
+  syncAutoViewToCurrent();
   requestVisibleWaveforms();
 }
 
@@ -1056,11 +1579,101 @@ function zoomView(x, metrics, factor) {
   viewLengthSamples = Math.round(Math.max(2048, Math.min(tapeLengthSamples, viewLengthSamples * factor)));
   viewStartSample = clampViewStart(Math.round(before - ratio * viewLengthSamples));
   viewEndSample = viewStartSample + viewLengthSamples;
+  syncAutoViewToCurrent();
   requestVisibleWaveforms();
 }
 
+function autoFitRecordingPreview(preview) {
+  if (!preview || preview.length <= 0) {
+    return;
+  }
+
+  var start = Math.max(0, Number(preview.start) || 0);
+  var end = Math.max(start + 1, Math.min(tapeLengthSamples, start + Math.max(1, Number(preview.length) || 1)));
+  var oldStart = autoViewStartSample;
+  var oldLength = autoViewLengthSamples;
+  var padding = Math.max(0, Math.min(0.25, recordingAutoFitPadding));
+  var lead = Math.max(padding, Math.min(0.35, recordingAutoFitLead));
+  var range = Math.max(1, end - start);
+  var desiredLength = oldLength;
+  var desiredStart = oldStart;
+
+  if (start >= oldStart && start <= oldStart + oldLength) {
+    desiredLength = Math.max(desiredLength, Math.ceil((end - oldStart) / Math.max(0.1, 1.0 - lead)));
+    desiredStart = oldStart;
+  } else {
+    desiredLength = Math.max(desiredLength, Math.ceil(range / Math.max(0.1, 1.0 - padding - lead)));
+    desiredStart = Math.round(start - desiredLength * padding);
+  }
+
+  desiredLength = Math.round(Math.max(2048, Math.min(tapeLengthSamples, desiredLength)));
+  desiredStart = clampViewStartWithLength(desiredStart, desiredLength);
+  if (end > desiredStart + desiredLength) {
+    desiredStart = clampViewStartWithLength(Math.ceil(end - desiredLength), desiredLength);
+  }
+  if (start < desiredStart) {
+    desiredStart = clampViewStartWithLength(Math.floor(start), desiredLength);
+  }
+
+  autoViewStartSample = desiredStart;
+  autoViewLengthSamples = desiredLength;
+  startAutoViewTask();
+}
+
+function syncAutoViewToCurrent() {
+  autoViewStartSample = viewStartSample;
+  autoViewLengthSamples = viewLengthSamples;
+}
+
+function startAutoViewTask() {
+  if (autoViewTask === null) {
+    autoViewTask = new Task(autoViewTick, this);
+  }
+  autoViewTask.interval = 16;
+  if (!autoViewTaskRunning) {
+    autoViewTaskRunning = true;
+    autoViewTask.repeat();
+  }
+}
+
+function stopAutoViewTask() {
+  if (autoViewTask !== null) {
+    autoViewTask.cancel();
+  }
+  autoViewTaskRunning = false;
+}
+
+function autoViewTick() {
+  var startDelta = autoViewStartSample - viewStartSample;
+  var lengthDelta = autoViewLengthSamples - viewLengthSamples;
+  var startDone = Math.abs(startDelta) < 0.5;
+  var lengthDone = Math.abs(lengthDelta) < 0.5;
+
+  if (startDone && lengthDone) {
+    viewStartSample = Math.round(autoViewStartSample);
+    viewLengthSamples = Math.round(autoViewLengthSamples);
+    viewEndSample = viewStartSample + viewLengthSamples;
+    stopAutoViewTask();
+    requestVisibleWaveforms();
+    mgraphics.redraw();
+    return;
+  }
+
+  var smoothing = 0.075;
+  viewStartSample = clampViewStartWithLength(viewStartSample + startDelta * smoothing, viewLengthSamples);
+  viewLengthSamples = Math.max(2048, Math.min(tapeLengthSamples, viewLengthSamples + lengthDelta * smoothing));
+  viewStartSample = clampViewStart(viewStartSample);
+  viewEndSample = viewStartSample + viewLengthSamples;
+  requestVisibleWaveforms();
+  mgraphics.redraw();
+}
+
 function clampViewStart(start) {
-  return Math.max(0, Math.min(Math.max(0, tapeLengthSamples - viewLengthSamples), start));
+  return clampViewStartWithLength(start, viewLengthSamples);
+}
+
+function clampViewStartWithLength(start, length) {
+  return Math.max(0, Math.min(Math.max(0, tapeLengthSamples - length), start));
 }
 
 function updateRegionDrag(x, metrics) {
@@ -1719,7 +2332,8 @@ function resampleTrackLabelDisabled(lane) {
 
 function resampleSourceMask() {
   var mask = Math.max(0, Math.floor(Number(resampleRuntime.sourceMask) || 0));
-  var target = Math.max(-1, Math.floor(Number(resampleRuntime.targetTrack) || -1));
+  var targetValue = Number(resampleRuntime.targetTrack);
+  var target = isFinite(targetValue) ? Math.floor(targetValue) : -1;
   if (target >= 0 && target < 4) {
     mask &= ~(1 << target);
   }

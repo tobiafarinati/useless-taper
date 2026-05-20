@@ -24,6 +24,8 @@ using useless_taper::PhasePrintTarget;
 using useless_taper::PhaseWaveform;
 using useless_taper::TapeGrid;
 
+constexpr int kPreviewPeakHistory = 32768;
+
 struct State;
 
 struct t_useless_taper {
@@ -35,7 +37,11 @@ struct t_useless_taper {
 
 struct RecordPreviewState {
   std::array<std::atomic<float>, useless_taper::kWaveformBins> waveform{};
+  std::array<std::atomic<float>, kPreviewPeakHistory> historyPeak{};
+  std::array<std::atomic<int64_t>, kPreviewPeakHistory> historyStart{};
+  std::array<std::atomic<int64_t>, kPreviewPeakHistory> historyEnd{};
   std::atomic<int> cursor{0};
+  std::atomic<int> historyCursor{0};
   std::atomic<int> valid{0};
   std::atomic<int> track{0};
   std::atomic<int64_t> start{0};
@@ -92,6 +98,7 @@ struct State {
   double scrub_gain = 0.0;
   double scrub_target_gain = 0.0;
   uint8_t scrub_source_mask = 0x0f;
+  bool scrub_resume_transport = false;
 
   bool resample_scrub_active = false;
   double resample_scrub_restore_speed = 1.0;
@@ -435,12 +442,32 @@ void emit_recording_preview_state(t_useless_taper* x, const useless_taper::UiSna
     return;
   }
   const int binCount = useless_taper::kWaveformBins;
+  const int64_t previewFrames = std::max<int64_t>(1, x->state->record_preview.frames.load(std::memory_order_relaxed));
+  std::array<float, useless_taper::kWaveformBins> peaks{};
+  for (int slot = 0; slot < kPreviewPeakHistory; ++slot) {
+    const int64_t blockEnd = x->state->record_preview.historyEnd[static_cast<size_t>(slot)].load(std::memory_order_acquire);
+    if (blockEnd <= 0) {
+      continue;
+    }
+    const int64_t blockStart = x->state->record_preview.historyStart[static_cast<size_t>(slot)].load(std::memory_order_relaxed);
+    const float peak = x->state->record_preview.historyPeak[static_cast<size_t>(slot)].load(std::memory_order_relaxed);
+    const int64_t startFrame = std::max<int64_t>(0, std::min(blockStart, previewFrames));
+    const int64_t endFrame = std::max<int64_t>(0, std::min(blockEnd, previewFrames));
+    if (endFrame <= startFrame) {
+      continue;
+    }
+    const int binStart = static_cast<int>((startFrame * binCount) / previewFrames);
+    const int binEnd = static_cast<int>(((endFrame * binCount) + previewFrames - 1) / previewFrames);
+    for (int bin = std::max(0, binStart); bin < std::min(binCount, binEnd); ++bin) {
+      peaks[static_cast<size_t>(bin)] = std::max(peaks[static_cast<size_t>(bin)], peak);
+    }
+  }
   atom_setlong(&atoms[0], x->state->record_preview.track.load(std::memory_order_relaxed));
   atom_setlong(&atoms[1], static_cast<long>(x->state->record_preview.start.load(std::memory_order_relaxed)));
   atom_setlong(&atoms[2], static_cast<long>(x->state->record_preview.length.load(std::memory_order_relaxed)));
   atom_setlong(&atoms[3], binCount);
   for (int bin = 0; bin < binCount; ++bin) {
-    atom_setfloat(&atoms[4 + bin], x->state->record_preview.waveform[static_cast<size_t>(bin)].load(std::memory_order_relaxed));
+    atom_setfloat(&atoms[4 + bin], peaks[static_cast<size_t>(bin)]);
   }
   outlet_anything(x->snapshot_outlet, gensym("recording"), 4 + binCount, atoms);
 }
@@ -450,7 +477,8 @@ bool realtime_ui_active(const t_useless_taper* x) {
     return false;
   }
   const auto& transport = x->state->engine.transport();
-  if (transport.isPlaying || transport.isRecording || x->state->scrub_active || x->state->resample.active ||
+  if (transport.isPlaying || transport.isRecording || x->state->scrub_active || x->state->engine.keyboardShuttle().active ||
+      x->state->resample.active ||
       x->state->engine.core().resample().active || x->state->phase_print.active) {
     return true;
   }
@@ -511,11 +539,14 @@ void begin_resample_runtime(t_useless_taper* x,
 }
 
 void update_record_preview_runtime(t_useless_taper* x, long sampleframes) {
-  static_cast<void>(x->state->record_preview.frames.fetch_add(static_cast<int64_t>(sampleframes), std::memory_order_relaxed));
+  const int64_t blockFrames = static_cast<int64_t>(std::max<long>(0, sampleframes));
+  const int64_t blockStartFrame = x->state->record_preview.frames.fetch_add(blockFrames, std::memory_order_relaxed);
+  const int64_t blockEndFrame = blockStartFrame + blockFrames;
   const int64_t start = x->state->record_preview.start.load(std::memory_order_relaxed);
   const int preview_track = x->state->record_preview.track.load(std::memory_order_relaxed);
   const int64_t playhead = record_preview_playhead(x, preview_track);
-  x->state->record_preview.length.store(std::max<int64_t>(1, std::abs(playhead - start) + 1), std::memory_order_relaxed);
+  x->state->record_preview.length.store(std::max<int64_t>(1, std::max<int64_t>(std::abs(playhead - start) + 1, blockEndFrame)),
+                                        std::memory_order_relaxed);
 
   float blockPeak = 0.0f;
   for (long i = 0; i < sampleframes; ++i) {
@@ -524,11 +555,25 @@ void update_record_preview_runtime(t_useless_taper* x, long sampleframes) {
                                   std::abs(x->state->input_right[static_cast<size_t>(i)])));
   }
 
+  const int historySlot = x->state->record_preview.historyCursor.fetch_add(1, std::memory_order_relaxed) % kPreviewPeakHistory;
+  x->state->record_preview.historyEnd[static_cast<size_t>(historySlot)].store(0, std::memory_order_release);
+  x->state->record_preview.historyStart[static_cast<size_t>(historySlot)].store(blockStartFrame, std::memory_order_relaxed);
+  x->state->record_preview.historyPeak[static_cast<size_t>(historySlot)].store(std::min(1.0f, blockPeak),
+                                                                               std::memory_order_relaxed);
+  x->state->record_preview.historyEnd[static_cast<size_t>(historySlot)].store(blockEndFrame, std::memory_order_release);
+
   const int cursor = x->state->record_preview.cursor.fetch_add(1, std::memory_order_relaxed);
-  const int bin = std::min(cursor, useless_taper::kWaveformBins - 1);
+  const int bin = cursor % useless_taper::kWaveformBins;
   auto& peak = x->state->record_preview.waveform[static_cast<size_t>(bin)];
   const float previous = peak.load(std::memory_order_relaxed);
   peak.store(std::max(previous, std::min(1.0f, blockPeak)), std::memory_order_relaxed);
+  if (cursor < useless_taper::kWaveformBins) {
+    for (int fill = bin + 1; fill < useless_taper::kWaveformBins; ++fill) {
+      auto& fillPeak = x->state->record_preview.waveform[static_cast<size_t>(fill)];
+      const float fillPrevious = fillPeak.load(std::memory_order_relaxed);
+      fillPeak.store(std::max(fillPrevious, std::min(1.0f, blockPeak)), std::memory_order_relaxed);
+    }
+  }
   x->state->record_preview.valid.store(1, std::memory_order_relaxed);
 }
 
@@ -614,8 +659,14 @@ void reset_record_preview(t_useless_taper* x, int track, int64_t start) {
   preview.length.store(0, std::memory_order_relaxed);
   preview.frames.store(0, std::memory_order_relaxed);
   preview.cursor.store(0, std::memory_order_relaxed);
+  preview.historyCursor.store(0, std::memory_order_relaxed);
   for (auto& peak : preview.waveform) {
     peak.store(0.0f, std::memory_order_relaxed);
+  }
+  for (int slot = 0; slot < kPreviewPeakHistory; ++slot) {
+    preview.historyEnd[static_cast<size_t>(slot)].store(0, std::memory_order_relaxed);
+    preview.historyStart[static_cast<size_t>(slot)].store(0, std::memory_order_relaxed);
+    preview.historyPeak[static_cast<size_t>(slot)].store(0.0f, std::memory_order_relaxed);
   }
 }
 
@@ -903,13 +954,24 @@ void useless_taper_scrub(t_useless_taper* x, double sample) {
       static_cast<void>(x->state->engine.setResampleReadSpeedRealtime(0.0));
     }
     x->state->resample_scrub_active = true;
+    static_cast<void>(x->state->engine.setResampleReadHeadRealtime(sample));
     set_scrub_target(x, sample, resample.sourceTrackMask);
     emit_realtime_ui_state(x);
     return;
   }
+  if (!x->state->scrub_active) {
+    x->state->scrub_resume_transport = !x->state->engine.dualTape().enabled && x->state->engine.transport().isPlaying;
+    if (x->state->scrub_resume_transport) {
+      static_cast<void>(x->state->engine.stop());
+    }
+  }
   const auto result = x->state->engine.seek(static_cast<int64_t>(std::llround(sample)));
   post_result(x, result, "scrub");
   if (!result.ok()) {
+    if (x->state->scrub_resume_transport) {
+      static_cast<void>(x->state->engine.play());
+    }
+    x->state->scrub_resume_transport = false;
     return;
   }
   set_scrub_target(x, sample, 0x0f);
@@ -922,7 +984,7 @@ void useless_taper_scrub_end(t_useless_taper* x) {
   x->state->resample_scrub_active = false;
   x->state->resample_scrub_restore_speed = 1.0;
   if (x->state->scrub_active && !x->state->engine.core().resample().active) {
-    const int64_t finalSample = static_cast<int64_t>(std::llround(x->state->scrub_position));
+    const int64_t finalSample = static_cast<int64_t>(std::llround(x->state->scrub_target));
     if (x->state->engine.dualTape().enabled) {
       const char machine = scrub_machine_from_mask(x->state->scrub_source_mask);
       if (machine == 'A' || machine == 'B') {
@@ -931,11 +993,26 @@ void useless_taper_scrub_end(t_useless_taper* x) {
     } else {
       static_cast<void>(x->state->engine.seek(finalSample));
     }
+    if (x->state->scrub_resume_transport) {
+      static_cast<void>(x->state->engine.play());
+    }
   }
   x->state->scrub_active = false;
+  x->state->scrub_resume_transport = false;
   x->state->scrub_initialized = false;
   x->state->scrub_velocity = 0.0;
   x->state->scrub_target_gain = 0.0;
+}
+
+void useless_taper_keyboard_shuttle(t_useless_taper* x, long direction, double speed) {
+  const int shuttleDirection = direction < 0 ? -1 : 1;
+  const double shuttleSpeed = speed > 0.0 ? speed : 1.0;
+  static_cast<void>(post_result_and_snapshot(x, x->state->engine.beginKeyboardShuttle(shuttleDirection, shuttleSpeed),
+                                             "keyboard_shuttle"));
+}
+
+void useless_taper_keyboard_shuttle_end(t_useless_taper* x) {
+  static_cast<void>(post_result_and_snapshot(x, x->state->engine.endKeyboardShuttle(), "keyboard_shuttle_end"));
 }
 
 void useless_taper_loop(t_useless_taper* x, long enabled, long start, long end) {
@@ -1925,6 +2002,11 @@ void useless_taper_select_toggle(t_useless_taper* x, long take_id) {
   static_cast<void>(post_result_and_snapshot(x, result, "select_toggle"));
 }
 
+void useless_taper_toggle_region_under_playhead(t_useless_taper* x) {
+  const auto result = x->state->engine.toggleRegionUnderPlayhead();
+  static_cast<void>(post_result_and_snapshot(x, result, "toggle_region_under_playhead"));
+}
+
 void useless_taper_take_click(t_useless_taper* x, long take_id) {
   const auto result = x->state->engine.clickTake(static_cast<int>(take_id));
   static_cast<void>(post_result_and_snapshot(x, result, "take_click"));
@@ -2067,6 +2149,8 @@ void useless_taper_perform64(t_useless_taper* x,
       if (x->state->resample_scrub_active && x->state->scrub_active) {
         advance_scrub_position(x->state);
         static_cast<void>(x->state->engine.setResampleReadHeadRealtime(x->state->scrub_position));
+      } else if (x->state->engine.keyboardShuttle().active) {
+        static_cast<void>(x->state->engine.advanceKeyboardShuttleRealtime(1));
       }
       const auto sample = x->state->engine.readActiveResampleSource();
       x->state->input_left[static_cast<size_t>(i)] = sample[0];
@@ -2102,8 +2186,26 @@ void useless_taper_perform64(t_useless_taper* x,
   }
 
   resampleActive = x->state->engine.core().resample().active;
+  const bool scrubOverlayActive = x->state->scrub_active && !x->state->resample_scrub_active;
   if (resampleActive && x->state->resample_capture_running) {
     // Resample monitoring was written above from the selected internal source tracks.
+  } else if (x->state->engine.keyboardShuttle().active && x->state->engine.transport().isPlaying) {
+    for (long i = 0; i < sampleframes; ++i) {
+      static_cast<void>(x->state->engine.advanceKeyboardShuttleRealtime(1));
+      static_cast<void>(x->state->engine.processPlaybackBlock({x->state->output_left.data() + i,
+                                                               x->state->output_right.data() + i,
+                                                               1}));
+    }
+  } else if (x->state->engine.keyboardShuttle().active) {
+    for (long i = 0; i < sampleframes; ++i) {
+      const auto sample = x->state->engine.readKeyboardShuttleMonitor();
+      x->state->output_left[static_cast<size_t>(i)] = sample[0];
+      x->state->output_right[static_cast<size_t>(i)] = sample[1];
+      static_cast<void>(x->state->engine.advanceKeyboardShuttleRealtime(1));
+    }
+  } else if (scrubOverlayActive) {
+    std::fill(x->state->output_left.begin(), x->state->output_left.begin() + sampleframes, 0.0f);
+    std::fill(x->state->output_right.begin(), x->state->output_right.begin() + sampleframes, 0.0f);
   } else {
     // Always let the main transport render normally. Scrub is mixed below as an overlay.
     // If the transport is stopped, processPlaybackBlock outputs silence; if it is playing,
@@ -2113,7 +2215,6 @@ void useless_taper_perform64(t_useless_taper* x,
                                                              static_cast<int64_t>(sampleframes)}));
   }
 
-  const bool scrubOverlayActive = x->state->scrub_active && !x->state->resample_scrub_active;
   for (long i = 0; i < sampleframes; ++i) {
     float left = x->state->output_left[static_cast<size_t>(i)];
     float right = x->state->output_right[static_cast<size_t>(i)];
@@ -2188,6 +2289,8 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_seek), "seek", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub), "scrub", A_FLOAT, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_scrub_end), "scrub_end", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_keyboard_shuttle), "keyboard_shuttle", A_LONG, A_FLOAT, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_keyboard_shuttle_end), "keyboard_shuttle_end", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_loop), "loop", A_LONG, A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_toggle), "loop_toggle", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_edit_begin), "loop_edit_begin", A_LONG, A_LONG, 0);
@@ -2263,6 +2366,9 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_take_release), "take_release", A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_select), "select", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_select_toggle), "select_toggle", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_toggle_region_under_playhead),
+                  "toggle_region_under_playhead",
+                  0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_track), "track", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_snapshot), "snapshot", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_snapshot), "refresh", 0);

@@ -111,6 +111,17 @@ Result Engine::toggleTakeSelection(int takeId) {
   return {};
 }
 
+Result Engine::toggleRegionUnderPlayhead() {
+  const Take* take = findTakeAt(transport_.activeTrack, editPlayheadSample());
+  if (take == nullptr) {
+    clearPendingTakeClick();
+    transport_.selectedTakeId = 0;
+    clearTakeSelection();
+    return {};
+  }
+  return toggleTakeSelection(take->id);
+}
+
 Result Engine::clickTake(int takeId) {
   Take* take = findTake(takeId);
   if (take == nullptr || take->tapeId != transport_.activeTapeId) {

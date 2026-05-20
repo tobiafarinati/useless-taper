@@ -22,6 +22,7 @@ public:
   [[nodiscard]] const LivePhaseState& phase() const { return phase_; }
   [[nodiscard]] const TransferState& transfer() const { return transfer_; }
   [[nodiscard]] const ResampleRuntimeState& resample() const { return resample_; }
+  [[nodiscard]] const KeyboardShuttleState& keyboardShuttle() const { return keyboardShuttle_; }
 
   Result createSource(const std::vector<float>& left, const std::vector<float>& right, int* sourceIdOut);
   Result createTake(int track,
@@ -33,6 +34,7 @@ public:
                     int* takeIdOut);
 
   Result seek(int64_t sample);
+  Result applyControlCommand(const ControlCommand& command);
   Result play();
   Result stop();
   Result setTransportDirection(int direction);
@@ -96,10 +98,15 @@ public:
   [[nodiscard]] int64_t gridDivisionStepSamples(int denominator) const;
   Result jumpByGrid(int steps, GridMode mode = GridMode::Off);
   Result jumpByGridDivision(int steps, int denominator);
+  Result beginKeyboardShuttle(int direction, double speed = 1.0);
+  Result advanceKeyboardShuttle(int64_t frames);
+  Result endKeyboardShuttle();
+  [[nodiscard]] std::array<float, kChannels> readKeyboardShuttleMonitor() const;
   Result advanceTransport(int64_t frames);
   Result processPlaybackBlock(const AudioBlock& output);
   Result selectTake(int takeId);
   Result toggleTakeSelection(int takeId);
+  Result toggleRegionUnderPlayhead();
   Result splitTakeAt(int takeId, int64_t splitSample, int* leftTakeIdOut, int* rightTakeIdOut);
   Result splitSelectedAtPlayhead(int* leftTakeIdOut, int* rightTakeIdOut);
   Result splitSelectedByGrid(GridMode mode = GridMode::Off);
@@ -407,6 +414,7 @@ private:
   LivePhaseState phase_;
   PhasePrintPreviewState phasePrintPreview_;
   ResampleRuntimeState resample_;
+  KeyboardShuttleState keyboardShuttle_;
   Transport resampleBeforeTransport_;
   DualTapeState resampleBeforeDualTape_;
   std::vector<float> resampleLeft_;

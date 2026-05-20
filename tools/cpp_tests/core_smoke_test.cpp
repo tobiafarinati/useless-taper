@@ -16,6 +16,7 @@ using useless_taper::ErrorCode;
 using useless_taper::GridMode;
 using useless_taper::AudioBlock;
 using useless_taper::ConstAudioBlock;
+using useless_taper::ControlCommandType;
 using useless_taper::LivePhaseAssignment;
 using useless_taper::LivePhaseTarget;
 using useless_taper::PhaseReturnMode;
@@ -1317,6 +1318,98 @@ void testGridMetadataJumpAndSplit() {
   }
   expect(engine.undo().ok(), "grid split undo");
   expect(engine.snapshot().takes.size() == 1, "grid split undo is one step");
+}
+
+void testKeyboardShuttleLivesInEngine() {
+  Engine engine(100, 1000);
+  expect(engine.seek(100).ok(), "keyboard shuttle seek");
+  expect(engine.beginKeyboardShuttle(1, 1.0).ok(), "keyboard shuttle begin forward");
+  expect(engine.keyboardShuttle().active, "keyboard shuttle active");
+  expect(engine.readKeyboardShuttleMonitor()[0] == 0.0f, "keyboard shuttle monitor is readable");
+  expect(engine.advanceKeyboardShuttle(25).ok(), "keyboard shuttle advances");
+  expect(engine.transport().playheadSample == 125, "keyboard shuttle moves playhead at 1x");
+  expect(engine.advanceKeyboardShuttle(25).ok(), "keyboard shuttle advances again");
+  expect(engine.transport().playheadSample == 150, "keyboard shuttle accumulates from engine state");
+  expect(engine.endKeyboardShuttle().ok(), "keyboard shuttle end");
+  expect(!engine.keyboardShuttle().active, "keyboard shuttle inactive");
+
+  expect(engine.beginKeyboardShuttle(-1, 2.0).ok(), "keyboard shuttle reverse begin");
+  expect(engine.advanceKeyboardShuttle(10).ok(), "keyboard shuttle reverse advances");
+  expect(engine.transport().playheadSample == 130, "keyboard shuttle reverse speed");
+  expect(engine.endKeyboardShuttle().ok(), "keyboard shuttle reverse end");
+
+  expect(engine.seek(100).ok(), "keyboard shuttle playing seek");
+  expect(engine.play().ok(), "keyboard shuttle starts transport");
+  expect(engine.beginKeyboardShuttle(1, 1.0).ok(), "keyboard shuttle begin while playing");
+  expect(engine.transport().isPlaying, "keyboard shuttle preserves active playback");
+  expect(engine.advanceKeyboardShuttle(10).ok(), "keyboard shuttle advances while playing");
+  expect(engine.transport().isPlaying, "keyboard shuttle still playing after advance");
+  expect(engine.endKeyboardShuttle().ok(), "keyboard shuttle playing end");
+  expect(engine.stop().ok(), "keyboard shuttle playing stop");
+
+  expect(engine.beginResample(1).ok(), "keyboard shuttle resample begin");
+  expect(engine.setResampleReadHead(50.0).ok(), "keyboard shuttle resample read head");
+  expect(engine.beginKeyboardShuttle(1, 1.0).ok(), "keyboard shuttle resample shuttle");
+  expect(engine.advanceKeyboardShuttle(10).ok(), "keyboard shuttle moves resample read head");
+  expect(engine.resample().readSample == 60.0, "keyboard shuttle resample read head advances");
+  expect(engine.endKeyboardShuttle().ok(), "keyboard shuttle resample end");
+
+  TapeGrid grid;
+  grid.bpm = 120.0;
+  grid.beatsPerBar = 2;
+  expect(engine.setTapeGrid(0, grid).ok(), "keyboard shuttle grid set");
+  expect(engine.seek(62).ok(), "keyboard shuttle grid seek");
+  expect(engine.jumpByGridDivision(1, 8).ok(), "keyboard shuttle grid forward");
+  expect(engine.transport().playheadSample == 75, "keyboard shift grid forward stays in engine");
+}
+
+void testControlCommandApiLivesInEngine() {
+  Engine engine(100, 1000);
+  std::vector<float> left(100, 0.5f);
+  std::vector<float> right(100, 0.5f);
+  int sourceId = 0;
+  int takeId = 0;
+  expect(engine.createSource(left, right, &sourceId).ok(), "control command create source");
+  expect(engine.createTake(0, 10, 100, sourceId, 0, 100, &takeId).ok(), "control command create take");
+  expect(engine.selectTake(takeId).ok(), "control command select take");
+  expect(engine.seek(50).ok(), "control command seek");
+
+  expect(engine.applyControlCommand({ControlCommandType::PlayStop}).ok(), "control command playstop play");
+  expect(engine.transport().isPlaying, "control command starts playback");
+  expect(engine.applyControlCommand({ControlCommandType::PlayStop}).ok(), "control command playstop stop");
+  expect(!engine.transport().isPlaying, "control command stops playback");
+
+  expect(engine.applyControlCommand({ControlCommandType::ToggleTransportDirection}).ok(), "control command reverse toggle");
+  expect(engine.transport().direction == -1, "control command reverse direction");
+  expect(engine.applyControlCommand({ControlCommandType::AdjustTransportSpeed, 0, 1, 16, 0.25}).ok(),
+         "control command speed adjust");
+  expectNear(engine.transport().desiredSpeed, 1.25, "control command speed value");
+  expect(engine.applyControlCommand({ControlCommandType::SetTransportSpeed, 0, 1, 16, 1.0}).ok(),
+         "control command speed reset");
+  expect(engine.applyControlCommand({ControlCommandType::AdjustTransportSpeedSemitones, 0, 1, 16, 1.0}).ok(),
+         "control command semitone speed adjust");
+  expectNear(engine.transport().desiredSpeed, std::pow(2.0, 1.0 / 12.0), "control command semitone speed value");
+
+  expect(engine.applyControlCommand({ControlCommandType::SelectTrack, 1}).ok(), "control command select track");
+  expect(engine.transport().activeTrack == 1, "control command active track");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleTrackMute, 1}).ok(), "control command mute toggle");
+  expect(engine.snapshot().mixer[1].mute, "control command mixer mute");
+  expect(engine.applyControlCommand({ControlCommandType::AdjustTrackPan, 1, 1, 16, 0.2}).ok(),
+         "control command pan adjust");
+  expectNear(engine.snapshot().mixer[1].pan, 0.2f, "control command pan value");
+
+  expect(engine.selectTake(takeId).ok(), "control command reselect take");
+  expect(engine.seek(50).ok(), "control command toggle under playhead seek");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleRegionUnderPlayhead}).ok(),
+         "control command toggle region under playhead");
+  expect(engine.transport().selectedTakeId == 0, "control command toggle under playhead deselects selected take");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleRegionUnderPlayhead}).ok(),
+         "control command toggle region under playhead again");
+  expect(engine.transport().selectedTakeId == takeId, "control command toggle under playhead selects take");
+  expect(engine.applyControlCommand({ControlCommandType::Lift}).ok(), "control command lift");
+  expect(engine.snapshot().takes.empty(), "control command lift removes take");
+  expect(engine.applyControlCommand({ControlCommandType::Drop}).ok(), "control command drop");
+  expect(engine.snapshot().takes.size() == 1, "control command drop restores take");
 }
 
 void testLiftAndDropSelectedTake() {
@@ -2622,6 +2715,8 @@ int main() {
   testOverdubSplitsAndCommitsPrintedAudio();
   testSplitSelectedTakeAtPlayhead();
   testGridMetadataJumpAndSplit();
+  testKeyboardShuttleLivesInEngine();
+  testControlCommandApiLivesInEngine();
   testLiftAndDropSelectedTake();
   testDropReplacesOverlap();
   testDropMiddleSplitsCoveredTake();
@@ -2677,6 +2772,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "90/90 C++ core smoke tests passed\n";
+  std::cout << "92/92 C++ core smoke tests passed\n";
   return 0;
 }

@@ -110,6 +110,88 @@ Result Engine::createTake(int track,
   return {};
 }
 
+Result Engine::applyControlCommand(const ControlCommand& command) {
+  switch (command.type) {
+    case ControlCommandType::Play:
+      return play();
+    case ControlCommandType::Stop:
+      return stop();
+    case ControlCommandType::PlayStop:
+      return (transport_.isPlaying || transport_.isRecording) ? stop() : play();
+    case ControlCommandType::SetTransportDirection:
+      return setTransportDirection(command.direction);
+    case ControlCommandType::ToggleTransportDirection:
+      return setTransportDirection(transport_.direction < 0 ? 1 : -1);
+    case ControlCommandType::SetTransportSpeed:
+      return setTransportSpeed(command.value);
+    case ControlCommandType::AdjustTransportSpeed:
+      return setTransportSpeed(std::max(0.125, std::min(4.0, transport_.desiredSpeed + command.value)));
+    case ControlCommandType::AdjustTransportSpeedSemitones:
+      if (!std::isfinite(command.value)) {
+        return {ErrorCode::InvalidArgument};
+      }
+      return setTransportSpeed(std::max(0.125, std::min(4.0, transport_.desiredSpeed * std::pow(2.0, command.value / 12.0))));
+    case ControlCommandType::SelectTrack:
+      return setActiveTrack(command.track);
+    case ControlCommandType::ToggleTrackMute:
+      if (command.track < 0 || command.track >= kTracks) {
+        return {ErrorCode::InvalidArgument};
+      }
+      return setTrackMute(command.track, !mixer_[static_cast<size_t>(command.track)].mute);
+    case ControlCommandType::ToggleTrackSolo:
+      if (command.track < 0 || command.track >= kTracks) {
+        return {ErrorCode::InvalidArgument};
+      }
+      return setTrackSolo(command.track, !mixer_[static_cast<size_t>(command.track)].solo);
+    case ControlCommandType::AdjustTrackPan:
+      if (command.track < 0 || command.track >= kTracks) {
+        return {ErrorCode::InvalidArgument};
+      }
+      return setTrackPan(command.track, mixer_[static_cast<size_t>(command.track)].pan + static_cast<float>(command.value));
+    case ControlCommandType::AdjustTrackLevel:
+      if (command.track < 0 || command.track >= kTracks) {
+        return {ErrorCode::InvalidArgument};
+      }
+      return setTrackLevel(command.track,
+                           std::max(0.0f, mixer_[static_cast<size_t>(command.track)].level + static_cast<float>(command.value)));
+    case ControlCommandType::Split: {
+      int leftId = 0;
+      int rightId = 0;
+      return splitSelectedAtPlayhead(&leftId, &rightId);
+    }
+    case ControlCommandType::GridCut:
+      return splitSelectedByGridDivision(command.gridDenominator);
+    case ControlCommandType::Lift:
+      return liftSelectedTake();
+    case ControlCommandType::Drop: {
+      int takeId = 0;
+      return dropClipboardAtPlayhead(&takeId);
+    }
+    case ControlCommandType::MergeDrop: {
+      int takeId = 0;
+      return mergeDropClipboardAtPlayhead(&takeId);
+    }
+    case ControlCommandType::Join: {
+      int takeId = 0;
+      return joinSelectedTake(&takeId);
+    }
+    case ControlCommandType::NormalizeRegion: {
+      int takeId = 0;
+      float appliedGain = 0.0f;
+      float peak = 0.0f;
+      const float target = command.value > 0.0 ? static_cast<float>(command.value) : 1.0f;
+      return normalizeSelectedTake(target, &takeId, &appliedGain, &peak);
+    }
+    case ControlCommandType::ReverseRegion: {
+      int takeId = 0;
+      return reverseSelectedTake(&takeId);
+    }
+    case ControlCommandType::ToggleRegionUnderPlayhead:
+      return toggleRegionUnderPlayhead();
+  }
+  return {ErrorCode::InvalidArgument};
+}
+
 Result Engine::setActiveTrack(int track) {
   if (track < 0 || track >= kTracks) {
     return {ErrorCode::InvalidArgument};
@@ -208,6 +290,49 @@ Result Engine::jumpByGrid(int steps, GridMode mode) {
 Result Engine::jumpByGridDivision(int steps, int denominator) {
   const int64_t step = gridDivisionStepSamples(denominator);
   return jumpByGridToStep(steps, step);
+}
+
+Result Engine::beginKeyboardShuttle(int direction, double speed) {
+  if ((direction != -1 && direction != 1) || !std::isfinite(speed) || speed <= 0.0 || speed > 8.0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  keyboardShuttle_.active = true;
+  keyboardShuttle_.direction = direction;
+  keyboardShuttle_.speed = speed;
+  return {};
+}
+
+Result Engine::advanceKeyboardShuttle(int64_t frames) {
+  if (frames < 0) {
+    return {ErrorCode::InvalidArgument};
+  }
+  if (!keyboardShuttle_.active || frames == 0) {
+    return {};
+  }
+  const double delta = static_cast<double>(frames) * static_cast<double>(keyboardShuttle_.direction) * keyboardShuttle_.speed;
+  if (resample_.active) {
+    return setResampleReadHead(resample_.readSample + delta);
+  }
+  const int64_t current = editPlayheadSample();
+  const int64_t target = static_cast<int64_t>(std::llround(static_cast<double>(current) + delta));
+  setEditPlayheadSample(target);
+  return {};
+}
+
+Result Engine::endKeyboardShuttle() {
+  keyboardShuttle_ = {};
+  return {};
+}
+
+std::array<float, kChannels> Engine::readKeyboardShuttleMonitor() const {
+  if (resample_.active) {
+    return readActiveResampleSource();
+  }
+  const DualMachineState* machine = activeEditMachine();
+  if (machine != nullptr) {
+    return readMachineAt(machine->id, static_cast<double>(machine->playheadSample));
+  }
+  return readMixAt(static_cast<double>(transport_.playheadSample));
 }
 
 Result Engine::jumpByGridToStep(int steps, int64_t step) {

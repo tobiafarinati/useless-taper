@@ -24,6 +24,7 @@ public:
   [[nodiscard]] const Transport& transport() const { return engine_.transport(); }
   [[nodiscard]] const DualTapeState& dualTape() const { return engine_.dualTape(); }
   [[nodiscard]] const TransferState& transfer() const { return engine_.transfer(); }
+  [[nodiscard]] const KeyboardShuttleState& keyboardShuttle() const { return engine_.keyboardShuttle(); }
   [[nodiscard]] const Snapshot& snapshot() const { return snapshot_; }
   [[nodiscard]] const UiSnapshot& uiSnapshot() const { return uiSnapshot_; }
   [[nodiscard]] Snapshot liveSnapshot() const { return engine_.snapshot(); }
@@ -39,6 +40,7 @@ public:
                                   int64_t sourceLengthSamples,
                                   int* takeIdOut);
   [[nodiscard]] Result seek(int64_t sample);
+  [[nodiscard]] Result applyControlCommand(const ControlCommand& command);
   [[nodiscard]] Result play();
   [[nodiscard]] Result stop();
   [[nodiscard]] Result setTransportDirection(int direction);
@@ -91,9 +93,15 @@ public:
   [[nodiscard]] Result setLoop(int64_t startSample, int64_t endSample, bool enabled);
   [[nodiscard]] Result setTapeGrid(int tapeId, const TapeGrid& grid);
   [[nodiscard]] Result jumpByGridDivision(int steps, int denominator);
+  [[nodiscard]] Result beginKeyboardShuttle(int direction, double speed = 1.0);
+  [[nodiscard]] Result advanceKeyboardShuttle(int64_t frames);
+  [[nodiscard]] Result advanceKeyboardShuttleRealtime(int64_t frames) { return engine_.advanceKeyboardShuttle(frames); }
+  [[nodiscard]] Result endKeyboardShuttle();
+  [[nodiscard]] std::array<float, kChannels> readKeyboardShuttleMonitor() const { return engine_.readKeyboardShuttleMonitor(); }
   [[nodiscard]] Result splitSelectedByGridDivision(int denominator);
   [[nodiscard]] Result selectTake(int takeId);
   [[nodiscard]] Result toggleTakeSelection(int takeId);
+  [[nodiscard]] Result toggleRegionUnderPlayhead();
   [[nodiscard]] Result clickTake(int takeId);
   [[nodiscard]] Result releaseTakeClick(int takeId, bool dragged);
   [[nodiscard]] Result splitSelectedAtPlayhead(int* leftTakeIdOut, int* rightTakeIdOut);

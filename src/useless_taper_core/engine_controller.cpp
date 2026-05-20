@@ -31,6 +31,10 @@ Result EngineController::seek(int64_t sample) {
   return runMutation([this, sample]() { return engine_.seek(sample); }, EngineEventKind::SnapshotRefreshed);
 }
 
+Result EngineController::applyControlCommand(const ControlCommand& command) {
+  return runMutation([this, command]() { return engine_.applyControlCommand(command); }, EngineEventKind::SnapshotRefreshed);
+}
+
 Result EngineController::play() {
   return runMutation([this]() { return engine_.play(); }, EngineEventKind::SnapshotRefreshed);
 }
@@ -217,6 +221,19 @@ Result EngineController::jumpByGridDivision(int steps, int denominator) {
                      EngineEventKind::SnapshotRefreshed);
 }
 
+Result EngineController::beginKeyboardShuttle(int direction, double speed) {
+  return runMutation([this, direction, speed]() { return engine_.beginKeyboardShuttle(direction, speed); },
+                     EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::advanceKeyboardShuttle(int64_t frames) {
+  return runMutation([this, frames]() { return engine_.advanceKeyboardShuttle(frames); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::endKeyboardShuttle() {
+  return runMutation([this]() { return engine_.endKeyboardShuttle(); }, EngineEventKind::SnapshotRefreshed);
+}
+
 Result EngineController::splitSelectedByGridDivision(int denominator) {
   return runMutation([this, denominator]() { return engine_.splitSelectedByGridDivision(denominator); },
                      EngineEventKind::SnapshotRefreshed);
@@ -228,6 +245,10 @@ Result EngineController::selectTake(int takeId) {
 
 Result EngineController::toggleTakeSelection(int takeId) {
   return runMutation([this, takeId]() { return engine_.toggleTakeSelection(takeId); }, EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::toggleRegionUnderPlayhead() {
+  return runMutation([this]() { return engine_.toggleRegionUnderPlayhead(); }, EngineEventKind::SnapshotRefreshed);
 }
 
 Result EngineController::clickTake(int takeId) {
