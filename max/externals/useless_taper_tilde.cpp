@@ -16,6 +16,8 @@ namespace {
 
 using namespace c74::max;
 using Engine = useless_taper::EngineController;
+using useless_taper::ControlCommand;
+using useless_taper::ControlCommandType;
 using useless_taper::ErrorCode;
 using useless_taper::GridMode;
 using useless_taper::LivePhaseAssignment;
@@ -112,6 +114,9 @@ t_class* s_useless_taper_class = nullptr;
 
 void useless_taper_snapshot(t_useless_taper* x);
 void useless_taper_ui_tick(t_useless_taper* x);
+void useless_taper_record(t_useless_taper* x);
+void useless_taper_stop(t_useless_taper* x);
+void useless_taper_track(t_useless_taper* x, long track);
 
 void post_result(t_useless_taper* x, const useless_taper::Result& result, const char* command) {
   if (!result.ok()) {
@@ -126,6 +131,34 @@ bool post_result_and_snapshot(t_useless_taper* x, const useless_taper::Result& r
   }
   useless_taper_snapshot(x);
   return true;
+}
+
+bool post_control_command_and_snapshot(t_useless_taper* x, const ControlCommand& command, const char* name) {
+  return post_result_and_snapshot(x, x->state->engine.applyControlCommand(command), name);
+}
+
+ControlCommand control_command(ControlCommandType type) {
+  ControlCommand command;
+  command.type = type;
+  return command;
+}
+
+ControlCommand control_command_value(ControlCommandType type, double value) {
+  ControlCommand command = control_command(type);
+  command.value = value;
+  return command;
+}
+
+ControlCommand control_command_direction(ControlCommandType type, int direction) {
+  ControlCommand command = control_command(type);
+  command.direction = direction;
+  return command;
+}
+
+ControlCommand control_command_track_value(ControlCommandType type, int track, double value) {
+  ControlCommand command = control_command_value(type, value);
+  command.track = track;
+  return command;
 }
 
 template <typename OnSuccess>
@@ -283,10 +316,19 @@ bool update_live_phase(t_useless_taper* x,
                        useless_taper::LivePhaseState::SyncMode syncMode,
                        double rate,
                        double depth) {
-  const auto result =
-      x->state->engine.setLivePhase(
-          enabled, assignment, target, waveform, valueA, valueB, live_phase_ms_to_samples(x, cycleMs), syncMode, rate, depth);
-  return post_result_and_snapshot(x, result, command);
+  ControlCommand control;
+  control.type = ControlCommandType::SetLivePhase;
+  control.value = enabled ? 1.0 : 0.0;
+  control.livePhaseAssignment = assignment;
+  control.livePhaseTarget = target;
+  control.phaseWaveform = waveform;
+  control.valueA = valueA;
+  control.valueB = valueB;
+  control.cycleSamples = live_phase_ms_to_samples(x, cycleMs);
+  control.phaseSyncMode = syncMode == useless_taper::LivePhaseState::SyncMode::Loop ? 1 : 0;
+  control.rate = rate;
+  control.depth = depth;
+  return post_control_command_and_snapshot(x, control, command);
 }
 
 bool update_live_phase_from_state(t_useless_taper* x, const char* command, const useless_taper::LivePhaseState& phase) {
@@ -914,8 +956,8 @@ void useless_taper_reverse(t_useless_taper* x, long enabled) {
     static_cast<void>(post_result_and_snapshot(x, x->state->engine.setResampleReadDirection(enabled != 0 ? -1 : 1), "reverse"));
     return;
   }
-  const auto result = x->state->engine.setTransportDirection(enabled != 0 ? -1 : 1);
-  static_cast<void>(post_result_and_snapshot(x, result, "reverse"));
+  static_cast<void>(post_control_command_and_snapshot(
+      x, control_command_direction(ControlCommandType::SetTransportDirection, enabled != 0 ? -1 : 1), "reverse"));
 }
 
 void useless_taper_direction(t_useless_taper* x, long direction) {
@@ -924,8 +966,8 @@ void useless_taper_direction(t_useless_taper* x, long direction) {
         post_result_and_snapshot(x, x->state->engine.setResampleReadDirection(static_cast<int>(direction)), "direction"));
     return;
   }
-  const auto result = x->state->engine.setTransportDirection(static_cast<int>(direction));
-  static_cast<void>(post_result_and_snapshot(x, result, "direction"));
+  static_cast<void>(post_control_command_and_snapshot(
+      x, control_command_direction(ControlCommandType::SetTransportDirection, static_cast<int>(direction)), "direction"));
 }
 
 void useless_taper_speed(t_useless_taper* x, double speed) {
@@ -934,8 +976,8 @@ void useless_taper_speed(t_useless_taper* x, double speed) {
     static_cast<void>(post_result_and_snapshot(x, x->state->engine.setResampleReadSpeed(transport_speed), "speed"));
     return;
   }
-  const auto result = x->state->engine.setTransportSpeed(transport_speed);
-  static_cast<void>(post_result_and_snapshot(x, result, "speed"));
+  static_cast<void>(post_control_command_and_snapshot(
+      x, control_command_value(ControlCommandType::SetTransportSpeed, transport_speed), "speed"));
 }
 
 void useless_taper_seek(t_useless_taper* x, long sample) {
@@ -943,7 +985,10 @@ void useless_taper_seek(t_useless_taper* x, long sample) {
     post_result(x, x->state->engine.setResampleReadHead(static_cast<double>(sample)), "resample_read_seek");
     return;
   }
-  post_result(x, x->state->engine.seek(sample), "seek");
+  ControlCommand command;
+  command.type = ControlCommandType::SeekPlayhead;
+  command.sample = sample;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "seek"));
 }
 
 void useless_taper_scrub(t_useless_taper* x, double sample) {
@@ -1007,22 +1052,27 @@ void useless_taper_scrub_end(t_useless_taper* x) {
 void useless_taper_keyboard_shuttle(t_useless_taper* x, long direction, double speed) {
   const int shuttleDirection = direction < 0 ? -1 : 1;
   const double shuttleSpeed = speed > 0.0 ? speed : 1.0;
-  static_cast<void>(post_result_and_snapshot(x, x->state->engine.beginKeyboardShuttle(shuttleDirection, shuttleSpeed),
-                                             "keyboard_shuttle"));
+  ControlCommand command = control_command_value(ControlCommandType::BeginKeyboardShuttle, shuttleSpeed);
+  command.direction = shuttleDirection;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "keyboard_shuttle"));
 }
 
 void useless_taper_keyboard_shuttle_end(t_useless_taper* x) {
-  static_cast<void>(post_result_and_snapshot(x, x->state->engine.endKeyboardShuttle(), "keyboard_shuttle_end"));
+  static_cast<void>(
+      post_control_command_and_snapshot(x, control_command(ControlCommandType::EndKeyboardShuttle), "keyboard_shuttle_end"));
 }
 
 void useless_taper_loop(t_useless_taper* x, long enabled, long start, long end) {
-  const auto result = x->state->engine.setLoop(start, end, enabled != 0);
-  static_cast<void>(post_result_and_snapshot(x, result, "loop"));
+  ControlCommand command;
+  command.type = ControlCommandType::SetLoop;
+  command.value = enabled != 0 ? 1.0 : 0.0;
+  command.sample = start;
+  command.endSample = end;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "loop"));
 }
 
 void useless_taper_loop_toggle(t_useless_taper* x) {
-  const auto result = x->state->engine.toggleLoop();
-  static_cast<void>(post_result_and_snapshot(x, result, "loop_toggle"));
+  static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::ToggleLoop), "loop_toggle"));
 }
 
 void useless_taper_loop_edit_begin(t_useless_taper* x, long mode, long sample) {
@@ -1041,19 +1091,26 @@ void useless_taper_loop_edit_end(t_useless_taper* x) {
 }
 
 void useless_taper_dual(t_useless_taper* x, long enabled) {
-  const auto result = x->state->engine.setDualMode(enabled != 0);
-  static_cast<void>(post_result_and_snapshot(x, result, "dual"));
+  static_cast<void>(
+      post_control_command_and_snapshot(x, control_command_value(ControlCommandType::SetDualMode, enabled != 0 ? 1.0 : 0.0), "dual"));
 }
 
 void useless_taper_machine_play(t_useless_taper* x, t_symbol* machine_symbol, long playing) {
   const char machine = machine_id_from_symbol(machine_symbol);
-  const auto result = playing != 0 ? x->state->engine.setMachinePlay(machine, true) : x->state->engine.stopMachine(machine);
-  static_cast<void>(post_result_and_snapshot(x, result, "machine_play"));
+  ControlCommand command;
+  command.type = playing != 0 ? ControlCommandType::SetMachinePlay : ControlCommandType::StopMachine;
+  command.machineId = machine;
+  command.value = playing != 0 ? 1.0 : 0.0;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_play"));
 }
 
 void useless_taper_machine_seek(t_useless_taper* x, t_symbol* machine_symbol, long sample) {
   const char machine = machine_id_from_symbol(machine_symbol);
-  const auto result = x->state->engine.seekMachine(machine, sample);
+  ControlCommand command;
+  command.type = ControlCommandType::SeekMachine;
+  command.machineId = machine;
+  command.sample = sample;
+  const auto result = x->state->engine.applyControlCommand(command);
   static_cast<void>(post_result_then(x, result, "machine_seek", [=]() {
     const uint8_t sourceMask = machine == 'A' ? 0x03 : machine == 'B' ? 0x0c : 0x0f;
     set_scrub_target(x, static_cast<double>(sample), sourceMask);
@@ -1063,61 +1120,70 @@ void useless_taper_machine_seek(t_useless_taper* x, t_symbol* machine_symbol, lo
 
 void useless_taper_machine_speed(t_useless_taper* x, t_symbol* machine_symbol, double speed) {
   const char machine = machine_id_from_symbol(machine_symbol);
-  const auto result = x->state->engine.setMachineSpeed(machine, speed == 0.0 ? 1.0 : speed);
-  static_cast<void>(post_result_and_snapshot(x, result, "machine_speed"));
+  ControlCommand command;
+  command.type = ControlCommandType::SetMachineSpeed;
+  command.machineId = machine;
+  command.value = speed == 0.0 ? 1.0 : speed;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_speed"));
 }
 
 void useless_taper_machine_direction(t_useless_taper* x, t_symbol* machine_symbol, long direction) {
   const char machine = machine_id_from_symbol(machine_symbol);
-  const auto result = x->state->engine.setMachineDirection(machine, static_cast<int>(direction));
-  post_result(x, result, "machine_direction");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  ControlCommand command;
+  command.type = ControlCommandType::SetMachineDirection;
+  command.machineId = machine;
+  command.direction = static_cast<int>(direction);
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_direction"));
 }
 
 void useless_taper_machine_reverse(t_useless_taper* x, t_symbol* machine_symbol, long enabled) {
   const char machine = machine_id_from_symbol(machine_symbol);
-  const auto result = x->state->engine.setMachineDirection(machine, enabled != 0 ? -1 : 1);
-  post_result(x, result, "machine_reverse");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  ControlCommand command;
+  command.type = ControlCommandType::SetMachineDirection;
+  command.machineId = machine;
+  command.direction = enabled != 0 ? -1 : 1;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_reverse"));
 }
 
 void useless_taper_machine_sync(t_useless_taper* x, t_symbol* target_symbol, t_symbol* source_symbol) {
-  const char target = machine_id_from_symbol(target_symbol);
-  const char source = machine_id_from_symbol(source_symbol);
-  const auto result = x->state->engine.syncMachine(target, source);
-  static_cast<void>(post_result_and_snapshot(x, result, "machine_sync"));
+  ControlCommand command;
+  command.type = ControlCommandType::SyncMachine;
+  command.machineId = machine_id_from_symbol(target_symbol);
+  command.sourceMachineId = machine_id_from_symbol(source_symbol);
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_sync"));
 }
 
 void useless_taper_machine_resync(t_useless_taper* x, t_symbol* target_symbol, t_symbol* source_symbol) {
-  const char target = machine_id_from_symbol(target_symbol);
-  const char source = machine_id_from_symbol(source_symbol);
-  const auto result = x->state->engine.resyncMachine(target, source);
-  static_cast<void>(post_result_and_snapshot(x, result, "machine_resync"));
+  ControlCommand command;
+  command.type = ControlCommandType::ResyncMachine;
+  command.machineId = machine_id_from_symbol(target_symbol);
+  command.sourceMachineId = machine_id_from_symbol(source_symbol);
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_resync"));
 }
 
 void useless_taper_machine_drift(t_useless_taper* x, t_symbol* target_symbol, t_symbol* source_symbol, long offset_samples) {
-  const char target = machine_id_from_symbol(target_symbol);
-  const char source = machine_id_from_symbol(source_symbol);
-  const auto result = x->state->engine.setMachineDrift(target, source, static_cast<int64_t>(offset_samples));
-  static_cast<void>(post_result_and_snapshot(x, result, "machine_drift"));
+  ControlCommand command;
+  command.type = ControlCommandType::SetMachineDrift;
+  command.machineId = machine_id_from_symbol(target_symbol);
+  command.sourceMachineId = machine_id_from_symbol(source_symbol);
+  command.sample = static_cast<int64_t>(offset_samples);
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_drift"));
 }
 
 void useless_taper_machine_drift_ms(t_useless_taper* x, t_symbol* target_symbol, t_symbol* source_symbol, double offset_ms) {
-  const char target = machine_id_from_symbol(target_symbol);
-  const char source = machine_id_from_symbol(source_symbol);
   const auto offset_samples =
       static_cast<int64_t>(std::llround(offset_ms * static_cast<double>(x->state->engine.sampleRate()) / 1000.0));
-  const auto result = x->state->engine.setMachineDrift(target, source, offset_samples);
-  static_cast<void>(post_result_and_snapshot(x, result, "machine_drift_ms"));
+  ControlCommand command;
+  command.type = ControlCommandType::SetMachineDrift;
+  command.machineId = machine_id_from_symbol(target_symbol);
+  command.sourceMachineId = machine_id_from_symbol(source_symbol);
+  command.sample = offset_samples;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_drift_ms"));
 }
 
 void useless_taper_machine_drift_clear(t_useless_taper* x) {
-  const auto result = x->state->engine.clearMachineDrift();
-  static_cast<void>(post_result_and_snapshot(x, result, "machine_drift_clear"));
+  static_cast<void>(
+      post_control_command_and_snapshot(x, control_command(ControlCommandType::ClearMachineDrift), "machine_drift_clear"));
 }
 
 void useless_taper_phase_print(t_useless_taper* x, t_symbol*, long argc, t_atom* argv) {
@@ -1313,21 +1379,20 @@ void useless_taper_phase_print(t_useless_taper* x, t_symbol*, long argc, t_atom*
 }
 
 void useless_taper_machine_loop(t_useless_taper* x, t_symbol* machine_symbol, long enabled, long start, long end) {
-  const char machine = machine_id_from_symbol(machine_symbol);
-  const auto result = x->state->engine.setMachineLoop(machine, start, end, enabled != 0);
-  post_result(x, result, "machine_loop");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  ControlCommand command;
+  command.type = ControlCommandType::SetMachineLoop;
+  command.machineId = machine_id_from_symbol(machine_symbol);
+  command.value = enabled != 0 ? 1.0 : 0.0;
+  command.sample = start;
+  command.endSample = end;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_loop"));
 }
 
 void useless_taper_machine_loop_toggle(t_useless_taper* x, t_symbol* machine_symbol) {
-  const char machine = machine_id_from_symbol(machine_symbol);
-  const auto result = x->state->engine.toggleMachineLoop(machine);
-  post_result(x, result, "machine_loop_toggle");
-  if (result.ok()) {
-    useless_taper_snapshot(x);
-  }
+  ControlCommand command;
+  command.type = ControlCommandType::ToggleMachineLoop;
+  command.machineId = machine_id_from_symbol(machine_symbol);
+  static_cast<void>(post_control_command_and_snapshot(x, command, "machine_loop_toggle"));
 }
 
 void useless_taper_machine_loop_edit_begin(t_useless_taper* x, t_symbol* machine_symbol, long mode, long sample) {
@@ -1780,12 +1845,15 @@ void useless_taper_resample_read_direction(t_useless_taper* x, long direction) {
 }
 
 void useless_taper_phase_enable(t_useless_taper* x, long enabled) {
-  static_cast<void>(post_result_and_snapshot(x, x->state->engine.setLivePhaseEnabled(enabled != 0), "phase_enable"));
+  static_cast<void>(post_control_command_and_snapshot(
+      x, control_command_value(ControlCommandType::SetLivePhaseEnabled, enabled != 0 ? 1.0 : 0.0), "phase_enable"));
 }
 
 void useless_taper_phase_assign(t_useless_taper* x, t_symbol* assignment) {
-  static_cast<void>(
-      post_result_and_snapshot(x, x->state->engine.setLivePhaseAssignment(live_phase_assignment_from_symbol(assignment)), "phase_assign"));
+  ControlCommand command;
+  command.type = ControlCommandType::SetLivePhaseAssignment;
+  command.livePhaseAssignment = live_phase_assignment_from_symbol(assignment);
+  static_cast<void>(post_control_command_and_snapshot(x, command, "phase_assign"));
 }
 
 void useless_taper_phase_waveform(t_useless_taper* x, t_symbol* waveform) {
@@ -1856,10 +1924,7 @@ void useless_taper_phase_depth(t_useless_taper* x, double depth) {
 }
 
 void useless_taper_split(t_useless_taper* x) {
-  int left_id = 0;
-  int right_id = 0;
-  const auto result = x->state->engine.splitSelectedAtPlayhead(&left_id, &right_id);
-  static_cast<void>(post_result_and_snapshot(x, result, "split"));
+  static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::Split), "split"));
 }
 
 void useless_taper_grid(t_useless_taper* x, double bpm, long beats_per_bar, long mode) {
@@ -1875,8 +1940,9 @@ void useless_taper_grid(t_useless_taper* x, double bpm, long beats_per_bar, long
 
 void useless_taper_jump_grid(t_useless_taper* x, long steps, long mode) {
   (void)mode;
-  const auto result = x->state->engine.jumpByGridDivision(static_cast<int>(steps), x->state->current_grid_division);
-  static_cast<void>(post_result_and_snapshot(x, result, "jump_grid"));
+  ControlCommand command = control_command_direction(ControlCommandType::JumpByGridDivision, static_cast<int>(steps));
+  command.gridDenominator = x->state->current_grid_division;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "jump_grid"));
 }
 
 void useless_taper_grid_division(t_useless_taper* x, long denominator) {
@@ -1885,83 +1951,61 @@ void useless_taper_grid_division(t_useless_taper* x, long denominator) {
 
 void useless_taper_split_grid(t_useless_taper* x, long denominator) {
   x->state->current_grid_division = grid_division_from_long(denominator);
-  const auto result = x->state->engine.splitSelectedByGridDivision(x->state->current_grid_division);
-  static_cast<void>(post_result_and_snapshot(x, result, "split_grid"));
+  ControlCommand command;
+  command.type = ControlCommandType::GridCut;
+  command.gridDenominator = x->state->current_grid_division;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "split_grid"));
 }
 
 void useless_taper_lift(t_useless_taper* x) {
-  const auto result = x->state->engine.liftSelectedTake();
-  static_cast<void>(post_result_and_snapshot(x, result, "lift"));
+  static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::Lift), "lift"));
 }
 
 void useless_taper_drop(t_useless_taper* x) {
-  int take_id = 0;
-  const auto result = x->state->engine.dropClipboardAtPlayhead(&take_id);
-  static_cast<void>(post_result_and_snapshot(x, result, "drop"));
+  static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::Drop), "drop"));
 }
 
 void useless_taper_merge_drop(t_useless_taper* x) {
-  int take_id = 0;
-  const auto result = x->state->engine.mergeDropClipboardAtPlayhead(&take_id);
-  static_cast<void>(post_result_and_snapshot(x, result, "merge_drop"));
+  static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::MergeDrop), "merge_drop"));
 }
 
 void useless_taper_join(t_useless_taper* x) {
-  int take_id = 0;
-  const auto result = x->state->engine.joinSelectedTake(&take_id);
-  static_cast<void>(post_result_and_snapshot(x, result, "join"));
+  static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::Join), "join"));
 }
 
 void useless_taper_reverse_region(t_useless_taper* x) {
-  int take_id = 0;
-  const auto result = x->state->engine.reverseSelectedTake(&take_id);
-  static_cast<void>(post_result_then(x, result, "reverse_region", [&]() {
-    object_post(reinterpret_cast<t_object*>(x), "reversed take %d", take_id);
-    useless_taper_snapshot(x);
-  }));
+  static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::ReverseRegion), "reverse_region"));
 }
 
 void useless_taper_normalize_region(t_useless_taper* x, double target_peak) {
-  int take_id = 0;
-  float applied_gain = 0.0f;
-  float peak = 0.0f;
   const double target = target_peak > 0.0 ? target_peak : 1.0;
-  const auto result =
-      x->state->engine.normalizeSelectedTake(static_cast<float>(target), &take_id, &applied_gain, &peak);
-  static_cast<void>(post_result_then(x, result, "normalize_region", [&]() {
-    object_post(reinterpret_cast<t_object*>(x),
-                "normalized take %d peak %.4f gain %.4f",
-                take_id,
-                static_cast<double>(peak),
-                static_cast<double>(applied_gain));
-    useless_taper_snapshot(x);
-  }));
+  static_cast<void>(
+      post_control_command_and_snapshot(x, control_command_value(ControlCommandType::NormalizeRegion, target), "normalize_region"));
 }
 
 void useless_taper_gain_region(t_useless_taper* x, double gain) {
-  int take_id = 0;
-  const auto result = x->state->engine.applyGainToSelectedTake(static_cast<float>(gain), &take_id);
-  static_cast<void>(post_result_and_snapshot(x, result, "gain_region"));
+  static_cast<void>(
+      post_control_command_and_snapshot(x, control_command_value(ControlCommandType::ApplyGainRegion, gain), "gain_region"));
 }
 
 void useless_taper_track_level(t_useless_taper* x, long track, double level) {
-  const auto result = x->state->engine.setTrackLevel(static_cast<int>(track), static_cast<float>(level));
-  static_cast<void>(post_result_and_snapshot(x, result, "track_level"));
+  static_cast<void>(post_control_command_and_snapshot(
+      x, control_command_track_value(ControlCommandType::SetTrackLevel, static_cast<int>(track), level), "track_level"));
 }
 
 void useless_taper_track_pan(t_useless_taper* x, long track, double pan) {
-  const auto result = x->state->engine.setTrackPan(static_cast<int>(track), static_cast<float>(pan));
-  static_cast<void>(post_result_and_snapshot(x, result, "track_pan"));
+  static_cast<void>(post_control_command_and_snapshot(
+      x, control_command_track_value(ControlCommandType::SetTrackPan, static_cast<int>(track), pan), "track_pan"));
 }
 
 void useless_taper_track_mute(t_useless_taper* x, long track, long mute) {
-  const auto result = x->state->engine.setTrackMute(static_cast<int>(track), mute != 0);
-  static_cast<void>(post_result_and_snapshot(x, result, "track_mute"));
+  static_cast<void>(post_control_command_and_snapshot(
+      x, control_command_track_value(ControlCommandType::SetTrackMute, static_cast<int>(track), mute != 0 ? 1.0 : 0.0), "track_mute"));
 }
 
 void useless_taper_track_solo(t_useless_taper* x, long track, long solo) {
-  const auto result = x->state->engine.setTrackSolo(static_cast<int>(track), solo != 0);
-  static_cast<void>(post_result_and_snapshot(x, result, "track_solo"));
+  static_cast<void>(post_control_command_and_snapshot(
+      x, control_command_track_value(ControlCommandType::SetTrackSolo, static_cast<int>(track), solo != 0 ? 1.0 : 0.0), "track_solo"));
 }
 
 void useless_taper_slide_begin(t_useless_taper* x) {
@@ -1983,28 +2027,209 @@ void useless_taper_slide_end(t_useless_taper* x) {
 }
 
 void useless_taper_undo(t_useless_taper* x) {
-  const auto result = x->state->engine.undo();
-  static_cast<void>(post_result_and_snapshot(x, result, "undo"));
+  static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::Undo), "undo"));
 }
 
 void useless_taper_redo(t_useless_taper* x) {
-  const auto result = x->state->engine.redo();
-  static_cast<void>(post_result_and_snapshot(x, result, "redo"));
+  static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::Redo), "redo"));
 }
 
 void useless_taper_select(t_useless_taper* x, long take_id) {
-  const auto result = x->state->engine.selectTake(static_cast<int>(take_id));
-  static_cast<void>(post_result_and_snapshot(x, result, "select"));
+  ControlCommand command;
+  command.type = ControlCommandType::SelectTake;
+  command.takeId = static_cast<int>(take_id);
+  static_cast<void>(post_control_command_and_snapshot(x, command, "select"));
 }
 
 void useless_taper_select_toggle(t_useless_taper* x, long take_id) {
-  const auto result = x->state->engine.toggleTakeSelection(static_cast<int>(take_id));
-  static_cast<void>(post_result_and_snapshot(x, result, "select_toggle"));
+  ControlCommand command;
+  command.type = ControlCommandType::ToggleTakeSelection;
+  command.takeId = static_cast<int>(take_id);
+  static_cast<void>(post_control_command_and_snapshot(x, command, "select_toggle"));
 }
 
 void useless_taper_toggle_region_under_playhead(t_useless_taper* x) {
-  const auto result = x->state->engine.toggleRegionUnderPlayhead();
-  static_cast<void>(post_result_and_snapshot(x, result, "toggle_region_under_playhead"));
+  static_cast<void>(
+      post_control_command_and_snapshot(x, control_command(ControlCommandType::ToggleRegionUnderPlayhead), "toggle_region_under_playhead"));
+}
+
+long atom_long_at(long argc, t_atom* argv, long index, long fallback = 0) {
+  if (index < 0 || index >= argc) {
+    return fallback;
+  }
+  return atom_getlong(argv + index);
+}
+
+double atom_double_at(long argc, t_atom* argv, long index, double fallback = 0.0) {
+  if (index < 0 || index >= argc) {
+    return fallback;
+  }
+  return atom_getfloat(argv + index);
+}
+
+void useless_taper_control_command(t_useless_taper* x, t_symbol*, long argc, t_atom* argv) {
+  if (argc < 1) {
+    object_error(reinterpret_cast<t_object*>(x), "control_command failed: missing command type");
+    return;
+  }
+
+  t_symbol* type_symbol = atom_getsym(argv);
+  const char* type = type_symbol != nullptr && type_symbol->s_name != nullptr ? type_symbol->s_name : "";
+
+  if (std::strcmp(type, "transport.play_stop") == 0) {
+    if (x->state->engine.transport().isPlaying || x->state->engine.transport().isRecording) {
+      useless_taper_stop(x);
+      return;
+    }
+    static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::Play), type));
+    return;
+  }
+  if (std::strcmp(type, "transport.record_toggle") == 0) {
+    useless_taper_record(x);
+    return;
+  }
+  if (std::strcmp(type, "transport.reverse_toggle") == 0) {
+    if (x->state->engine.liveUiSnapshot().resample.active) {
+      const int nextDirection = x->state->engine.core().resample().readDirection < 0 ? 1 : -1;
+      static_cast<void>(
+          post_result_and_snapshot(x, x->state->engine.setResampleReadDirection(nextDirection), type));
+      return;
+    }
+    static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::ToggleTransportDirection), type));
+    return;
+  }
+  if (std::strcmp(type, "transport.speed_adjust") == 0) {
+    const double direction = atom_double_at(argc, argv, 1, 0.0) < 0.0 ? -1.0 : 1.0;
+    const double step = std::max(0.0, atom_double_at(argc, argv, 2, 0.125));
+    if (x->state->engine.liveUiSnapshot().resample.active) {
+      const double current = x->state->engine.core().resample().readSpeed;
+      static_cast<void>(post_result_and_snapshot(
+          x, x->state->engine.setResampleReadSpeed(std::max(0.0, current + direction * step)), type));
+      return;
+    }
+    static_cast<void>(post_control_command_and_snapshot(
+        x, control_command_value(ControlCommandType::AdjustTransportSpeed, direction * step), type));
+    return;
+  }
+  if (std::strcmp(type, "transport.speed_semitone") == 0) {
+    const double direction = atom_double_at(argc, argv, 1, 0.0) < 0.0 ? -1.0 : 1.0;
+    if (x->state->engine.liveUiSnapshot().resample.active) {
+      const double current = x->state->engine.core().resample().readSpeed;
+      const double ratio = std::pow(2.0, direction / 12.0);
+      static_cast<void>(
+          post_result_and_snapshot(x, x->state->engine.setResampleReadSpeed(std::max(0.0, current * ratio)), type));
+      return;
+    }
+    static_cast<void>(post_control_command_and_snapshot(
+        x, control_command_value(ControlCommandType::AdjustTransportSpeedSemitones, direction), type));
+    return;
+  }
+  if (std::strcmp(type, "navigation.grid_jump") == 0) {
+    ControlCommand command;
+    command.type = ControlCommandType::JumpByGridDivision;
+    command.direction = atom_long_at(argc, argv, 1, 0) < 0 ? -1 : 1;
+    command.gridDenominator = grid_division_from_long(atom_long_at(argc, argv, 2, x->state->current_grid_division));
+    x->state->current_grid_division = command.gridDenominator;
+    static_cast<void>(post_control_command_and_snapshot(x, command, type));
+    return;
+  }
+  if (std::strcmp(type, "navigation.keyboard_shuttle_begin") == 0) {
+    ControlCommand command;
+    command.type = ControlCommandType::BeginKeyboardShuttle;
+    command.direction = atom_long_at(argc, argv, 1, 0) < 0 ? -1 : 1;
+    command.value = std::max(0.0, atom_double_at(argc, argv, 2, 1.0));
+    static_cast<void>(post_control_command_and_snapshot(x, command, type));
+    return;
+  }
+  if (std::strcmp(type, "navigation.keyboard_shuttle_end") == 0) {
+    static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::EndKeyboardShuttle), type));
+    return;
+  }
+  if (std::strcmp(type, "track.select") == 0) {
+    useless_taper_track(x, atom_long_at(argc, argv, 1, 0));
+    return;
+  }
+  if (std::strcmp(type, "track.pan_adjust") == 0) {
+    ControlCommand command;
+    command.type = ControlCommandType::AdjustTrackPan;
+    command.track = static_cast<int>(atom_long_at(argc, argv, 1, 0));
+    command.value = atom_double_at(argc, argv, 2, 0.0);
+    static_cast<void>(post_control_command_and_snapshot(x, command, type));
+    return;
+  }
+  if (std::strcmp(type, "track.level_adjust") == 0) {
+    ControlCommand command;
+    command.type = ControlCommandType::AdjustTrackLevel;
+    command.track = static_cast<int>(atom_long_at(argc, argv, 1, 0));
+    command.value = atom_double_at(argc, argv, 2, 0.0);
+    static_cast<void>(post_control_command_and_snapshot(x, command, type));
+    return;
+  }
+  if (std::strcmp(type, "track.mute_toggle") == 0 || std::strcmp(type, "track.solo_toggle") == 0) {
+    ControlCommand command;
+    command.type = std::strcmp(type, "track.mute_toggle") == 0 ? ControlCommandType::ToggleTrackMute
+                                                               : ControlCommandType::ToggleTrackSolo;
+    command.track = static_cast<int>(atom_long_at(argc, argv, 1, 0));
+    static_cast<void>(post_control_command_and_snapshot(x, command, type));
+    return;
+  }
+  if (std::strcmp(type, "edit.split") == 0) {
+    static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::Split), type));
+    return;
+  }
+  if (std::strcmp(type, "edit.split_grid") == 0) {
+    ControlCommand command;
+    command.type = ControlCommandType::GridCut;
+    command.gridDenominator = grid_division_from_long(atom_long_at(argc, argv, 1, x->state->current_grid_division));
+    x->state->current_grid_division = command.gridDenominator;
+    static_cast<void>(post_control_command_and_snapshot(x, command, type));
+    return;
+  }
+  if (std::strcmp(type, "edit.lift") == 0 || std::strcmp(type, "edit.drop") == 0 ||
+      std::strcmp(type, "edit.merge_drop") == 0 || std::strcmp(type, "edit.join") == 0 ||
+      std::strcmp(type, "edit.reverse_region") == 0 || std::strcmp(type, "selection.toggle_region_under_playhead") == 0) {
+    ControlCommand command;
+    if (std::strcmp(type, "edit.lift") == 0) {
+      command.type = ControlCommandType::Lift;
+    } else if (std::strcmp(type, "edit.drop") == 0) {
+      command.type = ControlCommandType::Drop;
+    } else if (std::strcmp(type, "edit.merge_drop") == 0) {
+      command.type = ControlCommandType::MergeDrop;
+    } else if (std::strcmp(type, "edit.join") == 0) {
+      command.type = ControlCommandType::Join;
+    } else if (std::strcmp(type, "edit.reverse_region") == 0) {
+      command.type = ControlCommandType::ReverseRegion;
+    } else {
+      command.type = ControlCommandType::ToggleRegionUnderPlayhead;
+    }
+    static_cast<void>(post_control_command_and_snapshot(x, command, type));
+    return;
+  }
+  if (std::strcmp(type, "edit.normalize_region") == 0) {
+    ControlCommand command;
+    command.type = ControlCommandType::NormalizeRegion;
+    command.value = atom_double_at(argc, argv, 1, 1.0);
+    static_cast<void>(post_control_command_and_snapshot(x, command, type));
+    return;
+  }
+  if (std::strcmp(type, "edit.gain_region") == 0) {
+    ControlCommand command;
+    command.type = ControlCommandType::ApplyGainRegion;
+    command.value = atom_double_at(argc, argv, 1, 1.0);
+    static_cast<void>(post_control_command_and_snapshot(x, command, type));
+    return;
+  }
+  if (std::strcmp(type, "loop.toggle") == 0) {
+    static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::ToggleLoop), type));
+    return;
+  }
+  if (std::strcmp(type, "edit.undo") == 0 || std::strcmp(type, "edit.redo") == 0) {
+    static_cast<void>(post_control_command_and_snapshot(
+        x, control_command(std::strcmp(type, "edit.undo") == 0 ? ControlCommandType::Undo : ControlCommandType::Redo), type));
+    return;
+  }
+
+  object_error(reinterpret_cast<t_object*>(x), "control_command failed: unknown command '%s'", type);
 }
 
 void useless_taper_take_click(t_useless_taper* x, long take_id) {
@@ -2281,6 +2506,7 @@ extern "C" void ext_main(void*) {
                          0);
 
   class_addmethod(c, reinterpret_cast<method>(useless_taper_dsp64), "dsp64", A_CANT, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_control_command), "control_command", A_GIMME, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_play), "play", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_stop), "stop", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_reverse), "reverse", A_LONG, 0);

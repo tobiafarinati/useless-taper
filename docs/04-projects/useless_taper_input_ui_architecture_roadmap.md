@@ -4,6 +4,18 @@ Purpose: make keyboard, future hardware controllers, Max UI controls, and any no
 
 This roadmap starts from the current stable baseline: timeline rendering on `jsui`, C++ owning product behavior, Max acting as an adapter, and shortcut behavior routed through explicit commands where possible.
 
+## Current Implementation State
+
+Last updated: 2026-05-21.
+
+- Phase 2 is complete for the current scope: portable product actions have C++ `ControlCommand` coverage and focused smoke tests.
+- Phase 3 is complete for the current scope: keyboard/controller input is routed through a host-neutral input command adapter before Max translates commands to the current external messages.
+- The Max runtime currently keeps adapter code inlined in `useless_taper_timeline.js` because Max `include(...)` loading broke shortcut handling during testing. The separate adapter files remain as portable source/test targets.
+- The timeline remains on `jsui`; no `v8ui` timeline migration is active.
+- All input routing now uses one dispatch path in Max: raw input -> input command -> host command handler -> legacy external/UI adapter.
+- Verified test pass before this update: JS input adapter tests, C++ smoke tests, `build/max`, and `tools/run_all_tests.sh`.
+- Known next bug before continuing architecture work: multi-region lift/drop currently flattens separated lifted regions into one dropped region with silent gaps. Drop should preserve separate regions and their relative offsets. `merge_drop` can remain the operation that intentionally renders/merges material.
+
 ## Goals
 
 - Keep product behavior portable outside Max.
@@ -30,7 +42,7 @@ This roadmap starts from the current stable baseline: timeline rendering on `jsu
 
 ## Phase 1: Stabilization Baseline
 
-Status: do immediately before architectural work.
+Status: complete for the input-command work. Keep using this as the manual checklist after each substantial change.
 
 Tasks:
 
@@ -45,6 +57,7 @@ Acceptance:
 - No crash on first interaction.
 - Core tests pass.
 - Max patch opens and basic operations work.
+- Current input-command branch passed automated tests; Max manual retest after the last one-dispatch cleanup is still recommended before deeper UI sync work.
 
 Rollback:
 
@@ -53,6 +66,8 @@ Rollback:
 ## Phase 2: Command API Audit
 
 Goal: every product action triggered by UI, keyboard, or hardware has a C++ command path.
+
+Status: complete for the current architecture phase. Discrete product commands are represented in the C++ `ControlCommand` API and covered by smoke tests. Host/runtime lifecycle actions and rich gestures remain intentionally direct APIs until their ownership model is designed in a later phase.
 
 Tasks:
 
@@ -79,16 +94,18 @@ Acceptance:
 - Future hardware can issue the same command types without knowing Max object names.
 - C++ smoke tests cover command semantics.
 
-Initial audit snapshot:
+Current audit snapshot:
 
-- Already covered by `ControlCommand`: play, stop, play/stop, reverse toggle, speed set/adjust/semitone adjust, select track, mute, solo, pan adjust, level adjust, split, grid cut, lift, drop, merge drop, join, normalize, reverse region, toggle region under playhead.
-- Already covered by direct C++ APIs but not yet represented as `ControlCommand`: record start/stop/toggle, loop toggle/edit, machine play/seek/speed/direction, phase controls, resample controls, bounce/resample transfer state, undo/redo, slide gesture, take click/release.
+- Covered by `ControlCommand`: play, stop, play/stop, record toggle, reverse toggle, speed set/adjust/semitone adjust, playhead seek, loop set/toggle, grid jump, keyboard shuttle begin/end, select track, mute, solo, pan adjust, level adjust, dual-machine transport/machine/phase controls, select/toggle take, split, grid cut, lift, drop, merge drop, join, gain, normalize, reverse region, toggle region under playhead, undo, and redo.
+- Still intentionally direct C++/host APIs: record wrapper lifecycle in Max, resample/bounce transfer setup/commit/cancel, loop edit begin/update/end, machine loop edit begin/update/end, slide gesture, take click/release, file dialogs, save/load, and waveform request scheduling.
 - Host/UI-only actions: import/save/load dialogs and waveform request scheduling. These should stay outside engine commands, while imported/decoded audio still enters through C++ import APIs.
-- Current JS shortcut layer still emits Max messages such as `split`, `lift`, `track_pan`, `speed`, and `toggle_region_under_playhead` directly. The next architecture step should route shortcut intent through a single input-command adapter, then let Max translate commands to external messages until the host can call `EngineController` directly.
+- Current JS shortcut layer creates command intent first, then emits stable Max messages such as `split`, `lift`, `track_pan`, `speed`, and `toggle_region_under_playhead`. This keeps the Max patch stable while preserving a future path where a standalone host or controller can call `EngineController` directly.
 
 ## Phase 3: Input Adapter Layer
 
 Goal: one adapter turns raw keyboard/controller events into portable commands.
+
+Status: complete for the current architecture phase. The input adapter owns `inputEvent` -> `inputCommand` routing and can run with an explicit host callback interface, so Max, a standalone app, or a hardware/MIDI adapter can provide the same command semantics without copying Max key logic. In Max, every input command now dispatches through one host function, `handleMaxInputCommand(command)`, which translates to legacy messages or local UI helper updates. Headless tests cover current Max keyboard mapping plus standalone host command, encoder, track-chord, and continuous hold/release paths. For Max runtime stability the adapter code is currently inlined in `useless_taper_timeline.js`; the separate adapter files remain as portable source/test targets until a Max-safe module loading strategy is verified manually.
 
 Tasks:
 
@@ -121,6 +138,8 @@ Acceptance:
 
 Goal: UI reflects engine state without creating feedback loops.
 
+Status: next architecture phase after the lift/drop bug is fixed. Do not start by adding scheduler tasks. First inventory controls and clarify ownership for each sync path.
+
 Rules:
 
 - UI gesture -> command -> engine state -> snapshot -> UI render.
@@ -148,6 +167,8 @@ Acceptance:
 ## Phase 5: Keyboard Focus and macOS Beep
 
 Goal: eliminate `Option + arrow` beep without destabilizing timeline rendering.
+
+Status: not started. This must remain isolated from timeline rendering and should be attempted only after Phase 4 is understood.
 
 Investigation order:
 
@@ -194,7 +215,7 @@ Acceptance:
 Tasks:
 
 - Keep C++ command tests in `tools/cpp_tests/core_smoke_test.cpp`.
-- Add JS headless tests for input mapping where practical.
+- Keep JS headless tests for input mapping in `tools/run_useless_taper_input_adapter_tests.js`.
 - Maintain a short manual Max validation checklist.
 - Add a minimal dedicated Max input test patch if necessary.
 
@@ -220,7 +241,8 @@ Manual Max checklist:
 2. Roadmap document.
 3. Command API audit additions.
 4. Input adapter layer.
-5. Encoder behavior cleanup.
-6. UI sync guard cleanup.
-7. Keyboard focus/beep layer.
-8. Optional `v8ui` migration, if still needed.
+5. One-dispatch Max adapter cleanup.
+6. Lift/drop separated-region bug fix.
+7. UI sync guard cleanup.
+8. Keyboard focus/beep layer.
+9. Optional `v8ui` migration, if still needed.

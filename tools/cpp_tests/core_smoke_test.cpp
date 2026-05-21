@@ -16,6 +16,7 @@ using useless_taper::ErrorCode;
 using useless_taper::GridMode;
 using useless_taper::AudioBlock;
 using useless_taper::ConstAudioBlock;
+using useless_taper::ControlCommand;
 using useless_taper::ControlCommandType;
 using useless_taper::LivePhaseAssignment;
 using useless_taper::LivePhaseTarget;
@@ -41,6 +42,30 @@ void expectNear(float actual, float expected, const char* message) {
     std::cerr << "failed: " << message << " expected " << expected << " got " << actual << "\n";
     std::exit(1);
   }
+}
+
+ControlCommand controlCommand(ControlCommandType type) {
+  ControlCommand command;
+  command.type = type;
+  return command;
+}
+
+ControlCommand controlCommandValue(ControlCommandType type, double value) {
+  ControlCommand command = controlCommand(type);
+  command.value = value;
+  return command;
+}
+
+ControlCommand controlCommandTrackValue(ControlCommandType type, int track, double value) {
+  ControlCommand command = controlCommandValue(type, value);
+  command.track = track;
+  return command;
+}
+
+ControlCommand controlCommandDirection(ControlCommandType type, int direction) {
+  ControlCommand command = controlCommand(type);
+  command.direction = direction;
+  return command;
 }
 
 void expectBuffersNear(const useless_taper::StereoBuffer& actual,
@@ -1378,27 +1403,174 @@ void testControlCommandApiLivesInEngine() {
   expect(engine.transport().isPlaying, "control command starts playback");
   expect(engine.applyControlCommand({ControlCommandType::PlayStop}).ok(), "control command playstop stop");
   expect(!engine.transport().isPlaying, "control command stops playback");
+  ControlCommand seekCommand = controlCommand(ControlCommandType::SeekPlayhead);
+  seekCommand.sample = 24;
+  expect(engine.applyControlCommand(seekCommand).ok(), "control command seek playhead");
+  expect(engine.transport().playheadSample == 24, "control command seek playhead state");
 
   expect(engine.applyControlCommand({ControlCommandType::ToggleTransportDirection}).ok(), "control command reverse toggle");
   expect(engine.transport().direction == -1, "control command reverse direction");
-  expect(engine.applyControlCommand({ControlCommandType::AdjustTransportSpeed, 0, 1, 16, 0.25}).ok(),
+  expect(engine.applyControlCommand(controlCommandValue(ControlCommandType::AdjustTransportSpeed, 0.25)).ok(),
          "control command speed adjust");
   expectNear(engine.transport().desiredSpeed, 1.25, "control command speed value");
-  expect(engine.applyControlCommand({ControlCommandType::SetTransportSpeed, 0, 1, 16, 1.0}).ok(),
+  expect(engine.applyControlCommand(controlCommandValue(ControlCommandType::SetTransportSpeed, 1.0)).ok(),
          "control command speed reset");
-  expect(engine.applyControlCommand({ControlCommandType::AdjustTransportSpeedSemitones, 0, 1, 16, 1.0}).ok(),
+  expect(engine.applyControlCommand(controlCommandValue(ControlCommandType::AdjustTransportSpeedSemitones, 1.0)).ok(),
          "control command semitone speed adjust");
   expectNear(engine.transport().desiredSpeed, std::pow(2.0, 1.0 / 12.0), "control command semitone speed value");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleLoop}).ok(), "control command loop toggle on");
+  expect(engine.transport().loopEnabled, "control command loop enabled");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleLoop}).ok(), "control command loop toggle off");
+  expect(!engine.transport().loopEnabled, "control command loop disabled");
+  useless_taper::ControlCommand loopCommand;
+  loopCommand.type = ControlCommandType::SetLoop;
+  loopCommand.value = 1.0;
+  loopCommand.sample = 20;
+  loopCommand.endSample = 60;
+  expect(engine.applyControlCommand(loopCommand).ok(), "control command set loop");
+  expect(engine.transport().loopEnabled && engine.transport().loopStartSample == 20 &&
+             engine.transport().loopEndSample == 60,
+         "control command loop state");
+  expect(engine.seek(62).ok(), "control command grid jump seek");
+  ControlCommand gridJump = controlCommandDirection(ControlCommandType::JumpByGridDivision, 1);
+  gridJump.gridDenominator = 8;
+  expect(engine.applyControlCommand(gridJump).ok(), "control command grid jump");
+  expect(engine.transport().playheadSample == 75, "control command grid jump moves playhead");
+  ControlCommand shuttleCommand = controlCommandValue(ControlCommandType::BeginKeyboardShuttle, 2.0);
+  shuttleCommand.direction = -1;
+  expect(engine.applyControlCommand(shuttleCommand).ok(), "control command keyboard shuttle begin");
+  expect(engine.keyboardShuttle().active && engine.keyboardShuttle().direction == -1, "control command shuttle active");
+  expect(engine.applyControlCommand({ControlCommandType::EndKeyboardShuttle}).ok(), "control command keyboard shuttle end");
+  expect(!engine.keyboardShuttle().active, "control command shuttle ended");
 
   expect(engine.applyControlCommand({ControlCommandType::SelectTrack, 1}).ok(), "control command select track");
   expect(engine.transport().activeTrack == 1, "control command active track");
+  expect(engine.applyControlCommand(controlCommandTrackValue(ControlCommandType::SetTrackMute, 1, 1.0)).ok(),
+         "control command mute set");
+  expect(engine.snapshot().mixer[1].mute, "control command mixer mute set");
+  expect(engine.applyControlCommand(controlCommandTrackValue(ControlCommandType::SetTrackMute, 1, 0.0)).ok(),
+         "control command mute clear");
+  expect(!engine.snapshot().mixer[1].mute, "control command mixer mute clear");
   expect(engine.applyControlCommand({ControlCommandType::ToggleTrackMute, 1}).ok(), "control command mute toggle");
   expect(engine.snapshot().mixer[1].mute, "control command mixer mute");
-  expect(engine.applyControlCommand({ControlCommandType::AdjustTrackPan, 1, 1, 16, 0.2}).ok(),
+  expect(engine.applyControlCommand(controlCommandTrackValue(ControlCommandType::SetTrackSolo, 1, 1.0)).ok(),
+         "control command solo set");
+  expect(engine.snapshot().mixer[1].solo, "control command mixer solo set");
+  expect(engine.applyControlCommand(controlCommandTrackValue(ControlCommandType::SetTrackPan, 1, -0.2)).ok(),
+         "control command pan set");
+  expectNear(engine.snapshot().mixer[1].pan, -0.2f, "control command pan set value");
+  expect(engine.applyControlCommand(controlCommandTrackValue(ControlCommandType::AdjustTrackPan, 1, 0.2)).ok(),
          "control command pan adjust");
-  expectNear(engine.snapshot().mixer[1].pan, 0.2f, "control command pan value");
+  expectNear(engine.snapshot().mixer[1].pan, 0.0f, "control command pan value");
+  expect(engine.applyControlCommand(controlCommandTrackValue(ControlCommandType::SetTrackLevel, 1, 0.5)).ok(),
+         "control command level set");
+  expectNear(engine.snapshot().mixer[1].level, 0.5f, "control command level set value");
+  expect(engine.applyControlCommand(controlCommandTrackValue(ControlCommandType::AdjustTrackLevel, 1, 0.25)).ok(),
+         "control command level adjust");
+  expectNear(engine.snapshot().mixer[1].level, 0.75f, "control command level adjust value");
 
-  expect(engine.selectTake(takeId).ok(), "control command reselect take");
+  expect(engine.applyControlCommand(controlCommandValue(ControlCommandType::SetDualMode, 1.0)).ok(),
+         "control command enable dual");
+  expect(engine.dualTape().enabled, "control command dual enabled");
+  useless_taper::ControlCommand machineCommand;
+  machineCommand.type = ControlCommandType::SetMachinePlay;
+  machineCommand.machineId = 'A';
+  machineCommand.value = 1.0;
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine play");
+  expect(engine.dualTape().machines[0].isPlaying, "control command machine playing");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::SeekMachine;
+  machineCommand.machineId = 'B';
+  machineCommand.sample = 42;
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine seek");
+  expect(engine.dualTape().activeMachineId == 'B' && engine.dualTape().machines[1].playheadSample == 42,
+         "control command machine seek state");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::SetMachineSpeed;
+  machineCommand.machineId = 'B';
+  machineCommand.value = 2.0;
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine speed");
+  expectNear(static_cast<float>(engine.dualTape().machines[1].speed), 2.0f, "control command machine speed value");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::SetMachineDirection;
+  machineCommand.machineId = 'B';
+  machineCommand.direction = -1;
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine direction");
+  expect(engine.dualTape().machines[1].localDirection == -1, "control command machine direction value");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::SetMachineLoop;
+  machineCommand.machineId = 'B';
+  machineCommand.value = 1.0;
+  machineCommand.sample = 10;
+  machineCommand.endSample = 50;
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine loop");
+  expect(engine.dualTape().machines[1].loopEnabled && engine.dualTape().machines[1].loopStartSample == 10 &&
+             engine.dualTape().machines[1].loopEndSample == 50,
+         "control command machine loop state");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::ToggleMachineLoop;
+  machineCommand.machineId = 'B';
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine loop toggle");
+  expect(!engine.dualTape().machines[1].loopEnabled, "control command machine loop disabled");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::StopMachine;
+  machineCommand.machineId = 'A';
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine stop");
+  expect(!engine.dualTape().machines[0].isPlaying, "control command machine stopped");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::SyncMachine;
+  machineCommand.machineId = 'A';
+  machineCommand.sourceMachineId = 'B';
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine sync");
+  expect(engine.dualTape().machines[0].playheadSample == engine.dualTape().machines[1].playheadSample,
+         "control command machine sync state");
+  expect(engine.seekMachine('B', 20).ok(), "control command drift source seek");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::SetMachineDrift;
+  machineCommand.machineId = 'A';
+  machineCommand.sourceMachineId = 'B';
+  machineCommand.sample = 7;
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine drift");
+  expect(engine.dualTape().driftEnabled && engine.dualTape().driftOffsetSamples == 7,
+         "control command machine drift state");
+  expect(engine.dualTape().machines[0].playheadSample == 27, "control command machine drift target");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::ClearMachineDrift;
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine drift clear");
+  expect(!engine.dualTape().driftEnabled, "control command machine drift cleared");
+  expect(engine.applyControlCommand({ControlCommandType::SetDualMode}).ok(), "control command disable dual");
+  expect(!engine.dualTape().enabled, "control command dual disabled");
+  useless_taper::ControlCommand phaseCommand;
+  phaseCommand.type = ControlCommandType::SetLivePhase;
+  phaseCommand.value = 1.0;
+  phaseCommand.livePhaseAssignment = LivePhaseAssignment::Normal;
+  phaseCommand.livePhaseTarget = LivePhaseTarget::ReadSpeed;
+  phaseCommand.phaseWaveform = PhaseWaveform::Sine;
+  phaseCommand.valueA = 0.75;
+  phaseCommand.valueB = 1.25;
+  phaseCommand.cycleSamples = 64;
+  phaseCommand.phaseSyncMode = 1;
+  phaseCommand.rate = 0.5;
+  phaseCommand.depth = 0.4;
+  expect(engine.applyControlCommand(phaseCommand).ok(), "control command live phase set");
+  expect(engine.phase().enabled && engine.phase().waveform == PhaseWaveform::Sine, "control command live phase state");
+  expectNear(static_cast<float>(engine.phase().depth), 0.4f, "control command live phase depth");
+  expect(engine.applyControlCommand({ControlCommandType::SetLivePhaseEnabled}).ok(), "control command live phase disable");
+  expect(!engine.phase().enabled, "control command live phase disabled");
+  phaseCommand = {};
+  phaseCommand.type = ControlCommandType::SetLivePhaseAssignment;
+  phaseCommand.livePhaseAssignment = LivePhaseAssignment::MachineA;
+  expect(engine.applyControlCommand(phaseCommand).ok(), "control command live phase assignment");
+  expect(engine.phase().assignment == LivePhaseAssignment::MachineA, "control command live phase assignment state");
+
+  expect(engine.applyControlCommand({ControlCommandType::SelectTake, 0, takeId}).ok(), "control command select take");
+  expect(engine.transport().selectedTakeId == takeId, "control command select take state");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleTakeSelection, 0, takeId}).ok(),
+         "control command toggle take off");
+  expect(engine.transport().selectedTakeId == 0, "control command toggle take off state");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleTakeSelection, 0, takeId}).ok(),
+         "control command toggle take on");
+  expect(engine.transport().selectedTakeId == takeId, "control command toggle take on state");
   expect(engine.seek(50).ok(), "control command toggle under playhead seek");
   expect(engine.applyControlCommand({ControlCommandType::ToggleRegionUnderPlayhead}).ok(),
          "control command toggle region under playhead");
@@ -1406,10 +1578,29 @@ void testControlCommandApiLivesInEngine() {
   expect(engine.applyControlCommand({ControlCommandType::ToggleRegionUnderPlayhead}).ok(),
          "control command toggle region under playhead again");
   expect(engine.transport().selectedTakeId == takeId, "control command toggle under playhead selects take");
+  expect(engine.applyControlCommand(controlCommandValue(ControlCommandType::ApplyGainRegion, 0.5)).ok(),
+         "control command gain region");
+  expectNear(engine.renderTrack(0, 50, 1).left[0], 0.25f, "control command gain region renders");
   expect(engine.applyControlCommand({ControlCommandType::Lift}).ok(), "control command lift");
   expect(engine.snapshot().takes.empty(), "control command lift removes take");
   expect(engine.applyControlCommand({ControlCommandType::Drop}).ok(), "control command drop");
   expect(engine.snapshot().takes.size() == 1, "control command drop restores take");
+  expect(engine.applyControlCommand({ControlCommandType::Undo}).ok(), "control command undo");
+  expect(engine.snapshot().takes.empty(), "control command undo removes dropped take");
+  expect(engine.applyControlCommand({ControlCommandType::Redo}).ok(), "control command redo");
+  expect(engine.snapshot().takes.size() == 1, "control command redo restores dropped take");
+
+  expect(engine.applyControlCommand({ControlCommandType::SelectTrack, 2}).ok(), "control command record select track");
+  expect(engine.seek(80).ok(), "control command record seek");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleRecord}).ok(), "control command record start");
+  expect(engine.transport().isRecording, "control command recording active");
+  const float input[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+  expect(engine.recordInputBlock({input, nullptr, 4}).ok(), "control command record input");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleRecord}).ok(), "control command record stop");
+  const auto recordSnap = engine.snapshot();
+  expect(!engine.transport().isRecording, "control command recording stopped");
+  expect(recordSnap.takes.size() == 2, "control command record creates take");
+  expect(recordSnap.takes[1].track == 2, "control command record uses active track");
 }
 
 void testLiftAndDropSelectedTake() {
@@ -2550,6 +2741,104 @@ void testEngineControllerCachesSnapshotsAndEvents() {
   expect(controller.snapshot().transport.activeTrack == 3, "controller refreshes snapshot after restore");
 }
 
+void testEngineControllerAppliesControlCommands() {
+  useless_taper::EngineController controller(100, 1000);
+  std::vector<float> sourceLeft(16, 1.0f);
+  std::vector<float> sourceRight(16, 1.0f);
+  int sourceId = 0;
+  int takeId = 0;
+  expect(controller.createSource(sourceLeft, sourceRight, &sourceId).ok(), "controller command create source");
+  expect(controller.createTake(0, 4, 8, sourceId, 0, 8, &takeId).ok(), "controller command create take");
+  expect(controller.seek(8).ok(), "controller command seek");
+
+  expect(controller.applyControlCommand({ControlCommandType::PlayStop}).ok(), "controller command playstop");
+  expect(controller.snapshot().transport.isPlaying, "controller command caches play state");
+  expect(controller.applyControlCommand({ControlCommandType::PlayStop}).ok(), "controller command stop");
+  expect(!controller.snapshot().transport.isPlaying, "controller command caches stop state");
+  ControlCommand seekCommand = controlCommand(ControlCommandType::SeekPlayhead);
+  seekCommand.sample = 12;
+  expect(controller.applyControlCommand(seekCommand).ok(), "controller command seek playhead");
+  expect(controller.snapshot().transport.playheadSample == 12, "controller command caches seek playhead");
+
+  expect(controller.applyControlCommand({ControlCommandType::ToggleTransportDirection}).ok(), "controller command reverse");
+  expect(controller.snapshot().transport.direction == -1, "controller command caches direction");
+  expect(controller.applyControlCommand({ControlCommandType::SelectTrack, 1}).ok(), "controller command select track");
+  expect(controller.uiSnapshot().transport.activeTrack == 1, "controller command caches ui active track");
+  ControlCommand controllerShuttle = controlCommandValue(ControlCommandType::BeginKeyboardShuttle, 2.0);
+  controllerShuttle.direction = 1;
+  expect(controller.applyControlCommand(controllerShuttle).ok(), "controller command shuttle begin");
+  expect(controller.keyboardShuttle().active, "controller command exposes shuttle state");
+  expect(controller.applyControlCommand({ControlCommandType::EndKeyboardShuttle}).ok(), "controller command shuttle end");
+  expect(!controller.keyboardShuttle().active, "controller command ends shuttle");
+  useless_taper::ControlCommand loopCommand;
+  loopCommand.type = ControlCommandType::SetLoop;
+  loopCommand.value = 1.0;
+  loopCommand.sample = 8;
+  loopCommand.endSample = 40;
+  expect(controller.applyControlCommand(loopCommand).ok(), "controller command set loop");
+  expect(controller.snapshot().transport.loopEnabled && controller.snapshot().transport.loopStartSample == 8,
+         "controller command caches loop");
+
+  expect(controller.applyControlCommand(controlCommandValue(ControlCommandType::SetDualMode, 1.0)).ok(),
+         "controller command enable dual");
+  useless_taper::ControlCommand machineCommand;
+  machineCommand.type = ControlCommandType::SeekMachine;
+  machineCommand.machineId = 'B';
+  machineCommand.sample = 64;
+  expect(controller.applyControlCommand(machineCommand).ok(), "controller command machine seek");
+  expect(controller.uiSnapshot().dualTape.machines[1].playheadSample == 64, "controller command caches machine seek");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::SetMachineSpeed;
+  machineCommand.machineId = 'B';
+  machineCommand.value = 1.5;
+  expect(controller.applyControlCommand(machineCommand).ok(), "controller command machine speed");
+  expectNear(static_cast<float>(controller.snapshot().dualTape.machines[1].speed), 1.5f,
+             "controller command caches machine speed");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::SetMachineLoop;
+  machineCommand.machineId = 'B';
+  machineCommand.value = 1.0;
+  machineCommand.sample = 16;
+  machineCommand.endSample = 80;
+  expect(controller.applyControlCommand(machineCommand).ok(), "controller command machine loop");
+  expect(controller.snapshot().dualTape.machines[1].loopEnabled &&
+             controller.snapshot().dualTape.machines[1].loopStartSample == 16,
+         "controller command caches machine loop");
+  machineCommand = {};
+  machineCommand.type = ControlCommandType::SetMachineDrift;
+  machineCommand.machineId = 'A';
+  machineCommand.sourceMachineId = 'B';
+  machineCommand.sample = 4;
+  expect(controller.applyControlCommand(machineCommand).ok(), "controller command machine drift");
+  expect(controller.snapshot().dualTape.driftEnabled, "controller command caches machine drift");
+  expect(controller.applyControlCommand({ControlCommandType::ClearMachineDrift}).ok(),
+         "controller command machine drift clear");
+  expect(!controller.snapshot().dualTape.driftEnabled, "controller command caches machine drift clear");
+  expect(controller.applyControlCommand({ControlCommandType::SetDualMode}).ok(), "controller command disable dual");
+  useless_taper::ControlCommand phaseCommand;
+  phaseCommand.type = ControlCommandType::SetLivePhase;
+  phaseCommand.value = 1.0;
+  phaseCommand.livePhaseAssignment = LivePhaseAssignment::Normal;
+  phaseCommand.livePhaseTarget = LivePhaseTarget::ReadSpeed;
+  phaseCommand.phaseWaveform = PhaseWaveform::Triangle;
+  phaseCommand.valueA = 0.9;
+  phaseCommand.valueB = 1.1;
+  phaseCommand.cycleSamples = 32;
+  phaseCommand.phaseSyncMode = 1;
+  phaseCommand.rate = 0.25;
+  phaseCommand.depth = 0.5;
+  expect(controller.applyControlCommand(phaseCommand).ok(), "controller command live phase set");
+  expect(controller.uiSnapshot().phase.enabled, "controller command caches live phase enabled");
+  expectNear(static_cast<float>(controller.uiSnapshot().phase.depth), 0.5f, "controller command caches live phase depth");
+
+  ControlCommand selectCommand = controlCommand(ControlCommandType::SelectTake);
+  selectCommand.takeId = takeId;
+  expect(controller.applyControlCommand(selectCommand).ok(), "controller command select take");
+  expect(controller.seek(8).ok(), "controller command split seek");
+  expect(controller.applyControlCommand({ControlCommandType::Split}).ok(), "controller command split");
+  expect(controller.snapshot().takes.size() == 2, "controller command split cached takes");
+}
+
 void testEngineControllerProvidesLiveRealtimeSnapshots() {
   useless_taper::EngineController controller(100, 1000);
   std::vector<float> sourceLeft(32, 1.0f);
@@ -2767,11 +3056,12 @@ int main() {
   testUiSnapshotTransferFlagsTrackUiPhases();
   testUiSnapshotPromotesPrimarySelectedTakeForRendering();
   testEngineControllerCachesSnapshotsAndEvents();
+  testEngineControllerAppliesControlCommands();
   testEngineControllerProvidesLiveRealtimeSnapshots();
   testProjectExportRestoreRoundTrip();
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "92/92 C++ core smoke tests passed\n";
+  std::cout << "93/93 C++ core smoke tests passed\n";
   return 0;
 }

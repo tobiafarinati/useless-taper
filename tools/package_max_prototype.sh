@@ -12,6 +12,8 @@ required_paths=(
   "$root_dir/max/package-info.json"
   "$root_dir/max/patchers/useless_taper_ui_v0.maxpat"
   "$root_dir/max/patchers/useless_taper_timeline.js"
+  "$root_dir/max/patchers/useless_taper_mixer_adapter.js"
+  "$root_dir/max/patchers/useless_taper_input_adapter.js"
   "$root_dir/max/patchers/useless_taper_grid_division.js"
   "$readme_path"
 )
@@ -38,6 +40,8 @@ cp "$root_dir/max/package-info.json" "$package_dir/package-info.json"
 cp -R "$external_path" "$package_dir/externals/"
 cp "$root_dir/max/patchers/useless_taper_ui_v0.maxpat" "$package_dir/patchers/"
 cp "$root_dir/max/patchers/useless_taper_timeline.js" "$package_dir/patchers/"
+cp "$root_dir/max/patchers/useless_taper_mixer_adapter.js" "$package_dir/patchers/"
+cp "$root_dir/max/patchers/useless_taper_input_adapter.js" "$package_dir/patchers/"
 cp "$root_dir/max/patchers/useless_taper_grid_division.js" "$package_dir/patchers/"
 cp "$readme_path" "$package_dir/README.txt"
 

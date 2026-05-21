@@ -62,33 +62,79 @@ enum class ControlCommandType {
   Play,
   Stop,
   PlayStop,
+  ToggleRecord,
   SetTransportDirection,
   ToggleTransportDirection,
   SetTransportSpeed,
   AdjustTransportSpeed,
   AdjustTransportSpeedSemitones,
+  SeekPlayhead,
+  SetLoop,
+  ToggleLoop,
+  JumpByGridDivision,
+  BeginKeyboardShuttle,
+  EndKeyboardShuttle,
   SelectTrack,
+  SetTrackMute,
   ToggleTrackMute,
+  SetTrackSolo,
   ToggleTrackSolo,
+  SetTrackPan,
   AdjustTrackPan,
+  SetTrackLevel,
   AdjustTrackLevel,
+  SetDualMode,
+  SetMachinePlay,
+  StopMachine,
+  SeekMachine,
+  SetMachineSpeed,
+  SetMachineDirection,
+  SetMachineLoop,
+  ToggleMachineLoop,
+  SyncMachine,
+  ResyncMachine,
+  SetMachineDrift,
+  ClearMachineDrift,
+  SetLivePhase,
+  SetLivePhaseEnabled,
+  SetLivePhaseAssignment,
+  ResetLivePhase,
+  SelectTake,
+  ToggleTakeSelection,
   Split,
   GridCut,
   Lift,
   Drop,
   MergeDrop,
   Join,
+  ApplyGainRegion,
   NormalizeRegion,
   ReverseRegion,
   ToggleRegionUnderPlayhead,
+  Undo,
+  Redo,
 };
 
 struct ControlCommand {
   ControlCommandType type = ControlCommandType::PlayStop;
   int track = 0;
+  int takeId = 0;
   int direction = 1;
   int gridDenominator = 16;
   double value = 0.0;
+  char machineId = 0;
+  char sourceMachineId = 0;
+  int64_t sample = 0;
+  int64_t endSample = 0;
+  LivePhaseAssignment livePhaseAssignment = LivePhaseAssignment::Normal;
+  LivePhaseTarget livePhaseTarget = LivePhaseTarget::ReadSpeed;
+  PhaseWaveform phaseWaveform = PhaseWaveform::Triangle;
+  double valueA = 0.0;
+  double valueB = 0.0;
+  int64_t cycleSamples = 1;
+  int phaseSyncMode = 0;
+  double rate = 0.125;
+  double depth = 1.0;
 };
 
 enum class ErrorCode {

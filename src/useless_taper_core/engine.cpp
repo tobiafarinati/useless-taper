@@ -118,6 +118,12 @@ Result Engine::applyControlCommand(const ControlCommand& command) {
       return stop();
     case ControlCommandType::PlayStop:
       return (transport_.isPlaying || transport_.isRecording) ? stop() : play();
+    case ControlCommandType::ToggleRecord:
+      if (transport_.isRecording) {
+        int takeId = 0;
+        return stopRecord(&takeId);
+      }
+      return startRecord(transport_.activeTrack, editPlayheadSample());
     case ControlCommandType::SetTransportDirection:
       return setTransportDirection(command.direction);
     case ControlCommandType::ToggleTransportDirection:
@@ -131,29 +137,106 @@ Result Engine::applyControlCommand(const ControlCommand& command) {
         return {ErrorCode::InvalidArgument};
       }
       return setTransportSpeed(std::max(0.125, std::min(4.0, transport_.desiredSpeed * std::pow(2.0, command.value / 12.0))));
+    case ControlCommandType::SeekPlayhead:
+      return seek(command.sample);
+    case ControlCommandType::SetLoop:
+      return setLoop(command.sample, command.endSample, command.value != 0.0);
+    case ControlCommandType::ToggleLoop:
+      return toggleLoop();
+    case ControlCommandType::JumpByGridDivision:
+      return jumpByGridDivision(command.direction, command.gridDenominator);
+    case ControlCommandType::BeginKeyboardShuttle:
+      return beginKeyboardShuttle(command.direction, command.value > 0.0 ? command.value : 1.0);
+    case ControlCommandType::EndKeyboardShuttle:
+      return endKeyboardShuttle();
     case ControlCommandType::SelectTrack:
       return setActiveTrack(command.track);
+    case ControlCommandType::SetTrackMute:
+      if (command.track < 0 || command.track >= kTracks) {
+        return {ErrorCode::InvalidArgument};
+      }
+      return setTrackMute(command.track, command.value != 0.0);
     case ControlCommandType::ToggleTrackMute:
       if (command.track < 0 || command.track >= kTracks) {
         return {ErrorCode::InvalidArgument};
       }
       return setTrackMute(command.track, !mixer_[static_cast<size_t>(command.track)].mute);
+    case ControlCommandType::SetTrackSolo:
+      if (command.track < 0 || command.track >= kTracks) {
+        return {ErrorCode::InvalidArgument};
+      }
+      return setTrackSolo(command.track, command.value != 0.0);
     case ControlCommandType::ToggleTrackSolo:
       if (command.track < 0 || command.track >= kTracks) {
         return {ErrorCode::InvalidArgument};
       }
       return setTrackSolo(command.track, !mixer_[static_cast<size_t>(command.track)].solo);
+    case ControlCommandType::SetTrackPan:
+      if (command.track < 0 || command.track >= kTracks) {
+        return {ErrorCode::InvalidArgument};
+      }
+      return setTrackPan(command.track, static_cast<float>(command.value));
     case ControlCommandType::AdjustTrackPan:
       if (command.track < 0 || command.track >= kTracks) {
         return {ErrorCode::InvalidArgument};
       }
       return setTrackPan(command.track, mixer_[static_cast<size_t>(command.track)].pan + static_cast<float>(command.value));
+    case ControlCommandType::SetTrackLevel:
+      if (command.track < 0 || command.track >= kTracks) {
+        return {ErrorCode::InvalidArgument};
+      }
+      return setTrackLevel(command.track, static_cast<float>(command.value));
     case ControlCommandType::AdjustTrackLevel:
       if (command.track < 0 || command.track >= kTracks) {
         return {ErrorCode::InvalidArgument};
       }
       return setTrackLevel(command.track,
                            std::max(0.0f, mixer_[static_cast<size_t>(command.track)].level + static_cast<float>(command.value)));
+    case ControlCommandType::SetDualMode:
+      return setDualMode(command.value != 0.0);
+    case ControlCommandType::SetMachinePlay:
+      return setMachinePlay(command.machineId, command.value != 0.0);
+    case ControlCommandType::StopMachine:
+      return stopMachine(command.machineId);
+    case ControlCommandType::SeekMachine:
+      return seekMachine(command.machineId, command.sample);
+    case ControlCommandType::SetMachineSpeed:
+      return setMachineSpeed(command.machineId, command.value);
+    case ControlCommandType::SetMachineDirection:
+      return setMachineDirection(command.machineId, command.direction);
+    case ControlCommandType::SetMachineLoop:
+      return setMachineLoop(command.machineId, command.sample, command.endSample, command.value != 0.0);
+    case ControlCommandType::ToggleMachineLoop:
+      return toggleMachineLoop(command.machineId);
+    case ControlCommandType::SyncMachine:
+      return syncMachine(command.machineId, command.sourceMachineId);
+    case ControlCommandType::ResyncMachine:
+      return resyncMachine(command.machineId, command.sourceMachineId);
+    case ControlCommandType::SetMachineDrift:
+      return setMachineDrift(command.machineId, command.sourceMachineId, command.sample);
+    case ControlCommandType::ClearMachineDrift:
+      return clearMachineDrift();
+    case ControlCommandType::SetLivePhase:
+      return setLivePhase(command.value != 0.0,
+                          command.livePhaseAssignment,
+                          command.livePhaseTarget,
+                          command.phaseWaveform,
+                          command.valueA,
+                          command.valueB,
+                          command.cycleSamples,
+                          command.phaseSyncMode == 1 ? LivePhaseState::SyncMode::Loop : LivePhaseState::SyncMode::Free,
+                          command.rate,
+                          command.depth);
+    case ControlCommandType::SetLivePhaseEnabled:
+      return setLivePhaseEnabled(command.value != 0.0);
+    case ControlCommandType::SetLivePhaseAssignment:
+      return setLivePhaseAssignment(command.livePhaseAssignment);
+    case ControlCommandType::ResetLivePhase:
+      return resetLivePhase();
+    case ControlCommandType::SelectTake:
+      return selectTake(command.takeId);
+    case ControlCommandType::ToggleTakeSelection:
+      return toggleTakeSelection(command.takeId);
     case ControlCommandType::Split: {
       int leftId = 0;
       int rightId = 0;
@@ -175,6 +258,10 @@ Result Engine::applyControlCommand(const ControlCommand& command) {
       int takeId = 0;
       return joinSelectedTake(&takeId);
     }
+    case ControlCommandType::ApplyGainRegion: {
+      int takeId = 0;
+      return applyGainToSelectedTake(static_cast<float>(command.value), &takeId);
+    }
     case ControlCommandType::NormalizeRegion: {
       int takeId = 0;
       float appliedGain = 0.0f;
@@ -188,6 +275,10 @@ Result Engine::applyControlCommand(const ControlCommand& command) {
     }
     case ControlCommandType::ToggleRegionUnderPlayhead:
       return toggleRegionUnderPlayhead();
+    case ControlCommandType::Undo:
+      return undo();
+    case ControlCommandType::Redo:
+      return redo();
   }
   return {ErrorCode::InvalidArgument};
 }
