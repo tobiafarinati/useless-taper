@@ -24,6 +24,21 @@ Quick test:
 5. Click stop again to rewind to zero.
 6. Click play.
 
+Useful shortcuts:
+
+- Space: play/stop.
+- Enter: record on/off.
+- Left/Right arrows: shuttle backward/forward.
+- Hold Z + Left/Right arrows: slow shuttle backward/forward.
+- Shift + Left/Right arrows: jump by grid.
+- Shift + Up/Down arrows: speed by semitone.
+- S: split.
+- L: lift.
+- D: drop.
+- M: merge drop.
+- J: join.
+- Cmd+I: import audio.
+
 Troubleshooting:
 
 - If Max says that useless.taper~ is missing, quit Max with Cmd+Q and reopen it.
