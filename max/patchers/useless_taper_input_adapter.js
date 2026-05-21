@@ -20,6 +20,7 @@ var keyboardScrubDirection = 0;
 var keyboardScrubModifiers = 0;
 var keyboardLeftDown = false;
 var keyboardRightDown = false;
+var keyboardSlowDown = false;
 var keyboardTrackHeld = [-1, -1, -1, -1];
 var keyboardTrackPrefix = -1;
 var keyboardSpeedDirection = 0;
@@ -391,6 +392,9 @@ function handleTimelineKeyRelease(event) {
   if (releasedTrack >= 0) {
     return handleInputTrackChord(releasedTrack, false);
   }
+  if (event.letter === "z") {
+    return updateKeyboardSlowModifier(false);
+  }
   return 0;
 }
 
@@ -444,6 +448,10 @@ function handleTimelineKeyPress(event) {
   var numberTrack = trackNumberForEvent(event);
   if (numberTrack >= 0) {
     return handleInputTrackChord(numberTrack, true);
+  }
+
+  if (event.letter === "z") {
+    return updateKeyboardSlowModifier(true);
   }
 
   if (event.modifiers.cmd && event.letter === "i") {
@@ -602,6 +610,13 @@ function applyKeyboardEncoderContinuousStep() {
 
 function keyboardTransportSpeed(modifiers) {
   return inputAdapterCall("keyboardTransportSpeed", function() {
+    var state = modifiers && typeof modifiers === "object" ? modifiers : keyboardModifierState(modifiers, 0);
+    if (state.slow || state.alt) {
+      return 1.0;
+    }
+    if (state.cmd) {
+      return 12.0;
+    }
     return 6.0;
   }, modifiers);
 }
@@ -622,7 +637,7 @@ function pressKeyboardArrow(direction, modifiers) {
   } else {
     keyboardRightDown = true;
   }
-  keyboardScrubModifiers = modifiers || keyboardModifierState(0, 0);
+  keyboardScrubModifiers = keyboardSlowModifierState(modifiers || keyboardModifierState(0, 0));
   if (keyboardScrubDown && keyboardScrubDirection === direction) {
     emitInputCommand(inputCommand("navigation.keyboard_shuttle_begin", {
       direction: direction,
@@ -653,6 +668,42 @@ function releaseKeyboardArrow(releasedDirection) {
     keyboardScrubDirection = 0;
     emitInputCommand(inputCommand("navigation.keyboard_shuttle_end"));
   }
+}
+
+function currentKeyboardArrowDirection() {
+  if (keyboardLeftDown && !keyboardRightDown) {
+    return -1;
+  }
+  if (keyboardRightDown && !keyboardLeftDown) {
+    return 1;
+  }
+  return keyboardScrubDown ? keyboardScrubDirection : 0;
+}
+
+function keyboardSlowModifierState(modifiers, preserveInputSlow) {
+  var state = modifiers && typeof modifiers === "object" ? modifiers : keyboardModifierState(modifiers, 0);
+  var preserve = preserveInputSlow !== false;
+  return {
+    value: state.value || 0,
+    shift: !!state.shift,
+    cmd: !!state.cmd,
+    alt: !!state.alt,
+    slow: keyboardSlowDown || (preserve && !!state.slow)
+  };
+}
+
+function updateKeyboardSlowModifier(isDown) {
+  keyboardSlowDown = Number(isDown) !== 0;
+  if (!keyboardScrubDown) {
+    return 1;
+  }
+  var direction = currentKeyboardArrowDirection();
+  if (direction === 0) {
+    return 1;
+  }
+  keyboardScrubModifiers = keyboardSlowModifierState(keyboardScrubModifiers, false);
+  startKeyboardShuttle(direction, keyboardScrubModifiers);
+  return 1;
 }
 
 function normalizeKeyEvent(key, modifiers, modifiers2) {

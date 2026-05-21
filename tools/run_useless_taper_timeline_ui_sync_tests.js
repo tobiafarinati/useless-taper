@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const timelinePath = path.join(__dirname, "..", "max", "patchers", "useless_taper_timeline.js");
+const maxpatPath = path.join(__dirname, "..", "max", "patchers", "useless_taper_ui_v0.maxpat");
+const source = fs.readFileSync(timelinePath, "utf8");
+
+function createTimelineContext() {
+  const outletMessages = [];
+  const setMessages = [];
+  const context = {
+    console,
+    autowatch: 0,
+    outlets: 0,
+    mgraphics: {
+      init() {},
+      relative_coords: 0,
+      autofill: 0,
+      redraw() {},
+      set_source_rgba() {},
+      rectangle() {},
+      fill() {},
+      stroke() {},
+      move_to() {},
+      line_to() {},
+      set_line_width() {},
+      select_font_face() {},
+      set_font_size() {},
+      show_text() {},
+      text_measure(text) {
+        return [String(text).length * 6, 10];
+      }
+    },
+    Task: function Task(fn, owner) {
+      this.fn = fn;
+      this.owner = owner;
+      this.interval = 0;
+      this.repeat = function repeat() {};
+      this.cancel = function cancel() {};
+      this.schedule = function schedule() {};
+    },
+    outlet(index, ...args) {
+      outletMessages.push([index, ...args]);
+    },
+    patcher: {
+      getnamed(name) {
+        return {
+          message(...args) {
+            setMessages.push([name, ...args]);
+          }
+        };
+      }
+    }
+  };
+  context.global = context;
+  vm.createContext(context);
+  vm.runInContext(source, context, { filename: timelinePath });
+  return { context, outletMessages, setMessages };
+}
+
+function lastSet(setMessages, name) {
+  for (let i = setMessages.length - 1; i >= 0; --i) {
+    if (setMessages[i][0] === name) {
+      return setMessages[i];
+    }
+  }
+  return null;
+}
+
+function assertSet(setMessages, name, value) {
+  assert.deepStrictEqual(lastSet(setMessages, name), [name, "set", value]);
+}
+
+function testTransportSnapshotSyncDoesNotEmitCommands() {
+  const { context, outletMessages, setMessages } = createTimelineContext();
+  context.transport(120, 0, 0, 1, 0, -1, 2.5, 0);
+
+  assertSet(setMessages, "reverse-live", 1);
+  assertSet(setMessages, "reverse-toggle", 1);
+  assertSet(setMessages, "speed_offset", 50);
+  assert.deepStrictEqual(outletMessages, []);
+}
+
+function testMixerSnapshotSyncCoversLegacyAndLiveControls() {
+  const { context, outletMessages, setMessages } = createTimelineContext();
+  context.mixer(2, 0.75, -0.25, 1, 1);
+
+  assertSet(setMessages, "t3_level", 0.75);
+  assertSet(setMessages, "t3_pan", -0.25);
+  assertSet(setMessages, "track3-mute-toggle", 1);
+  assertSet(setMessages, "track3-mute-toggle-live", 1);
+  assertSet(setMessages, "track3-solo-toggle-live", 1);
+  assert.deepStrictEqual(outletMessages, []);
+}
+
+function testDualAndPhaseSnapshotSync() {
+  const { context, outletMessages, setMessages } = createTimelineContext();
+  context.dual(1, "B");
+  context.machine("B", 1000, 1, -1, 0.5, 0, 0, 0, 2, 3);
+  context.dual_drift(1, "A", "B", 2400, 50);
+  context.live_phase(1, "normal", "read_speed", "triangle", 0.75, 1.25, 8000, 1, 384000, "free", 0.125);
+
+  assertSet(setMessages, "dual-enable-live", 1);
+  assertSet(setMessages, "dual-b-rev-live", 1);
+  assertSet(setMessages, "dual-b-speed-dial", -66.666667);
+  assertSet(setMessages, "dual-drift-a-ms-dial", 0);
+  assertSet(setMessages, "dual-drift-b-ms-dial", 50);
+  assertSet(setMessages, "phase-enable-live", 1);
+  assertSet(setMessages, "phase-print-value-a-live", 0.75);
+  assertSet(setMessages, "phase-print-value-b-live", 1.25);
+  assertSet(setMessages, "phase-print-cycle-live", 0.125);
+  assert.deepStrictEqual(outletMessages, []);
+}
+
+function testGridDivisionSnapshotSync() {
+  const { context, outletMessages, setMessages } = createTimelineContext();
+  context.grid_division(32);
+
+  assertSet(setMessages, "grid_division_dial", 5);
+  assert.deepStrictEqual(outletMessages, []);
+}
+
+function testMainPatcherKeepsKeyboardFallbackWithoutLegacyPhasePrint() {
+  const patcher = JSON.parse(fs.readFileSync(maxpatPath, "utf8")).patcher;
+  const boxes = patcher.boxes.map((entry) => entry.box);
+  const boxIds = new Set(boxes.map((box) => box.id));
+  const forbiddenIds = new Set([
+    "phase-print-ab",
+    "phase-print-ba",
+    "phase-print-ab-live",
+    "phase-print-ba-live"
+  ]);
+  assert(boxIds.has("timeline-key"), "global key fallback is the product keyboard path in the current Max patcher");
+  assert(boxIds.has("timeline-keyup"), "global keyup fallback is required to release held shortcuts");
+  assert(!boxIds.has("timeline-keyboard-capture"), "experimental v8ui keyboard capture should not be in the main patcher");
+  assert(!boxIds.has("timeline-modifiers"), "OS modifier polling should not be required for the Z slow-shuttle shortcut");
+  for (const box of boxes) {
+    assert(!forbiddenIds.has(box.id), `removed legacy phase print object is present: ${box.id}`);
+  }
+  for (const { patchline } of patcher.lines || []) {
+    assert(!forbiddenIds.has(patchline.source && patchline.source[0]), "removed object used as patchline source");
+    assert(!forbiddenIds.has(patchline.destination && patchline.destination[0]), "removed object used as patchline destination");
+  }
+}
+
+const tests = [
+  ["transport snapshot sync does not emit commands", testTransportSnapshotSyncDoesNotEmitCommands],
+  ["mixer snapshot sync covers legacy and live controls", testMixerSnapshotSyncCoversLegacyAndLiveControls],
+  ["dual and phase snapshot sync", testDualAndPhaseSnapshotSync],
+  ["grid division snapshot sync", testGridDivisionSnapshotSync],
+  ["main patcher keeps keyboard fallback without legacy phase print", testMainPatcherKeepsKeyboardFallbackWithoutLegacyPhasePrint]
+];
+
+for (const [name, fn] of tests) {
+  fn();
+  console.log(`ok - ${name}`);
+}

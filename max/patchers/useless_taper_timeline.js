@@ -35,7 +35,7 @@ var loopStartSample = 0;
 var loopEndSample = 0;
 var dualEnabled = false;
 var activeMachineKey = "A";
-var dualDrift = { enabled: false, sourceMachineKey: "A", targetMachineKey: "B", offsetSamples: 0 };
+var dualDrift = { enabled: false, sourceMachineKey: "A", targetMachineKey: "B", offsetSamples: 0, offsetMs: 0 };
 var phasePrintView = {
   sourceMachineKey: "A",
   destinationMachineKey: "B",
@@ -112,6 +112,29 @@ var trackMixers = [
   { level: 1, pan: 0, mute: false, solo: false },
   { level: 1, pan: 0, mute: false, solo: false }
 ];
+var uiControlRegistry = {};
+registerUiControl("reverse-live", "transport.direction", "stateful");
+registerUiControl("reverse-toggle", "transport.direction", "stateful");
+registerUiControl("speed_offset", "transport.speed", "stateful");
+registerUiControl("dual-enable-live", "dual.enabled", "stateful");
+registerUiControl("dual-a-rev-live", "machine.A.direction", "stateful");
+registerUiControl("dual-b-rev-live", "machine.B.direction", "stateful");
+registerUiControl("dual-a-speed-dial", "machine.A.speed", "stateful");
+registerUiControl("dual-b-speed-dial", "machine.B.speed", "stateful");
+registerUiControl("dual-drift-a-ms-dial", "dual.drift.B_to_A_ms", "stateful");
+registerUiControl("dual-drift-b-ms-dial", "dual.drift.A_to_B_ms", "stateful");
+registerUiControl("grid_division_dial", "grid.division", "stateful");
+registerUiControl("phase-enable-live", "phase.enabled", "stateful");
+registerUiControl("phase-print-value-a-live", "phase.valueA", "stateful");
+registerUiControl("phase-print-value-b-live", "phase.valueB", "stateful");
+registerUiControl("phase-print-cycle-live", "phase.rate", "stateful");
+for (var uiTrackIndex = 0; uiTrackIndex < 4; ++uiTrackIndex) {
+  registerUiControl("t" + (uiTrackIndex + 1) + "_level", "mixer." + uiTrackIndex + ".level", "stateful");
+  registerUiControl("t" + (uiTrackIndex + 1) + "_pan", "mixer." + uiTrackIndex + ".pan", "stateful");
+  registerUiControl("track" + (uiTrackIndex + 1) + "-mute-toggle", "mixer." + uiTrackIndex + ".mute", "stateful");
+  registerUiControl("track" + (uiTrackIndex + 1) + "-mute-toggle-live", "mixer." + uiTrackIndex + ".mute", "stateful");
+  registerUiControl("track" + (uiTrackIndex + 1) + "-solo-toggle-live", "mixer." + uiTrackIndex + ".solo", "stateful");
+}
 // Inlined for Max runtime stability. Keep the adapter source files in sync when editing this block.
 function toggleTrackMute(track) {
   var index = Math.max(0, Math.min(3, Math.floor(Number(track) || 0)));
@@ -163,10 +186,11 @@ function syncMixerControls(track) {
   var index = Math.max(0, Math.min(3, Math.floor(Number(track) || 0)));
   var mixerState = trackMixers[index];
   var prefix = "t" + (index + 1);
-  setPatcherControl(prefix + "_level", mixerState.level);
-  setPatcherControl(prefix + "_pan", mixerState.pan);
-  setPatcherControl("track" + (index + 1) + "-mute-toggle-live", mixerState.mute ? 1 : 0);
-  setPatcherControl("track" + (index + 1) + "-solo-toggle-live", mixerState.solo ? 1 : 0);
+  syncUiControl(prefix + "_level", mixerState.level);
+  syncUiControl(prefix + "_pan", mixerState.pan);
+  syncUiControl("track" + (index + 1) + "-mute-toggle", mixerState.mute ? 1 : 0);
+  syncUiControl("track" + (index + 1) + "-mute-toggle-live", mixerState.mute ? 1 : 0);
+  syncUiControl("track" + (index + 1) + "-solo-toggle-live", mixerState.solo ? 1 : 0);
 }
 
 var KEY_MOD_CMD = 256;
@@ -191,6 +215,7 @@ var keyboardScrubDirection = 0;
 var keyboardScrubModifiers = 0;
 var keyboardLeftDown = false;
 var keyboardRightDown = false;
+var keyboardSlowDown = false;
 var keyboardTrackHeld = [-1, -1, -1, -1];
 var keyboardTrackPrefix = -1;
 var keyboardSpeedDirection = 0;
@@ -562,6 +587,9 @@ function handleTimelineKeyRelease(event) {
   if (releasedTrack >= 0) {
     return handleInputTrackChord(releasedTrack, false);
   }
+  if (event.letter === "z") {
+    return updateKeyboardSlowModifier(false);
+  }
   return 0;
 }
 
@@ -615,6 +643,10 @@ function handleTimelineKeyPress(event) {
   var numberTrack = trackNumberForEvent(event);
   if (numberTrack >= 0) {
     return handleInputTrackChord(numberTrack, true);
+  }
+
+  if (event.letter === "z") {
+    return updateKeyboardSlowModifier(true);
   }
 
   if (event.modifiers.cmd && event.letter === "i") {
@@ -793,7 +825,7 @@ function pressKeyboardArrow(direction, modifiers) {
   } else {
     keyboardRightDown = true;
   }
-  keyboardScrubModifiers = modifiers || keyboardModifierState(0, 0);
+  keyboardScrubModifiers = keyboardSlowModifierState(modifiers || keyboardModifierState(0, 0));
   if (keyboardScrubDown && keyboardScrubDirection === direction) {
     emitInputCommand(inputCommand("navigation.keyboard_shuttle_begin", {
       direction: direction,
@@ -824,6 +856,43 @@ function releaseKeyboardArrow(releasedDirection) {
     keyboardScrubDirection = 0;
     emitInputCommand(inputCommand("navigation.keyboard_shuttle_end"));
   }
+}
+
+function currentKeyboardArrowDirection() {
+  if (keyboardLeftDown && !keyboardRightDown) {
+    return -1;
+  }
+  if (keyboardRightDown && !keyboardLeftDown) {
+    return 1;
+  }
+  return keyboardScrubDown ? keyboardScrubDirection : 0;
+}
+
+function keyboardSlowModifierState(modifiers, preserveInputSlow) {
+  var state = modifiers && typeof modifiers === "object" ? modifiers : keyboardModifierState(modifiers, 0);
+  var preserve = preserveInputSlow !== false;
+  var slowState = {
+    value: state.value || 0,
+    shift: !!state.shift,
+    cmd: !!state.cmd,
+    alt: !!state.alt,
+    slow: keyboardSlowDown || (preserve && !!state.slow)
+  };
+  return slowState;
+}
+
+function updateKeyboardSlowModifier(isDown) {
+  keyboardSlowDown = Number(isDown) !== 0;
+  if (!keyboardScrubDown) {
+    return 1;
+  }
+  var direction = currentKeyboardArrowDirection();
+  if (direction === 0) {
+    return 1;
+  }
+  keyboardScrubModifiers = keyboardSlowModifierState(keyboardScrubModifiers, false);
+  startKeyboardShuttle(direction, keyboardScrubModifiers);
+  return 1;
 }
 
 function normalizeKeyEvent(key, modifiers, modifiers2) {
@@ -965,7 +1034,17 @@ configureInputAdapterHost({
   gridDivision: function() {
     return currentGridDivision;
   },
-  keyboardTransportSpeed: function() {
+  keyboardTransportSpeed: function(modifiers) {
+    var state = modifiers && typeof modifiers === "object" ? modifiers : keyboardModifierState(modifiers, 0);
+    if (state.slow) {
+      return 1.0;
+    }
+    if (state.alt) {
+      return 1.0;
+    }
+    if (state.cmd) {
+      return 12.0;
+    }
     return 6.0;
   },
   createTask: function(fn, owner) {
@@ -1095,17 +1174,21 @@ function dual(enabled, activeMachineId) {
   if (key === "A" || key === "B") {
     activeMachineKey = key;
   }
+  syncUiControl("dual-enable-live", dualEnabled ? 1 : 0);
   mgraphics.redraw();
 }
-function dual_drift(enabled, sourceMachineId, targetMachineId, offsetSamples) {
+function dual_drift(enabled, sourceMachineId, targetMachineId, offsetSamples, offsetMs) {
   var sourceKey = String(sourceMachineId || "").toUpperCase();
   var targetKey = String(targetMachineId || "").toUpperCase();
+  var sampleOffset = parseInt(Number(offsetSamples) || 0, 10) || 0;
   dualDrift = {
     enabled: Number(enabled) !== 0,
     sourceMachineKey: sourceKey === "B" ? "B" : "A",
     targetMachineKey: targetKey === "A" ? "A" : "B",
-    offsetSamples: parseInt(Number(offsetSamples) || 0, 10) || 0
+    offsetSamples: sampleOffset,
+    offsetMs: Number(offsetMs) || 0
   };
+  syncDualDriftControls();
   mgraphics.redraw();
 }
 
@@ -1156,6 +1239,7 @@ function live_phase(enabled, assignment, target, waveform, valueA, valueB, cycle
     syncMode: sync === "loop" ? "loop" : "free",
     rate: Math.max(0.01, Number(rate) || 0.125)
   };
+  syncLivePhaseControls();
   mgraphics.redraw();
 }
 function resample_runtime(active, targetTrack, targetMachineId, sourceMask, sourceMachineId, writeSample, readSample, readSpeed, readDirection, phaseAssigned, replaceOverlap, elapsedSamples, capturing) {
@@ -1206,6 +1290,7 @@ function grid(bpm, beatsPerBar, beatUnit, mode) {
 
 function grid_division(denominator) {
   currentGridDivision = Math.max(1, Math.floor(Number(denominator) || 16));
+  syncUiControl("grid_division_dial", gridDivisionDialIndex(currentGridDivision));
 }
 function transfer(mode, target, sourceMask, phase, sourceTracksSelectable, active) {
   transferMode = Number(mode) || 0;
@@ -1530,9 +1615,9 @@ function adjustTransportSpeedFine(direction) {
 }
 
 function syncTransportControls() {
-  setPatcherControl("reverse-live", transportDirection < 0 ? 1 : 0);
-  setPatcherControl("reverse-toggle", transportDirection < 0 ? 1 : 0);
-  setPatcherControl("speed_offset", speedOffsetFromSpeed(transportSpeed));
+  syncUiControl("reverse-live", transportDirection < 0 ? 1 : 0);
+  syncUiControl("reverse-toggle", transportDirection < 0 ? 1 : 0);
+  syncUiControl("speed_offset", speedOffsetFromSpeed(transportSpeed));
 }
 
 function syncMachineControls(key) {
@@ -1541,8 +1626,44 @@ function syncMachineControls(key) {
     return;
   }
   var prefix = key === "A" ? "dual-a" : "dual-b";
-  setPatcherControl(prefix + "-rev-live", machine.direction < 0 ? 1 : 0);
-  setPatcherControl(prefix + "-speed-dial", speedOffsetFromSpeed(machine.speed));
+  syncUiControl(prefix + "-rev-live", machine.direction < 0 ? 1 : 0);
+  syncUiControl(prefix + "-speed-dial", speedOffsetFromSpeed(machine.speed));
+}
+
+function syncDualDriftControls() {
+  var aMs = 0;
+  var bMs = 0;
+  if (dualDrift.enabled && dualDrift.sourceMachineKey === "A" && dualDrift.targetMachineKey === "B") {
+    bMs = dualDrift.offsetMs;
+  } else if (dualDrift.enabled && dualDrift.sourceMachineKey === "B" && dualDrift.targetMachineKey === "A") {
+    aMs = dualDrift.offsetMs;
+  }
+  syncUiControl("dual-drift-a-ms-dial", aMs);
+  syncUiControl("dual-drift-b-ms-dial", bMs);
+}
+
+function syncLivePhaseControls() {
+  syncUiControl("phase-enable-live", livePhase.enabled ? 1 : 0);
+  syncUiControl("phase-print-value-a-live", livePhase.valueA);
+  syncUiControl("phase-print-value-b-live", livePhase.valueB);
+  syncUiControl("phase-print-cycle-live", livePhase.rate);
+}
+
+function gridDivisionDialIndex(denominator) {
+  var value = Math.max(1, Math.floor(Number(denominator) || 16));
+  var index = Math.round(Math.log(value) / Math.log(2));
+  return Math.max(0, Math.min(12, index));
+}
+
+function registerUiControl(name, owner, kind) {
+  uiControlRegistry[name] = { owner: owner, kind: kind || "stateful" };
+}
+
+function syncUiControl(name, value) {
+  if (!uiControlRegistry[name]) {
+    return;
+  }
+  setPatcherControl(name, value);
 }
 
 function speedOffsetFromSpeed(speed) {

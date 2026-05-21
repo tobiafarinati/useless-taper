@@ -759,21 +759,34 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
       ++preservedPieceCount;
     }
   }
-  if (affectedCount + preservedPieceCount + 1 > 8) {
+  if (affectedCount + preservedPieceCount + entryCount > static_cast<int>(UndoDelta{}.takeChanges.size())) {
     return {ErrorCode::InvalidArgument};
   }
 
-  const int sourceSlot = freeSourceSlot();
-  if (sourceSlot < 0) {
-    return {ErrorCode::NoFreeSourceSlot};
+  for (int i = 0; i < entryCount; ++i) {
+    const auto& entry = clipboard_.entryCount > 0 ? clipboard_.entries[static_cast<size_t>(i)] : clipboard_.entries[0];
+    const int sourceId = clipboard_.entryCount > 0 ? entry.sourceId : clipboard_.sourceId;
+    const int64_t entryOffset = clipboard_.entryCount > 0 ? entry.offset : 0;
+    const int64_t entryLength = clipboard_.entryCount > 0 ? entry.length : clipboard_.length;
+    const int64_t sourceStart = clipboard_.entryCount > 0 ? entry.sourceStart : clipboard_.sourceStart;
+    const int64_t sourceLength = clipboard_.entryCount > 0 ? entry.sourceLength : clipboard_.sourceLength;
+    const Source* source = findSource(sourceId);
+    if (source == nullptr) {
+      return {ErrorCode::SourceNotFound};
+    }
+    if (entryOffset < 0 || entryOffset + entryLength > replaceLength || entryLength <= 0 || sourceStart < 0 ||
+        sourceLength <= 0 || sourceStart + sourceLength > source->lengthFrames) {
+      return {ErrorCode::InvalidArgument};
+    }
   }
+
   int freeSlots = 0;
   for (const Take& take : takes_) {
     if (!take.active) {
       ++freeSlots;
     }
   }
-  if (freeSlots + affectedCount < preservedPieceCount + 1) {
+  if (freeSlots + affectedCount < preservedPieceCount + entryCount) {
     return {ErrorCode::NoFreeTakeSlot};
   }
 
@@ -788,43 +801,6 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
       continue;
     }
     affectedTakes[static_cast<size_t>(affectedIndex++)] = take;
-  }
-
-  std::vector<float> renderedLeft(static_cast<size_t>(replaceLength), 0.0f);
-  std::vector<float> renderedRight(static_cast<size_t>(replaceLength), 0.0f);
-  for (int i = 0; i < entryCount; ++i) {
-    const auto& entry = clipboard_.entryCount > 0 ? clipboard_.entries[static_cast<size_t>(i)] : clipboard_.entries[0];
-    const int64_t entryOffset = clipboard_.entryCount > 0 ? entry.offset : 0;
-    const int64_t entryLength = clipboard_.entryCount > 0 ? entry.length : clipboard_.length;
-    const Source* source = findSource(clipboard_.entryCount > 0 ? entry.sourceId : clipboard_.sourceId);
-    if (source == nullptr || entryLength <= 0) {
-      return {ErrorCode::SourceNotFound};
-    }
-    for (int64_t frame = 0; frame < entryLength; ++frame) {
-      const int64_t outFrame = entryOffset + frame;
-      if (outFrame < 0 || outFrame >= replaceLength) {
-        continue;
-      }
-      const double sourceRatio = static_cast<double>(entry.sourceLength) / static_cast<double>(entryLength);
-      const double sourcePosition = static_cast<double>(entry.sourceStart) + static_cast<double>(frame) * sourceRatio;
-      const int64_t sourceFrame0 = source->startFrame + static_cast<int64_t>(std::floor(sourcePosition));
-      const int64_t sourceFrame1 = sourceFrame0 + 1;
-      if (sourceFrame0 < source->startFrame || sourceFrame0 >= source->startFrame + source->lengthFrames) {
-        continue;
-      }
-      const double frac = sourcePosition - std::floor(sourcePosition);
-      const bool canInterpolate = sourceFrame1 < source->startFrame + source->lengthFrames;
-      const float left0 = sourcePoolLeft_[sourceFrame0];
-      const float right0 = sourcePoolRight_[sourceFrame0];
-      const float left1 = canInterpolate ? sourcePoolLeft_[sourceFrame1] : left0;
-      const float right1 = canInterpolate ? sourcePoolRight_[sourceFrame1] : right0;
-      const float fadeGain = fadeGainForOffset(frame, entryLength, entry.fadeIn, entry.fadeOut);
-      const float left = (left0 + static_cast<float>((left1 - left0) * frac)) * fadeGain * entry.gain;
-      const float right = (right0 + static_cast<float>((right1 - right0) * frac)) * fadeGain * entry.gain;
-      const auto panned = applyPan(left, right, entry.pan);
-      renderedLeft[static_cast<size_t>(outFrame)] += panned[0];
-      renderedRight[static_cast<size_t>(outFrame)] += panned[1];
-    }
   }
 
   UndoDelta delta;
@@ -901,42 +877,50 @@ Result Engine::dropClipboardAtPlayhead(int* takeIdOut) {
     }
   }
 
-  const int64_t sourceStartFrame = static_cast<int64_t>(sourcePoolLeft_.size());
-  sourcePoolLeft_.insert(sourcePoolLeft_.end(), renderedLeft.begin(), renderedLeft.end());
-  sourcePoolRight_.insert(sourcePoolRight_.end(), renderedRight.begin(), renderedRight.end());
-  Source& source = sources_[sourceSlot];
-  source.active = true;
-  source.id = nextSourceId_++;
-  source.startFrame = sourceStartFrame;
-  source.lengthFrames = replaceLength;
-  delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
-  delta.sourceChangeCount = 1;
+  int firstDroppedTakeId = 0;
+  for (int i = 0; i < entryCount; ++i) {
+    const auto& entry = clipboard_.entryCount > 0 ? clipboard_.entries[static_cast<size_t>(i)] : clipboard_.entries[0];
+    const int64_t entryOffset = clipboard_.entryCount > 0 ? entry.offset : 0;
+    const int64_t entryLength = clipboard_.entryCount > 0 ? entry.length : clipboard_.length;
+    const int sourceId = clipboard_.entryCount > 0 ? entry.sourceId : clipboard_.sourceId;
+    const int64_t sourceStart = clipboard_.entryCount > 0 ? entry.sourceStart : clipboard_.sourceStart;
+    const int64_t sourceLength = clipboard_.entryCount > 0 ? entry.sourceLength : clipboard_.sourceLength;
+    const float gain = clipboard_.entryCount > 0 ? entry.gain : clipboard_.gain;
+    const float pan = clipboard_.entryCount > 0 ? entry.pan : clipboard_.pan;
+    const int64_t fadeIn = clipboard_.entryCount > 0 ? entry.fadeIn : clipboard_.fadeIn;
+    const int64_t fadeOut = clipboard_.entryCount > 0 ? entry.fadeOut : clipboard_.fadeOut;
 
-  const int takeSlot = freeTakeSlot();
-  if (takeSlot < 0) {
-    return {ErrorCode::NoFreeTakeSlot};
+    const int takeSlot = freeTakeSlot();
+    if (takeSlot < 0) {
+      return {ErrorCode::NoFreeTakeSlot};
+    }
+    const int droppedTakeId = nextTakeId_++;
+    Take& dropped = takes_[static_cast<size_t>(takeSlot)];
+    dropped.active = true;
+    dropped.id = droppedTakeId;
+    dropped.tapeId = transport_.activeTapeId;
+    dropped.track = targetTrack;
+    dropped.start = replaceStart + entryOffset;
+    dropped.length = entryLength;
+    dropped.sourceId = sourceId;
+    dropped.sourceStart = sourceStart;
+    dropped.sourceLength = sourceLength;
+    dropped.gain = gain;
+    dropped.pan = pan;
+    dropped.fadeIn = fadeIn;
+    dropped.fadeOut = fadeOut;
+    dropped.selected = true;
+
+    if (firstDroppedTakeId == 0) {
+      firstDroppedTakeId = droppedTakeId;
+    }
+    delta.takeChanges[static_cast<size_t>(changeIndex)] = {droppedTakeId, {}, captureTakeState(droppedTakeId)};
+    ++changeIndex;
   }
-  const int droppedTakeId = nextTakeId_++;
-  Take& dropped = takes_[static_cast<size_t>(takeSlot)];
-  dropped.active = true;
-  dropped.id = droppedTakeId;
-  dropped.tapeId = transport_.activeTapeId;
-  dropped.track = targetTrack;
-  dropped.start = replaceStart;
-  dropped.length = replaceLength;
-  dropped.sourceId = source.id;
-  dropped.sourceStart = 0;
-  dropped.sourceLength = replaceLength;
-  dropped.fadeIn = autoFadeForLength(replaceLength);
-  dropped.fadeOut = autoFadeForLength(replaceLength);
-  dropped.selected = true;
-
-  delta.takeChanges[static_cast<size_t>(changeIndex)] = {droppedTakeId, {}, captureTakeState(droppedTakeId)};
-  ++changeIndex;
   delta.takeChangeCount = changeIndex;
 
-  *takeIdOut = droppedTakeId;
-  transport_.selectedTakeId = droppedTakeId;
+  *takeIdOut = firstDroppedTakeId;
+  transport_.selectedTakeId = firstDroppedTakeId;
   transport_.activeTrack = targetTrack;
   setEditPlayheadSample(playhead + replaceLength);
   delta.afterTransport = transport_;

@@ -46,6 +46,7 @@ function createTimelineContext() {
       this.interval = 0;
       this.repeat = function repeat() {};
       this.cancel = function cancel() {};
+      this.schedule = function schedule() {};
     },
     outlet(index, ...args) {
       messages.push([index, ...args]);
@@ -81,6 +82,7 @@ function createStandaloneInputAdapterContext() {
       this.interval = 0;
       this.repeat = function repeat() {};
       this.cancel = function cancel() {};
+      this.schedule = function schedule() {};
     }
   };
   context.global = context;
@@ -124,7 +126,13 @@ function createStandaloneInputAdapterContext() {
     gridDivision() {
       return 8;
     },
-    keyboardTransportSpeed() {
+    keyboardTransportSpeed(modifiers) {
+      if (modifiers && modifiers.slow) {
+        return 1;
+      }
+      if (modifiers && modifiers.alt) {
+        return 1;
+      }
       return 6;
     },
     adjustTrackPanByAmount(track, amount) {
@@ -201,6 +209,40 @@ test("track chord maps mixer shortcuts through command adapter", () => {
 test("plain arrows begin and release keyboard shuttle", () => {
   const { context, messages } = createTimelineContext();
   assert.strictEqual(context.handleTimelineKey(123, 0, 123), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle", -1, 6]);
+  assert.strictEqual(context.onkeyup(123), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle_end"]);
+});
+
+test("option arrows remain a host-neutral slow shuttle compatibility path", () => {
+  const { context, messages } = createTimelineContext();
+  assert.strictEqual(context.handleTimelineKey(123, 4, 123), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle", -1, 1]);
+  assert.strictEqual(context.onkeyup(123), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle_end"]);
+  assert.strictEqual(context.handleTimelineKey(124, { option: true }, 124), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle", 1, 1]);
+  assert.strictEqual(context.onkeyup(124), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle_end"]);
+});
+
+test("z arrows use slow keyboard shuttle without OS modifiers", () => {
+  const { context, messages } = createTimelineContext();
+  assert.strictEqual(context.handleTimelineKey("z", 0, 0), 1);
+  assert.strictEqual(context.handleTimelineKey(123, 0, 123), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle", -1, 1]);
+  assert.strictEqual(context.onkeyup(123), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle_end"]);
+  assert.strictEqual(context.onkeyup("z"), 1);
+});
+
+test("z modifier changes update active arrow shuttle speed", () => {
+  const { context, messages } = createTimelineContext();
+  assert.strictEqual(context.handleTimelineKey(123, 0, 123), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle", -1, 6]);
+  assert.strictEqual(context.handleTimelineKey("z", 0, 0), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle", -1, 1]);
+  assert.strictEqual(context.onkeyup("z"), 1);
   assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle", -1, 6]);
   assert.strictEqual(context.onkeyup(123), 1);
   assert.deepStrictEqual(lastMessage(messages), [0, "keyboard_shuttle_end"]);

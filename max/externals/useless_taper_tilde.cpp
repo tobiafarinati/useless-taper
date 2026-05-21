@@ -438,7 +438,10 @@ void emit_dual_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) 
   atom_setsym(&atoms[1], gensym(snap.dualTape.driftSourceMachineId == 'B' ? "B" : "A"));
   atom_setsym(&atoms[2], gensym(snap.dualTape.driftTargetMachineId == 'A' ? "A" : "B"));
   atom_setlong(&atoms[3], static_cast<long>(snap.dualTape.driftOffsetSamples));
-  outlet_anything(x->snapshot_outlet, gensym("dual_drift"), 4, atoms);
+  atom_setfloat(&atoms[4],
+                (static_cast<double>(snap.dualTape.driftOffsetSamples) * 1000.0) /
+                    static_cast<double>(std::max<int>(1, x->state->engine.sampleRate())));
+  outlet_anything(x->snapshot_outlet, gensym("dual_drift"), 5, atoms);
   for (const auto& machine : snap.dualTape.machines) {
     atom_setsym(&atoms[0], gensym(machine.id == 'A' ? "A" : "B"));
     atom_setlong(&atoms[1], static_cast<long>(machine.playheadSample));

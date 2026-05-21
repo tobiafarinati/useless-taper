@@ -1709,15 +1709,18 @@ void testMultiEntryDropPreservesSourceMappingAcrossGaps() {
   expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "multi drop mapping drop");
 
   const auto snap = engine.snapshot();
-  expect(snap.takes.size() == 3, "multi drop mapping replaces whole clipboard span");
+  expect(snap.takes.size() == 4, "multi drop mapping preserves separate clipboard entries");
   expect(snap.takes[0].startSample == 0 && snap.takes[0].lengthSamples == 4 &&
              snap.takes[0].sourceStartSample == 0 && snap.takes[0].sourceLengthSamples == 8,
          "multi drop mapping left metadata");
-  expect(snap.takes[1].id == droppedId && snap.takes[1].startSample == 4 && snap.takes[1].lengthSamples == 12 &&
-             snap.takes[1].sourceStartSample == 0 && snap.takes[1].sourceLengthSamples == 12,
-         "multi drop mapping flattened clipboard metadata");
-  expect(snap.takes[2].startSample == 16 && snap.takes[2].lengthSamples == 8 &&
-             snap.takes[2].sourceStartSample == 32 && snap.takes[2].sourceLengthSamples == 16,
+  expect(snap.takes[1].id == droppedId && snap.takes[1].startSample == 4 && snap.takes[1].lengthSamples == 4 &&
+             snap.takes[1].sourceStartSample == 0 && snap.takes[1].sourceLengthSamples == 4,
+         "multi drop mapping first clipboard entry metadata");
+  expect(snap.takes[2].startSample == 12 && snap.takes[2].lengthSamples == 4 &&
+             snap.takes[2].sourceStartSample == 8 && snap.takes[2].sourceLengthSamples == 4,
+         "multi drop mapping second clipboard entry metadata");
+  expect(snap.takes[3].startSample == 16 && snap.takes[3].lengthSamples == 8 &&
+             snap.takes[3].sourceStartSample == 32 && snap.takes[3].sourceLengthSamples == 16,
          "multi drop mapping right metadata");
 
   expectNear(engine.renderTrack(0, 2, 1).left[0], 104.0f, "multi drop mapping left audio");
@@ -1785,9 +1788,12 @@ void testMultiSelectionLiftAndDrop() {
   int droppedId = 0;
   expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "multi drop selected range");
   const auto snap = engine.snapshot();
-  expect(snap.takes.size() == 1, "multi drop creates one flattened take");
-  expect(snap.takes[0].track == 2 && snap.takes[0].startSample == 20 && snap.takes[0].lengthSamples == 12,
-         "multi drop flattened position");
+  expect(snap.takes.size() == 2, "multi drop creates separate takes");
+  expect(snap.takes[0].id == droppedId && snap.takes[0].track == 2 && snap.takes[0].startSample == 20 &&
+             snap.takes[0].lengthSamples == 4,
+         "multi drop first position");
+  expect(snap.takes[1].track == 2 && snap.takes[1].startSample == 28 && snap.takes[1].lengthSamples == 4,
+         "multi drop second position");
   expectNear(engine.renderTrack(2, 26, 1).left[0], 0.0f, "multi drop preserves gap as silence");
   expect(engine.transport().playheadSample == 32, "multi drop advances to range end");
 }

@@ -14,7 +14,9 @@ Last updated: 2026-05-21.
 - The timeline remains on `jsui`; no `v8ui` timeline migration is active.
 - All input routing now uses one dispatch path in Max: raw input -> input command -> host command handler -> legacy external/UI adapter.
 - Verified test pass before this update: JS input adapter tests, C++ smoke tests, `build/max`, and `tools/run_all_tests.sh`.
-- Known next bug before continuing architecture work: multi-region lift/drop currently flattens separated lifted regions into one dropped region with silent gaps. Drop should preserve separate regions and their relative offsets. `merge_drop` can remain the operation that intentionally renders/merges material.
+- Multi-region lift/drop now preserves separate dropped regions and their relative offsets. `merge_drop` remains the operation that intentionally renders/merges material.
+- Phase 4 is complete for the current scope: live Max controls with clear state ownership are declared in a UI control registry and synced from snapshots through guarded `set` updates. The inventory is in `docs/04-projects/useless_taper_max_ui_sync_inventory.md`, and the sync contract is covered by `tools/run_useless_taper_timeline_ui_sync_tests.js`.
+- Phase 5 is complete for the current scope: slow shuttle moved to `Z + arrow`, avoiding OS-level modifier-arrow collisions. The experimental input-only `v8ui` capture was removed from the main patcher; the global `key`/`keyup` fallback remains the current Max keyboard path because it is reliable for product shortcuts.
 
 ## Goals
 
@@ -138,7 +140,7 @@ Acceptance:
 
 Goal: UI reflects engine state without creating feedback loops.
 
-Status: next architecture phase after the lift/drop bug is fixed. Do not start by adding scheduler tasks. First inventory controls and clarify ownership for each sync path.
+Status: complete for the current scope. The control inventory is in `docs/04-projects/useless_taper_max_ui_sync_inventory.md`. Stateful controls with clear ownership now sync from snapshots through `syncUiControl(...)`, `uiControlRegistry`, and guarded `set` updates. Paired play/stop machine buttons remain momentary commands. Disconnected legacy Phase print controls were removed from the main patcher. Headless tests now verify snapshot-to-control sync does not emit engine commands.
 
 Rules:
 
@@ -166,20 +168,20 @@ Acceptance:
 
 ## Phase 5: Keyboard Focus and macOS Beep
 
-Goal: eliminate `Option + arrow` beep without destabilizing timeline rendering.
+Goal: eliminate modifier-arrow beep without destabilizing timeline rendering.
 
-Status: not started. This must remain isolated from timeline rendering and should be attempted only after Phase 4 is understood.
+Status: complete for the current scope. Slow shuttle moved to `Z + arrow`, which avoids OS-level modifier-arrow collisions and works when `Z` is pressed before or during an arrow hold. Removing the main patcher `key`/`keyup` fallback broke shortcuts, so it remains in place as the product keyboard path in Max. The experimental `v8ui` capture object was removed from the main patcher. The full timeline remains on `jsui`.
 
 Investigation order:
 
 1. Keep timeline as `jsui`; improve focus and event capture only if safe.
-2. Add an input-only `v8` or `v8ui` object dedicated to keyboard capture.
-3. Use the global `key` object only as fallback.
-4. Convert full timeline to `v8ui` only if the input-only approach cannot satisfy product requirements.
+2. Prefer a non-OS modifier product shortcut before adding capture complexity.
+3. Use the global `key` object as the current Max product keyboard path.
+4. Convert full timeline to `v8ui` only if future product requirements cannot be satisfied with the current `jsui` timeline plus host-neutral input adapter.
 
 Acceptance:
 
-- `Option + arrow` does not beep when the app has intended focus.
+- `Z + arrow` performs slow shuttle without OS modifier beep risk.
 - Arrow shortcuts still work.
 - Timeline rendering and mouse interaction remain stable.
 - The solution is isolated enough to revert without touching rendering.
@@ -216,6 +218,7 @@ Tasks:
 
 - Keep C++ command tests in `tools/cpp_tests/core_smoke_test.cpp`.
 - Keep JS headless tests for input mapping in `tools/run_useless_taper_input_adapter_tests.js`.
+- Keep JS headless tests for Max timeline UI sync in `tools/run_useless_taper_timeline_ui_sync_tests.js`.
 - Maintain a short manual Max validation checklist.
 - Add a minimal dedicated Max input test patch if necessary.
 

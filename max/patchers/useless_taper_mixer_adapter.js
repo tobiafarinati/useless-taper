@@ -50,6 +50,7 @@ function syncMixerControls(track) {
   var prefix = "t" + (index + 1);
   setPatcherControl(prefix + "_level", mixerState.level);
   setPatcherControl(prefix + "_pan", mixerState.pan);
+  setPatcherControl("track" + (index + 1) + "-mute-toggle", mixerState.mute ? 1 : 0);
   setPatcherControl("track" + (index + 1) + "-mute-toggle-live", mixerState.mute ? 1 : 0);
   setPatcherControl("track" + (index + 1) + "-solo-toggle-live", mixerState.solo ? 1 : 0);
 }
