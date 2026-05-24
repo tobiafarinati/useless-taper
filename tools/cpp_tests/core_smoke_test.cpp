@@ -24,6 +24,7 @@ using useless_taper::PhaseReturnMode;
 using useless_taper::PhasePrintTarget;
 using useless_taper::PhaseWaveform;
 using useless_taper::ProjectData;
+using useless_taper::RecordMode;
 using useless_taper::TapeGrid;
 using useless_taper::TrackMixer;
 using useless_taper::loadAudioFileAsStereo;
@@ -374,14 +375,14 @@ void testDualTapeReverseAndEditPlayheadUseMachineState() {
   expect(engine.setTapeGrid(0, grid).ok(), "dual edit grid");
   expect(engine.setActiveTrack(2).ok(), "dual edit active B track");
   expect(engine.seek(10).ok(), "dual edit global seek");
-  expect(engine.seekMachine('B', 110).ok(), "dual edit seek B");
-  expect(engine.seekMachine('A', 210).ok(), "dual edit seek A");
+  expect(engine.seekMachine('B', 210).ok(), "dual edit seek B");
+  expect(engine.seekMachine('A', 110).ok(), "dual edit seek A");
   expect(engine.jumpByGrid(1, GridMode::Beat).ok(), "dual edit jump by grid");
   snap = engine.snapshot();
   expect(engine.transport().playheadSample == 10, "dual edit leaves global playhead");
-  expect(snap.dualTape.activeMachineId == 'A', "dual edit active machine follows moved playhead");
-  expect(snap.dualTape.machines[0].playheadSample == 250, "dual edit snaps A playhead to next grid line");
-  expect(snap.dualTape.machines[1].playheadSample == 110, "dual edit leaves B playhead");
+  expect(snap.dualTape.activeMachineId == 'A', "dual edit explicit machine seek remains visible");
+  expect(snap.dualTape.machines[0].playheadSample == 110, "dual edit leaves A playhead");
+  expect(snap.dualTape.machines[1].playheadSample == 250, "dual edit snaps active track machine playhead");
 
   expect(engine.selectTake(takeId).ok(), "dual edit select split take");
   int leftId = 0;
@@ -395,12 +396,13 @@ void testDualTapeReverseAndEditPlayheadUseMachineState() {
       break;
     }
   }
-  expect(right != nullptr && right->startSample == 250, "dual edit split uses active machine playhead");
+  expect(right != nullptr && right->startSample == 250, "dual edit split uses active track machine playhead");
 
   expect(engine.selectTake(rightId).ok(), "dual edit select dropped take");
   expect(engine.liftSelectedTake().ok(), "dual edit lift");
   expect(engine.seek(5).ok(), "dual edit global phantom seek");
   expect(engine.seekMachine('A', 300).ok(), "dual edit visible A drop point");
+  expect(engine.seekMachine('B', 300).ok(), "dual edit visible B drop point");
   int droppedId = 0;
   expect(engine.dropClipboardAtPlayhead(&droppedId).ok(), "dual edit drop at active machine playhead");
   snap = engine.snapshot();
@@ -412,8 +414,8 @@ void testDualTapeReverseAndEditPlayheadUseMachineState() {
     }
   }
   expect(dropped != nullptr && dropped->track == 2 && dropped->startSample == 300, "dual edit drop uses active machine playhead");
-  expect(snap.dualTape.machines[0].playheadSample == 340, "dual edit drop advances A playhead");
-  expect(snap.dualTape.machines[1].playheadSample == 110, "dual edit drop leaves B playhead");
+  expect(snap.dualTape.machines[0].playheadSample == 300, "dual edit drop leaves A playhead");
+  expect(snap.dualTape.machines[1].playheadSample == 340, "dual edit drop advances B playhead");
   expect(engine.transport().playheadSample == 5, "dual edit drop ignores global phantom");
 }
 
@@ -978,9 +980,11 @@ void testRecordFirstTake() {
   const float right[] = {0.4f, 0.5f, 0.6f};
   expect(engine.startRecord(0, 200).ok(), "start record");
   expect(engine.transport().isRecording, "transport is recording");
+  expect(engine.transport().recordMode == RecordMode::Normal, "normal record mode");
   expect(engine.recordInputBlock({left, right, 3}).ok(), "record input block");
   int takeId = 0;
   expect(engine.stopRecord(&takeId).ok(), "stop record");
+  expect(engine.transport().recordMode == RecordMode::Off, "record mode off after stop");
   expect(takeId == 1, "recorded first take id");
   expect(!engine.transport().isRecording, "transport recording off");
   const auto rendered = engine.renderTrack(0, 198, 7);
@@ -988,6 +992,50 @@ void testRecordFirstTake() {
   expectNear(rendered.left[4], 0.3f, "record left 2");
   expectNear(rendered.right[2], 0.4f, "record right 0");
   expectNear(rendered.right[4], 0.6f, "record right 2");
+}
+
+void testRecordMonitorRendersOtherTracksAtRecordSpeed() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 16);
+  int takeId = 0;
+  expect(engine.createTake(1, 10, 16, sourceId, 0, 16, &takeId).ok(), "record monitor source take");
+  expect(engine.setTransportSpeed(2.0).ok(), "record monitor speed");
+  expect(engine.startRecord(0, 10).ok(), "record monitor start");
+  std::vector<float> left(4, 0.0f);
+  std::vector<float> right(4, 0.0f);
+  expect(engine.processRecordMonitorBlock({left.data(), right.data(), 4}).ok(), "record monitor block");
+  expectNear(left[0], 0.0f, "record monitor first");
+  expectNear(left[1], 2.0f, "record monitor follows speed");
+  expectNear(left[2], 4.0f, "record monitor second speed step");
+  expectNear(left[3], 6.0f, "record monitor third speed step");
+  const float input[] = {1.0f, 1.0f, 1.0f, 1.0f};
+  expect(engine.recordInputBlock({input, input, 4}).ok(), "record monitor input");
+  expect(engine.stopRecord(&takeId).ok(), "record monitor stop");
+}
+
+void testMuteRecordRestoresPreviousMuteState() {
+  Engine engine(48000, 100);
+  expect(engine.setTrackMute(1, true).ok(), "pre mute track 2");
+  expect(engine.seek(10).ok(), "mute record seek");
+  expect(engine.setActiveTrack(0).ok(), "mute record active track");
+  expect(engine.startMuteRecord(0, 10).ok(), "start mute record");
+  auto snap = engine.uiSnapshot();
+  expect(snap.transport.recordMode == RecordMode::Mute, "mute record mode");
+  expect(!snap.mixer[0].mute, "mute record leaves active track audible");
+  expect(snap.mixer[1].mute, "mute record keeps previously muted track muted during record");
+  expect(snap.mixer[2].mute, "mute record temporarily mutes track 3");
+  expect(snap.mixer[3].mute, "mute record temporarily mutes track 4");
+
+  const float input[] = {1.0f, 1.0f, 1.0f, 1.0f};
+  expect(engine.recordInputBlock({input, input, 4}).ok(), "mute record input");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop mute record");
+  snap = engine.uiSnapshot();
+  expect(snap.transport.recordMode == RecordMode::Off, "mute record mode off after stop");
+  expect(!snap.mixer[0].mute, "mute record restores active track mute state");
+  expect(snap.mixer[1].mute, "mute record restores pre-muted track");
+  expect(!snap.mixer[2].mute, "mute record restores temporary track 3 mute");
+  expect(!snap.mixer[3].mute, "mute record restores temporary track 4 mute");
 }
 
 void testSetActiveTrack() {
@@ -1208,6 +1256,42 @@ void testOverdubSplitsAndCommitsPrintedAudio() {
   expectNear(rendered.left[4], 104.0f, "overdub prints old plus input last");
   expectNear(rendered.left[5], 5.0f, "overdub keeps right first");
   expectNear(rendered.left[7], 7.0f, "overdub keeps right last");
+}
+
+void testHalfSpeedOverdubPreservesContinuousSourceMapping() {
+  Engine engine(48000, 100);
+  const int sourceId = addSource(engine, 8);
+  int takeId = 0;
+  expect(engine.createTake(0, 10, 8, sourceId, 0, 8, &takeId).ok(), "half-speed overdub base take");
+  const float input[] = {100.0f, 101.0f, 102.0f, 103.0f};
+  expect(engine.setTransportSpeed(0.5).ok(), "half-speed overdub set speed");
+  expect(engine.startRecord(0, 10).ok(), "half-speed overdub start");
+  expect(engine.recordInputBlock({input, nullptr, 4}).ok(), "half-speed overdub input");
+  int overdubId = 0;
+  expect(engine.stopRecord(&overdubId).ok(), "half-speed overdub commit");
+  const auto snap = engine.snapshot();
+  const auto* overdub = [&]() -> const useless_taper::TakeSnapshot* {
+    for (const auto& take : snap.takes) {
+      if (take.id == overdubId) {
+        return &take;
+      }
+    }
+    return nullptr;
+  }();
+  expect(overdub != nullptr, "half-speed overdub take exists");
+  expect(overdub->startSample == 10 && overdub->lengthSamples == 2, "half-speed overdub tape span");
+  expect(overdub->sourceLengthSamples == 4, "half-speed overdub preserves recorded source rate");
+
+  expect(engine.seek(10).ok(), "half-speed overdub seek");
+  expect(engine.setTransportSpeed(0.5).ok(), "half-speed overdub playback speed");
+  expect(engine.play().ok(), "half-speed overdub play");
+  std::vector<float> left(4, 0.0f);
+  std::vector<float> right(4, 0.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), 4}).ok(), "half-speed overdub playback");
+  expectNear(left[0], 100.0f, "half-speed overdub first source-domain sample");
+  expectNear(left[1], 101.5f, "half-speed overdub second source-domain sample");
+  expectNear(left[2], 103.0f, "half-speed overdub third source-domain sample");
+  expectNear(left[3], 104.5f, "half-speed overdub fourth source-domain sample");
 }
 
 void testUndoRedoOverdub() {
@@ -2997,6 +3081,8 @@ int main() {
   testPlaybackBlockSupportsReverseTransport();
   testReversePlayFromTapeStartUsesContentEnd();
   testRecordFirstTake();
+  testRecordMonitorRendersOtherTracksAtRecordSpeed();
+  testMuteRecordRestoresPreviousMuteState();
   testSetActiveTrack();
   testRecordMultipleBlocksAndMonoInput();
   testReverseRecordWritesBackwardOntoTimeline();
@@ -3008,6 +3094,7 @@ int main() {
   testRecordDirectionCanChangeDuringRecording();
   testRecordRejectsZeroLength();
   testOverdubSplitsAndCommitsPrintedAudio();
+  testHalfSpeedOverdubPreservesContinuousSourceMapping();
   testSplitSelectedTakeAtPlayhead();
   testGridMetadataJumpAndSplit();
   testKeyboardShuttleLivesInEngine();
@@ -3068,6 +3155,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "93/93 C++ core smoke tests passed\n";
+  std::cout << "96/96 C++ core smoke tests passed\n";
   return 0;
 }

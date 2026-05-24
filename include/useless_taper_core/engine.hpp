@@ -84,6 +84,7 @@ public:
   Result advanceDualTransport(int64_t frames);
   Result setActiveTrack(int track);
   Result startRecord(int track, int64_t startSample);
+  Result startMuteRecord(int track, int64_t startSample);
   Result startRecordReplacing(int track, int64_t startSample);
   Result recordInputBlock(const ConstAudioBlock& input);
   Result stopRecord(int* takeIdOut);
@@ -104,6 +105,7 @@ public:
   [[nodiscard]] std::array<float, kChannels> readKeyboardShuttleMonitor() const;
   Result advanceTransport(int64_t frames);
   Result processPlaybackBlock(const AudioBlock& output);
+  Result processRecordMonitorBlock(const AudioBlock& output) const;
   Result selectTake(int takeId);
   Result toggleTakeSelection(int takeId);
   Result toggleRegionUnderPlayhead();
@@ -250,6 +252,8 @@ private:
     int64_t loopStartSample = 0;
     int64_t loopEndSample = 0;
     bool replaceExisting = false;
+    bool muteRecord = false;
+    std::array<bool, kTracks> muteRecordRestore{};
     int segmentCount = 0;
     std::array<Segment, kMaxRecordSegments> segments;
   };
@@ -395,6 +399,7 @@ private:
   void syncPlaybackPositionToTransport();
   Result jumpByGridToStep(int steps, int64_t step);
   Result startRecordingSegment();
+  void restoreMuteRecord(const Recording& recording);
   [[nodiscard]] TakeState captureTakeState(int takeId) const;
   [[nodiscard]] SourceState captureSourceState(int sourceId) const;
   void applyTakeState(const TakeState& state, int takeId);

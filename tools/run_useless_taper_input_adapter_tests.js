@@ -180,10 +180,41 @@ test("space maps to transport play/stop through input command adapter", () => {
   assert.deepStrictEqual(lastMessage(messages), [0, "stop"]);
 });
 
+test("space stops dual transport when either machine is playing", () => {
+  const { context, messages } = createTimelineContext();
+  context.dual(1, "A");
+  context.machine("A", 10, 1, 1, 1, 0, 0, 0, 0, 1);
+  assert.strictEqual(context.handleTimelineKey(32, 0, 0), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "stop"]);
+});
+
+test("reverse toggle follows resample read direction while resampling", () => {
+  const { context, messages } = createTimelineContext();
+  context.resample_runtime(1, 1, "none", 1, "none", 0, 8, 1, 1, 0, 1, 0, 1);
+  assert.strictEqual(context.handleTimelineKey("r", 0, 0), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "reverse", 1]);
+  context.resample_runtime(1, 1, "none", 1, "none", 0, 8, 1, -1, 0, 1, 0, 1);
+  assert.strictEqual(context.handleTimelineKey("r", 0, 0), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "reverse", 0]);
+});
+
+test("up and shift-up adjust resample read speed while resampling", () => {
+  const { context, messages } = createTimelineContext();
+  context.resample_runtime(1, 1, "none", 1, "none", 0, 8, 0.5, 1, 0, 1, 0, 1);
+  assert.strictEqual(context.handleTimelineKey(126, 0, 126), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "resample_read_speed", 0.515]);
+  assert.strictEqual(context.onkeyup(126), 1);
+  context.resample_runtime(1, 1, "none", 1, "none", 0, 8, 0.5, 1, 0, 1, 0, 1);
+  assert.strictEqual(context.handleTimelineKey(126, 512, 126), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "resample_read_speed", 0.5 * Math.pow(2, 1 / 12)]);
+});
+
 test("enter and tab map to record and region commands", () => {
   const { context, messages } = createTimelineContext();
   assert.strictEqual(context.handleTimelineKey(13, 0, 0), 1);
   assert.deepStrictEqual(lastMessage(messages), [0, "record"]);
+  assert.strictEqual(context.handleTimelineKey(13, 512, 13), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "mute_record"]);
   assert.strictEqual(context.handleTimelineKey(9, 0, 0), 1);
   assert.deepStrictEqual(lastMessage(messages), [0, "toggle_region_under_playhead"]);
 });

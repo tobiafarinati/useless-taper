@@ -257,6 +257,7 @@ class UselessTaperEngine {
       playheadSample: 0,
       isPlaying: false,
       isRecording: false,
+      recordMode: "off",
       isArmed: false,
       direction: 1,
       speed: 1,
@@ -662,7 +663,7 @@ class UselessTaperEngine {
 
   activeEditMachine() {
     if (!this.dualTape.enabled) return null;
-    return this.machine(this.dualTape.activeMachineId || (this.transport.activeTrack < 2 ? "A" : "B"));
+    return this.machineForTrack(this.transport.activeTrack);
   }
 
   editPlayheadSample() {
@@ -1286,6 +1287,9 @@ class UselessTaperEngine {
     return this.transact("select_track", () => {
       this.assertTrack(track);
       this.transport.activeTrack = track;
+      if (this.dualTape.enabled) {
+        this.dualTape.activeMachineId = this.machineForTrack(track).id;
+      }
       this.transport.selectedTakeId = -1;
       this.selection = { mode: SelectionModes.NONE, takeId: -1, track: -1, startSample: 0, endSample: 0 };
       this.emit("transport_changed", {});
@@ -2484,7 +2488,7 @@ class UselessTaperEngine {
     this.emit("undo_changed", {});
   }
 
-  startRecord({ track = this.transport.activeTrack, startSample = null } = {}) {
+  startRecord({ track = this.transport.activeTrack, startSample = null, muteRecord = false } = {}) {
     return this.transact("start_record", () => {
       this.assertTrack(track);
       if (this.recording) {
@@ -2507,10 +2511,20 @@ class UselessTaperEngine {
         speed: dualMachine ? dualMachine.speed : this.transport.speed,
         machineId: dualMachine ? dualMachine.id : null,
         loop: cloneJson(dualMachine ? dualMachine.loop : this.loop),
+        muteRecord: Boolean(muteRecord),
+        muteRecordRestore: this.trackState.map((trackState) => Boolean(trackState.mute)),
         left: [],
         right: [],
       };
       this.transport.isRecording = true;
+      this.transport.recordMode = muteRecord ? "mute" : "normal";
+      if (muteRecord) {
+        for (let i = 0; i < TRACKS; i += 1) {
+          this.trackState[i].mute = i !== track;
+          this.emit("track_updated", { track: i });
+        }
+        this.syncActiveTapeMetadata();
+      }
       if (dualMachine) {
         dualMachine.playheadSample = this.recording.startSample;
         this.emit("dual_tape_changed", { machine: dualMachine.id });
@@ -2525,6 +2539,10 @@ class UselessTaperEngine {
     this.startRecord(options);
     this.play();
     return true;
+  }
+
+  startMuteRecord(options = {}) {
+    return this.startRecord({ ...options, muteRecord: true });
   }
 
   recordSamples(left, right = left) {
@@ -2561,6 +2579,14 @@ class UselessTaperEngine {
       const rec = this.recording;
       this.recording = null;
       this.transport.isRecording = false;
+      this.transport.recordMode = "off";
+      if (rec.muteRecord && Array.isArray(rec.muteRecordRestore)) {
+        for (let i = 0; i < TRACKS; i += 1) {
+          this.trackState[i].mute = Boolean(rec.muteRecordRestore[i]);
+          this.emit("track_updated", { track: i });
+        }
+        this.syncActiveTapeMetadata();
+      }
       if (rec.left.length <= 0) {
         throw new EngineError(ErrorCodes.ZERO_LENGTH_TAKE, "recording has no samples");
       }
@@ -2640,11 +2666,22 @@ class UselessTaperEngine {
       const hasExisting = existing.left.some((value) => value !== 0) || existing.right.some((value) => value !== 0);
       const renderedLeft = [];
       const renderedRight = [];
-      const inputLeft = resampleArray(segment.left, segment.lengthSamples);
-      const inputRight = resampleArray(segment.right, segment.lengthSamples);
-      for (let i = 0; i < segment.lengthSamples; i += 1) {
-        renderedLeft.push(existing.left[i] + inputLeft[i]);
-        renderedRight.push(existing.right[i] + inputRight[i]);
+      if (hasExisting) {
+        const sourceLength = Math.max(1, segment.sourceLengthSamples);
+        const sourceToTimeline = segment.lengthSamples / sourceLength;
+        for (let i = 0; i < sourceLength; i += 1) {
+          const timeline = segment.startSample + i * sourceToTimeline;
+          const existingFrame = this.readAtInterpolated(rec.track, timeline);
+          renderedLeft.push(existingFrame[0] + sampleArrayAtCubic(segment.left, i));
+          renderedRight.push(existingFrame[1] + sampleArrayAtCubic(segment.right, i));
+        }
+      } else {
+        const inputLeft = resampleArray(segment.left, segment.lengthSamples);
+        const inputRight = resampleArray(segment.right, segment.lengthSamples);
+        for (let i = 0; i < segment.lengthSamples; i += 1) {
+          renderedLeft.push(existing.left[i] + inputLeft[i]);
+          renderedRight.push(existing.right[i] + inputRight[i]);
+        }
       }
       const sourceId = this.createSourceInternal({
         left: hasExisting ? renderedLeft : segment.left,
@@ -2661,7 +2698,7 @@ class UselessTaperEngine {
         lengthSamples: segment.lengthSamples,
         sourceId,
         sourceStartSample: 0,
-        sourceLengthSamples: hasExisting ? segment.lengthSamples : segment.sourceLengthSamples,
+        sourceLengthSamples: segment.sourceLengthSamples,
         fadeInSamples: 0,
         fadeOutSamples: 0,
       }));
@@ -3384,6 +3421,12 @@ class UselessTaperEngine {
     if (this.recordControls.countInRemainingSamples < 0) {
       throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "count-in remaining samples must be non-negative");
     }
+    if (!["off", "normal", "mute"].includes(this.transport.recordMode || "off")) {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "record mode is invalid");
+    }
+    if (!this.transport.isRecording && (this.transport.recordMode || "off") !== "off") {
+      throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "record mode must be off when not recording");
+    }
     const livePhase = this.phase || defaultLivePhaseState();
     if (!["normal", "A", "B"].includes(livePhase.assignment)) {
       throw new EngineError(ErrorCodes.STATE_INVARIANT_FAILED, "phase assignment is invalid");
@@ -3570,6 +3613,9 @@ class UselessTaperEngine {
       { left: entry.left.slice(), right: entry.right.slice() },
     ]));
     this.transport = cloneJson(state.transport);
+    if (!this.transport.recordMode) {
+      this.transport.recordMode = this.transport.isRecording ? "normal" : "off";
+    }
     this.loop = cloneJson(state.loop);
     this.selection = cloneJson(state.selection);
     this.clipboard = cloneJson(state.clipboard);

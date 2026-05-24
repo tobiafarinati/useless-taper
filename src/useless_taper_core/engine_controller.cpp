@@ -198,6 +198,11 @@ Result EngineController::startRecord(int track, int64_t startSample) {
                      EngineEventKind::SnapshotRefreshed);
 }
 
+Result EngineController::startMuteRecord(int track, int64_t startSample) {
+  return runMutation([this, track, startSample]() { return engine_.startMuteRecord(track, startSample); },
+                     EngineEventKind::SnapshotRefreshed);
+}
+
 Result EngineController::startRecordReplacing(int track, int64_t startSample) {
   return runMutation([this, track, startSample]() { return engine_.startRecordReplacing(track, startSample); },
                      EngineEventKind::SnapshotRefreshed);

@@ -291,6 +291,9 @@ function legacyInputAdapterHandleCommand(command) {
     case "transport.record_toggle":
       inputAdapterSend("record");
       return 1;
+    case "transport.mute_record_toggle":
+      inputAdapterSend("mute_record");
+      return 1;
     case "transport.reverse_toggle":
       inputAdapterCall("toggleTransportReverse", null);
       return 1;
@@ -470,7 +473,7 @@ function handleTimelineKeyPress(event) {
   }
 
   if (event.isEnter) {
-    emitInputCommand(inputCommand("transport.record_toggle"));
+    emitInputCommand(inputCommand(event.modifiers.shift ? "transport.mute_record_toggle" : "transport.record_toggle"));
     return 1;
   }
 

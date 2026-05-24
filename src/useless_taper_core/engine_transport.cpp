@@ -593,7 +593,7 @@ const DualMachineState* Engine::activeEditMachine() const {
   if (!dualTape_.enabled) {
     return nullptr;
   }
-  const DualMachineState* machine = findMachine(dualTape_.activeMachineId);
+  const DualMachineState* machine = findMachine(machineIdForTrack(transport_.activeTrack));
   return machine != nullptr ? machine : findMachine(transport_.activeTrack < 2 ? 'A' : 'B');
 }
 
@@ -601,7 +601,7 @@ DualMachineState* Engine::activeEditMachine() {
   if (!dualTape_.enabled) {
     return nullptr;
   }
-  DualMachineState* machine = findMachine(dualTape_.activeMachineId);
+  DualMachineState* machine = findMachine(machineIdForTrack(transport_.activeTrack));
   return machine != nullptr ? machine : findMachine(transport_.activeTrack < 2 ? 'A' : 'B');
 }
 

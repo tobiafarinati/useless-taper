@@ -441,6 +441,7 @@ ProjectData Engine::exportProject() const {
   project.transport = transport_;
   project.transport.isPlaying = false;
   project.transport.isRecording = false;
+  project.transport.recordMode = RecordMode::Off;
   project.dualTape = dualTape_;
   project.phase = phase_;
   for (DualMachineState& machine : project.dualTape.machines) {
@@ -646,6 +647,7 @@ Result Engine::restoreProject(const ProjectData& project) {
   transport_ = project.transport;
   transport_.isPlaying = false;
   transport_.isRecording = false;
+  transport_.recordMode = RecordMode::Off;
   dualTape_ = project.dualTape;
   phase_ = project.phase;
   syncDualMachineDirections();

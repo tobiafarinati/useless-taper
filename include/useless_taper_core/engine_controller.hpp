@@ -88,6 +88,7 @@ public:
   [[nodiscard]] Result endLoopEdit();
   [[nodiscard]] Result setActiveTrack(int track);
   [[nodiscard]] Result startRecord(int track, int64_t startSample);
+  [[nodiscard]] Result startMuteRecord(int track, int64_t startSample);
   [[nodiscard]] Result startRecordReplacing(int track, int64_t startSample);
   [[nodiscard]] Result stopRecord(int* takeIdOut);
   [[nodiscard]] Result setLoop(int64_t startSample, int64_t endSample, bool enabled);
@@ -186,6 +187,7 @@ public:
 
   [[nodiscard]] Result recordInputBlock(const ConstAudioBlock& input) { return engine_.recordInputBlock(input); }
   [[nodiscard]] Result processPlaybackBlock(const AudioBlock& output) { return engine_.processPlaybackBlock(output); }
+  [[nodiscard]] Result processRecordMonitorBlock(const AudioBlock& output) const { return engine_.processRecordMonitorBlock(output); }
   [[nodiscard]] std::array<float, kChannels> readMixAt(int64_t timelineSample) const { return engine_.readMixAt(timelineSample); }
   [[nodiscard]] std::array<float, kChannels> readMixAtFromTracks(double timelineSample, uint8_t sourceTrackMask) const {
     return engine_.readMixAtFromTracks(timelineSample, sourceTrackMask);

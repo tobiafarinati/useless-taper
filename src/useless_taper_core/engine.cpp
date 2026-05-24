@@ -289,6 +289,9 @@ Result Engine::setActiveTrack(int track) {
   }
   clearPendingTakeClick();
   transport_.activeTrack = track;
+  if (dualTape_.enabled) {
+    dualTape_.activeMachineId = machineIdForTrack(track);
+  }
   transport_.selectedTakeId = 0;
   clearTakeSelection();
   return {};

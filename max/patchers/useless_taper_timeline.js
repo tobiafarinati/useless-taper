@@ -9,6 +9,7 @@ var playheadSample = 0;
 var activeTrack = 0;
 var transportPlaying = false;
 var transportRecording = false;
+var transportRecordMode = 0;
 var transportDirection = 1;
 var transportSpeed = 1;
 var takes = [];
@@ -115,8 +116,14 @@ var trackMixers = [
 var uiControlRegistry = {};
 registerUiControl("reverse-live", "transport.direction", "stateful");
 registerUiControl("reverse-toggle", "transport.direction", "stateful");
+registerUiControl("play-live", "transport.playing", "stateful");
+registerUiControl("stop-live", "transport.stopped", "stateful");
+registerUiControl("rec-start-live", "transport.record", "stateful");
+registerUiControl("mute-record-live", "transport.mute_record", "stateful");
 registerUiControl("speed_offset", "transport.speed", "stateful");
 registerUiControl("dual-enable-live", "dual.enabled", "stateful");
+registerUiControl("dual-a-play-live", "machine.A.playing", "stateful");
+registerUiControl("dual-b-play-live", "machine.B.playing", "stateful");
 registerUiControl("dual-a-rev-live", "machine.A.direction", "stateful");
 registerUiControl("dual-b-rev-live", "machine.B.direction", "stateful");
 registerUiControl("dual-a-speed-dial", "machine.A.speed", "stateful");
@@ -128,6 +135,7 @@ registerUiControl("phase-enable-live", "phase.enabled", "stateful");
 registerUiControl("phase-print-value-a-live", "phase.valueA", "stateful");
 registerUiControl("phase-print-value-b-live", "phase.valueB", "stateful");
 registerUiControl("phase-print-cycle-live", "phase.rate", "stateful");
+registerUiControl("resample-live", "resample.active", "stateful");
 for (var uiTrackIndex = 0; uiTrackIndex < 4; ++uiTrackIndex) {
   registerUiControl("t" + (uiTrackIndex + 1) + "_level", "mixer." + uiTrackIndex + ".level", "stateful");
   registerUiControl("t" + (uiTrackIndex + 1) + "_pan", "mixer." + uiTrackIndex + ".pan", "stateful");
@@ -486,6 +494,9 @@ function legacyInputAdapterHandleCommand(command) {
     case "transport.record_toggle":
       inputAdapterSend("record");
       return 1;
+    case "transport.mute_record_toggle":
+      inputAdapterSend("mute_record");
+      return 1;
     case "transport.reverse_toggle":
       inputAdapterCall("toggleTransportReverse", null);
       return 1;
@@ -665,7 +676,7 @@ function handleTimelineKeyPress(event) {
   }
 
   if (event.isEnter) {
-    emitInputCommand(inputCommand("transport.record_toggle"));
+    emitInputCommand(inputCommand(event.modifiers.shift ? "transport.mute_record_toggle" : "transport.record_toggle"));
     return 1;
   }
 
@@ -1078,11 +1089,13 @@ var colors = {
   sourceArm: [1.0, 0.78, 0.12, 1]
 };
 
-function transport(playhead, track, selected, playing, recording, direction, speed, count) {
+function transport(playhead, track, selected, playing, recording, direction, speed, count, recordMode) {
   playheadSample = Number(playhead) || 0;
   activeTrack = Number(track) || 0;
   transportPlaying = Number(playing) !== 0;
   transportRecording = Number(recording) !== 0;
+  var incomingRecordMode = Number(recordMode);
+  transportRecordMode = transportRecording ? Math.max(0, Math.floor(isFinite(incomingRecordMode) ? incomingRecordMode : 1)) : 0;
   transportDirection = Number(direction) < 0 ? -1 : 1;
   transportSpeed = Math.max(0.01, Number(speed) || 1);
   syncTransportControls();
@@ -1260,6 +1273,8 @@ function resample_runtime(active, targetTrack, targetMachineId, sourceMask, sour
     elapsedSamples: Math.max(0, Number(elapsedSamples) || 0),
     capturing: Number(capturing) !== 0
   };
+  syncUiControl("resample-live", resampleRuntime.active ? 1 : 0);
+  syncTransportControls();
   mgraphics.redraw();
 }
 function machine(id, playhead, playing, direction, speed, machineLoopEnabled, loopStart, loopEnd, trackA, trackB) {
@@ -1513,12 +1528,21 @@ function handleMaxInputCommand(command) {
   }
   switch (command.type) {
     case "transport.play_stop":
-      sendInputAdapterOutlet([transportPlaying || transportRecording ? "stop" : "play"]);
+      sendInputAdapterOutlet([transportPlaying || transportRecording || dualMachinesPlaying() ? "stop" : "play"]);
       return 1;
     case "transport.record_toggle":
       sendInputAdapterOutlet(["record"]);
       return 1;
+    case "transport.mute_record_toggle":
+      sendInputAdapterOutlet(["mute_record"]);
+      return 1;
     case "transport.reverse_toggle":
+      if (resampleRuntime.active) {
+        resampleRuntime.readDirection = resampleRuntime.readDirection < 0 ? 1 : -1;
+        syncTransportControls();
+        sendInputAdapterOutlet(["reverse", resampleRuntime.readDirection < 0 ? 1 : 0]);
+        return 1;
+      }
       transportDirection = transportDirection > 0 ? -1 : 1;
       syncTransportControls();
       sendInputAdapterOutlet(["reverse", transportDirection < 0 ? 1 : 0]);
@@ -1592,6 +1616,13 @@ function handleMaxInputCommand(command) {
 
 function adjustTransportSpeed(direction, step) {
   var amount = Number(step) > 0 ? Number(step) : 0.125;
+  if (resampleRuntime.active) {
+    var resampleNext = Math.max(0, Math.min(4, resampleRuntime.readSpeed + direction * amount));
+    resampleRuntime.readSpeed = resampleNext;
+    syncTransportControls();
+    outlet(0, "resample_read_speed", resampleNext);
+    return;
+  }
   var next = Math.max(0.125, Math.min(4, transportSpeed + direction * amount));
   transportSpeed = next;
   syncTransportControls();
@@ -1600,6 +1631,14 @@ function adjustTransportSpeed(direction, step) {
 
 function adjustTransportSpeedSemitone(direction) {
   var ratio = Math.pow(2, 1 / 12);
+  if (resampleRuntime.active) {
+    var current = Math.max(0, Number(resampleRuntime.readSpeed) || 0);
+    var resampleNext = direction > 0 ? current * ratio : current / ratio;
+    resampleRuntime.readSpeed = Math.max(0, Math.min(4, resampleNext));
+    syncTransportControls();
+    outlet(0, "resample_read_speed", resampleRuntime.readSpeed);
+    return;
+  }
   var next = direction > 0 ? transportSpeed * ratio : transportSpeed / ratio;
   transportSpeed = Math.max(0.125, Math.min(4, next));
   syncTransportControls();
@@ -1608,6 +1647,14 @@ function adjustTransportSpeedSemitone(direction) {
 
 function adjustTransportSpeedFine(direction) {
   var ratio = Math.pow(2, 1 / 48);
+  if (resampleRuntime.active) {
+    var current = Math.max(0, Number(resampleRuntime.readSpeed) || 0);
+    var resampleNext = direction > 0 ? current * ratio : current / ratio;
+    resampleRuntime.readSpeed = Math.max(0, Math.min(4, resampleNext));
+    syncTransportControls();
+    outlet(0, "resample_read_speed", resampleRuntime.readSpeed);
+    return;
+  }
   var next = direction > 0 ? transportSpeed * ratio : transportSpeed / ratio;
   transportSpeed = Math.max(0.125, Math.min(4, next));
   syncTransportControls();
@@ -1615,9 +1662,19 @@ function adjustTransportSpeedFine(direction) {
 }
 
 function syncTransportControls() {
-  syncUiControl("reverse-live", transportDirection < 0 ? 1 : 0);
-  syncUiControl("reverse-toggle", transportDirection < 0 ? 1 : 0);
-  syncUiControl("speed_offset", speedOffsetFromSpeed(transportSpeed));
+  var displayDirection = resampleRuntime.active ? resampleRuntime.readDirection : transportDirection;
+  var displaySpeed = resampleRuntime.active ? resampleRuntime.readSpeed : transportSpeed;
+  syncUiControl("reverse-live", displayDirection < 0 ? 1 : 0);
+  syncUiControl("reverse-toggle", displayDirection < 0 ? 1 : 0);
+  syncUiControl("play-live", transportPlaying || dualMachinesPlaying() ? 1 : 0);
+  syncUiControl("stop-live", 0);
+  syncUiControl("rec-start-live", transportRecording && transportRecordMode === 1 ? 1 : 0);
+  syncUiControl("mute-record-live", transportRecording && transportRecordMode === 2 ? 1 : 0);
+  syncUiControl("speed_offset", speedOffsetFromSpeed(displaySpeed));
+}
+
+function dualMachinesPlaying() {
+  return dualEnabled && ((machines.A && machines.A.isPlaying) || (machines.B && machines.B.isPlaying));
 }
 
 function syncMachineControls(key) {
@@ -1626,6 +1683,7 @@ function syncMachineControls(key) {
     return;
   }
   var prefix = key === "A" ? "dual-a" : "dual-b";
+  syncUiControl(prefix + "-play-live", machine.isPlaying ? 1 : 0);
   syncUiControl(prefix + "-rev-live", machine.direction < 0 ? 1 : 0);
   syncUiControl(prefix + "-speed-dial", speedOffsetFromSpeed(machine.speed));
 }

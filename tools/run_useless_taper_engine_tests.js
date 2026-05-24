@@ -488,6 +488,19 @@ test("overdub across two takes and a gap renders exact timeline old plus input",
   assertArrayClose(rendered.right, [10, 10, 110, 110, 100, 100, 120, 120, 20, 20]);
 });
 
+test("half-speed overdub preserves continuous source mapping", () => {
+  const engine = makeEngine();
+  const sid = source(engine, 8);
+  engine.createTake({ startSample: 10, lengthSamples: 8, sourceId: sid });
+  engine.setSpeed(0.5);
+  engine.startRecord({ startSample: 10 });
+  engine.recordSamples([100, 101, 102, 103]);
+  const overdubId = engine.stopRecord();
+  const overdub = engine.snapshot().takes.find((take) => take.id === overdubId);
+  assert.deepStrictEqual([overdub.startSample, overdub.lengthSamples, overdub.sourceLengthSamples], [10, 2, 4]);
+  assertArrayClose(engine.renderTrack(0, 10, 4, { step: 0.5, interpolate: true }).left, [100, 101.5, 103, 104.5]);
+});
+
 test("overdub undo restores original take layout and audio", () => {
   const engine = makeEngine();
   const sid = source(engine, 10);
@@ -1956,15 +1969,15 @@ test("Dual Tape Mode edit commands use the visible machine playhead", () => {
   engine.setDualMode(true);
   engine.selectTrack(2);
   engine.seek(10);
-  engine.seekMachine("B", 110);
-  engine.seekMachine("A", 210);
+  engine.seekMachine("B", 210);
+  engine.seekMachine("A", 110);
 
   assert.strictEqual(engine.jumpByGrid(1, "beat"), 250);
   let snap = engine.snapshot();
   assert.strictEqual(snap.transport.playheadSample, 10);
   assert.strictEqual(snap.dualTape.activeMachineId, "A");
-  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 250);
-  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 110);
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 110);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 250);
 
   engine.selectTake(splitId);
   const [, rightId] = engine.splitAtPlayhead();
@@ -1976,13 +1989,14 @@ test("Dual Tape Mode edit commands use the visible machine playhead", () => {
   engine.liftSelection();
   engine.seek(5);
   engine.seekMachine("A", 300);
+  engine.seekMachine("B", 300);
   const [droppedId] = engine.dropAtPlayhead();
   snap = engine.snapshot();
   const dropped = snap.takes.find((take) => take.id === droppedId);
   assert.strictEqual(dropped.track, 2);
   assert.strictEqual(dropped.startSample, 300);
-  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 340);
-  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 110);
+  assert.strictEqual(snap.dualTape.machines.A.playheadSample, 300);
+  assert.strictEqual(snap.dualTape.machines.B.playheadSample, 340);
   assert.strictEqual(snap.transport.playheadSample, 5);
 });
 

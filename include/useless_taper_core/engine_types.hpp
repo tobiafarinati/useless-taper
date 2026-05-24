@@ -161,9 +161,16 @@ struct Result {
   [[nodiscard]] bool ok() const { return code == ErrorCode::Ok; }
 };
 
+enum class RecordMode {
+  Off = 0,
+  Normal = 1,
+  Mute = 2,
+};
+
 struct Transport {
   bool isPlaying = false;
   bool isRecording = false;
+  RecordMode recordMode = RecordMode::Off;
   bool isArmed = false;
   int direction = 1;
   double desiredSpeed = 1.0;
