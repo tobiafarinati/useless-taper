@@ -4,6 +4,8 @@ Date: 2026-05-21.
 
 Scope: Phase 4 inventory for `max/patchers/useless_taper_ui_v0.maxpat` and the live runtime adapter in `max/patchers/useless_taper_timeline.js`.
 
+Presentation note: Dual Machine and Phase controls are part of the current product surface because they are required to operate Dual Mode and live Phase workflows. They should remain visible while their state ownership and snapshot sync stay explicit.
+
 ## Current Sync Rule
 
 - User gesture emits a Max message into `useless.taper~`.
@@ -32,6 +34,12 @@ Scope: Phase 4 inventory for `max/patchers/useless_taper_ui_v0.maxpat` and the l
 | `dual-drift-a-ms-dial`, `dual-drift-b-ms-dial` | `live.dial` | `machine_drift_ms <target> <source> $1` | `dual_drift(enabled, source, target, offsetSamples, offsetMs)` | `syncDualDriftControls()` -> `syncUiControl("dual-drift-*-ms-dial", ...)` |
 | `phase-enable-live` | `live.text` | `phase_enable $1` | `live_phase(enabled, ...)` | `syncLivePhaseControls()` -> `syncUiControl("phase-enable-live", ...)` |
 | `phase-print-value-a-live`, `phase-print-value-b-live`, `phase-print-cycle-live` | `live.dial` | `phase_value_a`, `phase_value_b`, `phase_rate` | `live_phase(... valueA, valueB, rate)` | `syncLivePhaseControls()` -> `syncUiControl(...)` |
+
+## Product Controls With Active Snapshot Sync
+
+These controls have state ownership, sync tests, and are part of the default Presentation surface.
+
+`dual-enable-live`, `dual-a-rev-live`, `dual-b-rev-live`, `dual-a-speed-dial`, `dual-b-speed-dial`, `dual-drift-a-ms-dial`, `dual-drift-b-ms-dial`, `phase-enable-live`, `phase-print-value-a-live`, `phase-print-value-b-live`, `phase-print-cycle-live`.
 
 ## User Command Controls Without Snapshot UI Sync Yet
 

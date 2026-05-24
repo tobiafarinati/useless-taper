@@ -128,6 +128,17 @@ function testMainPatcherKeepsKeyboardFallbackWithoutLegacyPhasePrint() {
   const patcher = JSON.parse(fs.readFileSync(maxpatPath, "utf8")).patcher;
   const boxes = patcher.boxes.map((entry) => entry.box);
   const boxIds = new Set(boxes.map((box) => box.id));
+  const productSurfaceIds = new Set([
+    "dual-enable-live",
+    "dual-a-play-live",
+    "dual-a-stop-live",
+    "dual-b-play-live",
+    "dual-b-stop-live",
+    "phase-enable-live",
+    "phase-assign-menu",
+    "phase-target-menu",
+    "phase-print-waveform"
+  ]);
   const forbiddenIds = new Set([
     "phase-print-ab",
     "phase-print-ba",
@@ -138,6 +149,11 @@ function testMainPatcherKeepsKeyboardFallbackWithoutLegacyPhasePrint() {
   assert(boxIds.has("timeline-keyup"), "global keyup fallback is required to release held shortcuts");
   assert(!boxIds.has("timeline-keyboard-capture"), "experimental v8ui keyboard capture should not be in the main patcher");
   assert(!boxIds.has("timeline-modifiers"), "OS modifier polling should not be required for the Z slow-shuttle shortcut");
+  for (const box of boxes) {
+    if (productSurfaceIds.has(box.id)) {
+      assert(box.presentation, `Dual/Phase product control should remain visible in presentation: ${box.id}`);
+    }
+  }
   for (const box of boxes) {
     assert(!forbiddenIds.has(box.id), `removed legacy phase print object is present: ${box.id}`);
   }

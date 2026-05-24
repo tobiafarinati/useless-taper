@@ -186,7 +186,36 @@ Acceptance:
 - Timeline rendering and mouse interaction remain stable.
 - The solution is isolated enough to revert without touching rendering.
 
-## Phase 6: Optional Timeline `v8ui` Migration
+## Phase 6: Standalone Readiness And Product Surface Cleanup
+
+Goal: keep Max useful as the current host while reducing product semantics that only exist in the Max patcher.
+
+Status: started. Dual Machine and Phase are treated as product controls, not diagnostics, because they are required to operate the instrument in Dual Mode. Cleanup work should keep them visible while making ownership, labeling, and snapshot sync clearer.
+
+Tasks:
+
+- Make input command payloads explicit enough for a standalone host to emit without Max keycode assumptions.
+- Define a snapshot UI contract document that names product state fields, ownership, and command-free UI sync rules.
+- Separate file/project UX into host requests and engine mutations:
+  - host opens save/load/import dialogs;
+  - C++ validates and applies loaded/imported content;
+  - UI reports clear success/failure state.
+- Design an audio I/O host boundary outside Max:
+  - device lifecycle;
+  - sample-rate/buffer-size changes;
+  - input monitoring;
+  - latency/error reporting.
+- Keep the Max Presentation surface focused on tester workflows.
+- Keep Dual Machine and Phase visible because they are part of the current product workflow.
+- Hide or remove only controls that are truly diagnostic, disconnected, or unsupported.
+
+Acceptance:
+
+- Tester-facing Max UI exposes supported product workflows by default, including Dual Machine and Phase.
+- Any hidden diagnostic controls remain available in patching mode and do not break snapshot sync tests.
+- A future standalone host can implement input, snapshot display, file UX, and audio I/O without copying Max patcher semantics.
+
+## Phase 7: Optional Timeline `v8ui` Migration
 
 Only do this if there is a clear reason beyond shortcut handling.
 
@@ -212,7 +241,7 @@ Acceptance:
 - No feedback loop through live controls.
 - Clear rollback commit.
 
-## Phase 7: Regression Harness
+## Phase 8: Regression Harness
 
 Tasks:
 
@@ -248,4 +277,5 @@ Manual Max checklist:
 6. Lift/drop separated-region bug fix.
 7. UI sync guard cleanup.
 8. Keyboard focus/beep layer.
-9. Optional `v8ui` migration, if still needed.
+9. Standalone readiness/product surface cleanup.
+10. Optional `v8ui` migration, if still needed.
