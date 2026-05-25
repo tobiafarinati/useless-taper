@@ -62,6 +62,7 @@ Result Engine::seek(int64_t sample) {
     return {ErrorCode::InvalidArgument};
   }
   transport_.playheadSample = std::min(sample, tapeLengthSamples_);
+  clampMainPlayheadToLoop();
   syncPlaybackPositionToTransport();
   return {};
 }
@@ -95,7 +96,14 @@ Result Engine::stop() {
     }
     return {};
   }
-  transport_.isPlaying = false;
+  if (transport_.isPlaying) {
+    transport_.isPlaying = false;
+    syncPlaybackPositionToTransport();
+    return {};
+  }
+  transport_.playheadSample = transport_.loopEnabled && transport_.loopEndSample > transport_.loopStartSample
+                                  ? transport_.loopStartSample
+                                  : 0;
   syncPlaybackPositionToTransport();
   return {};
 }
@@ -191,6 +199,7 @@ Result Engine::seekMachine(char machineId, int64_t sample) {
   }
   dualTape_.activeMachineId = machine->id;
   machine->playheadSample = std::min<int64_t>(sample, tapeLengthSamples_ - 1);
+  clampMachinePlayheadToLoop(*machine);
   machine->startDelaySamples = 0;
   const int index = machine->id == 'A' ? 0 : 1;
   dualPlaybackPosition_[static_cast<size_t>(index)] = static_cast<double>(machine->playheadSample);
@@ -625,10 +634,12 @@ void Engine::setEditPlayheadSample(int64_t sample) {
   DualMachineState* machine = activeEditMachine();
   if (machine != nullptr) {
     machine->playheadSample = std::min<int64_t>(clamped, tapeLengthSamples_ - 1);
+    clampMachinePlayheadToLoop(*machine);
     dualPlaybackPosition_[static_cast<size_t>(machine->id == 'A' ? 0 : 1)] = static_cast<double>(machine->playheadSample);
     return;
   }
   transport_.playheadSample = clamped;
+  clampMainPlayheadToLoop();
   syncPlaybackPositionToTransport();
 }
 

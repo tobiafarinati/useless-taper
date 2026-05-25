@@ -206,7 +206,7 @@ var KEY_MOD_SHIFT = 512;
 var KEY_MOD_ALT = 2048;
 var KEY_MOD_CTRL = 4096;
 var KEY_SPACE_CODES = [32, 49];
-var KEY_ENTER_CODES = [3, 13, 36, 76];
+var KEY_ENTER_CODES = [3, 36, 76];
 var KEY_TAB_CODES = [9, 48];
 var KEY_LEFT_CODES = [28, 123, 63234];
 var KEY_RIGHT_CODES = [29, 124, 63235];
@@ -231,6 +231,8 @@ var keyboardSpeedTask = null;
 var keyboardSpeedTaskRunning = false;
 var keyboardEncoderKind = "";
 var keyboardEncoderTrack = -1;
+var keyboardLoopModifier = "";
+var keyboardLoopModifierUsed = false;
 var uselessTaperInputHost = null;
 
 function configureInputAdapterHost(host) {
@@ -509,6 +511,12 @@ function legacyInputAdapterHandleCommand(command) {
     case "navigation.grid_jump":
       inputAdapterSend("jump_grid", command.direction, command.gridDenominator || inputAdapterGridDivision());
       return 1;
+    case "loop.toggle":
+      inputAdapterSend("loop_toggle");
+      return 1;
+    case "loop.nudge":
+      inputAdapterSend("loop_nudge", command.target || "move", command.direction, command.gridDenominator || inputAdapterGridDivision());
+      return 1;
     case "navigation.keyboard_shuttle_begin":
       inputAdapterSend("keyboard_shuttle", command.direction, command.speed || 1.0);
       return 1;
@@ -601,6 +609,10 @@ function handleTimelineKeyRelease(event) {
   if (event.letter === "z") {
     return updateKeyboardSlowModifier(false);
   }
+  if (!event.isEnter && !event.isTab && !event.isSpace &&
+      (event.letter === "q" || event.letter === "w" || event.letter === "e")) {
+    return releaseKeyboardLoopModifier(event.letter);
+  }
   return 0;
 }
 
@@ -608,6 +620,15 @@ function handleTimelineKeyPress(event) {
   var track = activeKeyboardTrack();
 
   if (event.horizontal !== 0) {
+    if (keyboardLoopModifier) {
+      keyboardLoopModifierUsed = true;
+      emitInputCommand(inputCommand("loop.nudge", {
+        target: keyboardLoopNudgeTarget(keyboardLoopModifier),
+        direction: event.horizontal,
+        gridDenominator: inputAdapterGridDivision()
+      }));
+      return 1;
+    }
     if (track >= 0) {
       if (keyboardScrubDown) {
         stopKeyboardScrub();
@@ -658,6 +679,13 @@ function handleTimelineKeyPress(event) {
 
   if (event.letter === "z") {
     return updateKeyboardSlowModifier(true);
+  }
+
+  if (!event.isEnter && !event.isTab && !event.isSpace &&
+      (event.letter === "q" || event.letter === "w" || event.letter === "e")) {
+    keyboardLoopModifier = event.letter;
+    keyboardLoopModifierUsed = false;
+    return 1;
   }
 
   if (event.modifiers.cmd && event.letter === "i") {
@@ -728,6 +756,29 @@ function handleTimelineKeyPress(event) {
   }
 
   return 0;
+}
+
+function keyboardLoopNudgeTarget(letter) {
+  if (letter === "w") {
+    return "start";
+  }
+  if (letter === "e") {
+    return "end";
+  }
+  return "move";
+}
+
+function releaseKeyboardLoopModifier(letter) {
+  if (keyboardLoopModifier !== letter) {
+    return 0;
+  }
+  var used = keyboardLoopModifierUsed;
+  keyboardLoopModifier = "";
+  keyboardLoopModifierUsed = false;
+  if (letter === "q" && !used) {
+    emitInputCommand(inputCommand("loop.toggle"));
+  }
+  return 1;
 }
 
 function keyboardModifierState(modifiers, modifiers2) {
@@ -1515,6 +1566,11 @@ function loadbang() {
 
 function handleNativeKeydown(keycode, textcharacter, mod1, shift, opt, mod2) {
   var modifiers = nativeModifierBits(mod1, shift, opt, mod2);
+  if (textcharacter === "q" || textcharacter === "Q" ||
+      textcharacter === "w" || textcharacter === "W" ||
+      textcharacter === "e" || textcharacter === "E") {
+    return handleTimelineKey(textcharacter, modifiers, keycode) ? 1 : 0;
+  }
   var handled = handleTimelineKey(keycode, modifiers, keycode);
   if (!handled && textcharacter) {
     handled = handleTimelineKey(textcharacter, modifiers, keycode);
@@ -1555,6 +1611,12 @@ function handleMaxInputCommand(command) {
       return 1;
     case "navigation.grid_jump":
       sendInputAdapterOutlet(["jump_grid", command.direction, command.gridDenominator || currentGridDivision]);
+      return 1;
+    case "loop.toggle":
+      sendInputAdapterOutlet(["loop_toggle"]);
+      return 1;
+    case "loop.nudge":
+      sendInputAdapterOutlet(["loop_nudge", command.target || "move", command.direction, command.gridDenominator || currentGridDivision]);
       return 1;
     case "navigation.keyboard_shuttle_begin":
       sendInputAdapterOutlet(["keyboard_shuttle", command.direction, command.speed || 1.0]);
@@ -2446,7 +2508,7 @@ function paint() {
   if (!dualEnabled && !resampleRuntime.active && playheadSample >= viewStartSample && playheadSample <= viewEndSample) {
     var px = xFromSample(playheadSample, metrics);
     setColor(colors.playhead);
-    mgraphics.set_line_width(2);
+    mgraphics.set_line_width(1);
     mgraphics.move_to(px, pad);
     mgraphics.line_to(px, height - pad);
     mgraphics.stroke();
@@ -2473,11 +2535,11 @@ function drawResampleHeads(metrics) {
   if (!resampleRuntime.active || !resampleRuntime.capturing) {
     return;
   }
-  drawTrackHeadMarker(resampleRuntime.writeSample, resampleRuntime.targetTrack, colors.resampleOutline, metrics, "W", 2.5);
+  drawTrackHeadMarker(resampleRuntime.writeSample, resampleRuntime.targetTrack, colors.resampleOutline, metrics, "W", 1);
   var sourceMask = resampleSourceMask();
   for (var lane = 0; lane < 4; lane++) {
     if ((sourceMask & (1 << lane)) !== 0) {
-      drawTrackHeadMarker(resampleRuntime.readSample, lane, colors.resampleOutline, metrics, "R", 2);
+      drawTrackHeadMarker(resampleRuntime.readSample, lane, colors.resampleOutline, metrics, "R", 1);
     }
   }
 }
@@ -2686,7 +2748,7 @@ function drawPhasePrintView(metrics) {
   mgraphics.stroke();
 
   setColor(colors.cream);
-  mgraphics.set_line_width(2);
+  mgraphics.set_line_width(1);
   mgraphics.move_to(markerX, y - 1);
   mgraphics.line_to(markerX, y + h + 1);
   mgraphics.stroke();
@@ -2703,7 +2765,7 @@ function drawPhaseVirtualHead(sample, color, metrics, top, label) {
   }
   var px = xFromSample(sample, metrics);
   setColor(color);
-  mgraphics.set_line_width(1.5);
+  mgraphics.set_line_width(1);
   mgraphics.move_to(px, top);
   mgraphics.line_to(px, metrics.lanesY + metrics.lanesH);
   mgraphics.stroke();
@@ -2844,7 +2906,7 @@ function drawDualMachinePlayhead(key, metrics) {
   var color = machineColor(key);
 
   setColor(color);
-  mgraphics.set_line_width(machineState.isPlaying ? 3 : 2);
+  mgraphics.set_line_width(1);
   mgraphics.move_to(x, y1);
   mgraphics.line_to(x, y2);
   mgraphics.stroke();

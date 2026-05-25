@@ -97,6 +97,12 @@ function createStandaloneInputAdapterContext() {
         case "navigation.grid_jump":
           sent.push(["jump_grid", command.direction, command.gridDenominator || 8]);
           return 1;
+        case "loop.toggle":
+          sent.push(["loop_toggle"]);
+          return 1;
+        case "loop.nudge":
+          sent.push(["loop_nudge", command.target || "move", command.direction, command.gridDenominator || 8]);
+          return 1;
         case "track.pan_adjust":
           sent.push(["track_pan", command.track, command.amount]);
           return 1;
@@ -211,12 +217,21 @@ test("up and shift-up adjust resample read speed while resampling", () => {
 
 test("enter and tab map to record and region commands", () => {
   const { context, messages } = createTimelineContext();
-  assert.strictEqual(context.handleTimelineKey(13, 0, 0), 1);
+  assert.strictEqual(context.handleTimelineKey(36, 0, 36), 1);
   assert.deepStrictEqual(lastMessage(messages), [0, "record"]);
-  assert.strictEqual(context.handleTimelineKey(13, 512, 13), 1);
+  assert.strictEqual(context.handleTimelineKey(36, 512, 36), 1);
   assert.deepStrictEqual(lastMessage(messages), [0, "mute_record"]);
   assert.strictEqual(context.handleTimelineKey(9, 0, 0), 1);
   assert.deepStrictEqual(lastMessage(messages), [0, "toggle_region_under_playhead"]);
+});
+
+test("w keycode is a loop modifier and never record", () => {
+  const { context, messages } = createTimelineContext();
+  assert.strictEqual(context.handleTimelineKey(13, 0, 13), 1);
+  assert.strictEqual(messages.length, 0);
+  assert.strictEqual(context.handleTimelineKey(123, 0, 123), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "loop_nudge", "start", -1, 16]);
+  assert.strictEqual(context.onkeyup(13), 1);
 });
 
 test("shift arrows map to discrete grid and semitone commands", () => {
@@ -225,6 +240,34 @@ test("shift arrows map to discrete grid and semitone commands", () => {
   assert.deepStrictEqual(lastMessage(messages), [0, "jump_grid", 1, 16]);
   assert.strictEqual(context.handleTimelineKey(126, 512, 126), 1);
   assert.deepStrictEqual(lastMessage(messages), [0, "speed", Math.pow(2, 1 / 12)]);
+});
+
+test("q toggles loop on release and q arrows move the loop by grid", () => {
+  const { context, messages } = createTimelineContext();
+  assert.strictEqual(context.handleTimelineKey("q", 0, 0), 1);
+  assert.strictEqual(context.onkeyup("q"), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "loop_toggle"]);
+
+  assert.strictEqual(context.handleTimelineKey("q", 0, 0), 1);
+  assert.strictEqual(context.handleTimelineKey(124, 0, 124), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "loop_nudge", "move", 1, 16]);
+  const countAfterNudge = messages.length;
+  assert.strictEqual(context.onkeyup(124), 1);
+  assert.strictEqual(context.onkeyup("q"), 1);
+  assert.strictEqual(messages.length, countAfterNudge);
+});
+
+test("w and e arrow shortcuts resize loop edges by grid", () => {
+  const { context, messages } = createTimelineContext();
+  assert.strictEqual(context.handleTimelineKey("w", 0, 0), 1);
+  assert.strictEqual(context.handleTimelineKey(123, 0, 123), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "loop_nudge", "start", -1, 16]);
+  assert.strictEqual(context.onkeyup("w"), 1);
+
+  assert.strictEqual(context.handleTimelineKey("e", 0, 0), 1);
+  assert.strictEqual(context.handleTimelineKey(124, 0, 124), 1);
+  assert.deepStrictEqual(lastMessage(messages), [0, "loop_nudge", "end", 1, 16]);
+  assert.strictEqual(context.onkeyup("e"), 1);
 });
 
 test("track chord maps mixer shortcuts through command adapter", () => {
@@ -364,6 +407,10 @@ test("input adapter runs with standalone host callbacks", () => {
   assert.deepStrictEqual(sent[sent.length - 1], ["play"]);
   assert.strictEqual(context.handleInputEvent({ command: "navigation.grid_jump", direction: 1 }), 1);
   assert.deepStrictEqual(sent[sent.length - 1], ["jump_grid", 1, 8]);
+  assert.strictEqual(context.handleInputEvent({ command: "loop.toggle" }), 1);
+  assert.deepStrictEqual(sent[sent.length - 1], ["loop_toggle"]);
+  assert.strictEqual(context.handleInputEvent({ command: "loop.nudge", target: "end", direction: -1 }), 1);
+  assert.deepStrictEqual(sent[sent.length - 1], ["loop_nudge", "end", -1, 8]);
   assert.strictEqual(context.handleInputEvent({ control: "pan", direction: -1, track: 2 }), 1);
   assert.deepStrictEqual(sent[sent.length - 1], ["track_pan", 2, -0.01]);
   assert.strictEqual(context.handleInputEvent({ command: "host.import_dialog" }), 1);

@@ -613,11 +613,11 @@ test("tape physics ramps actual speed when enabled and snaps when disabled", () 
   assert.strictEqual(engine.advanceTransport(5), 105);
   assert.strictEqual(engine.snapshot().transport.actualSpeed, 1);
   engine.stop();
-  assert.strictEqual(engine.advanceTransport(5), 107.5);
+  assert.strictEqual(engine.advanceTransport(5), 2.5);
   assert.strictEqual(engine.snapshot().transport.actualSpeed, 0);
   engine.setTapePhysics(false);
   engine.setSpeed(2);
-  assert.strictEqual(engine.advanceTransport(5), 117.5);
+  assert.strictEqual(engine.advanceTransport(5), 12.5);
 });
 
 test("Phase live read-speed changes normal playhead motion without writing audio", () => {
@@ -2048,12 +2048,12 @@ test("Dual Tape Mode v0 render uses each machine loop range", () => {
 test("Dual Tape Mode v0 serializes and restores machine state", () => {
   const engine = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
   engine.setDualMode(true);
+  engine.setMachineLoop("A", 10, 20);
+  engine.machineLoopOn("A");
   engine.seekMachine("A", 12);
   engine.seekMachine("B", 40);
   engine.setMachineSpeed("B", 0.5);
   engine.setMachineDirection("B", -1);
-  engine.setMachineLoop("A", 10, 20);
-  engine.machineLoopOn("A");
   const restored = new UselessTaperEngine({ sampleRate: 10, tapeLengthSamples: 100 });
   restored.restoreProject(engine.serializeProject());
   const snap = restored.snapshot();

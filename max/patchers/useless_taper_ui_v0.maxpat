@@ -996,7 +996,7 @@
 					"numoutlets" : 1,
 					"outlettype" : [ "" ],
 					"patching_rect" : [ 345.0, 230.0, 300.0, 22.0 ],
-					"text" : "0 3 0 0 0 1 1. 8"
+					"text" : "24001 0 0 0 0 1 1. 3 0"
 				}
 
 			}
@@ -1008,7 +1008,7 @@
 					"numoutlets" : 1,
 					"outlettype" : [ "" ],
 					"patching_rect" : [ 345.0, 260.0, 220.0, 22.0 ],
-					"text" : "0 0 0"
+					"text" : "1 24001 72001"
 				}
 
 			}
@@ -1045,7 +1045,7 @@
 					"numoutlets" : 1,
 					"outlettype" : [ "" ],
 					"patching_rect" : [ 705.0, 230.0, 150.0, 35.0 ],
-					"text" : "7 0 3 261563 35328 6 0 35328 0"
+					"text" : "5 0 0 87136 14864 3 87136 14864 0"
 				}
 
 			}
@@ -4151,7 +4151,7 @@
 , 			{
 				"box" : 				{
 					"id" : "phase-assign-menu",
-					"items" : "normal",
+					"items" : [ "A", ",", "B" ],
 					"maxclass" : "umenu",
 					"numinlets" : 1,
 					"numoutlets" : 3,

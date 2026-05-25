@@ -19,7 +19,7 @@ The current product state is:
 - Live Phase has JS and C++ state/API: enabled, assignment `normal|A|B`, target `read_offset|read_speed|reverse_gate`, waveform/from/to/cycle/depth/elapsed. `read_speed` and `reverse_gate` are functional; `read_offset` is represented but still needs a dedicated live application path.
 - C++ snapshots expose Resample runtime and live Phase state. C++ project bytes preserve live Phase settings in project format v6. Active Resample capture remains transient and is not serialized.
 - Existing Phase Print code remains legacy/provisional compatibility material. It should not drive new product UI.
-- Max remains a thin interface/wiring layer. The installed Max external has not yet been rebuilt/copied after the latest C++ Resample/Phase changes; run `tools/build_max_external.sh`, quit Max completely, and reopen before manual validation.
+- Max remains a thin interface/wiring layer. Critical gotcha: `tools/run_all_tests.sh`/CMake can build a fresh external under `build/max`, but Max loads the installed bundle under `max/externals` via the package symlink. Before any manual Max validation after C++ external changes, run `tools/install_max_package.sh` or `tools/build_max_external.sh`, verify `max/externals/useless.taper~.mxo/Contents/MacOS/useless.taper~` has the fresh timestamp, then quit Max completely with `Cmd+Q` and reopen the patcher.
 - Next work should wire Max messages and UI to the new C++ Resample/live Phase model: one Resample button/path, Phase panel only for live modulation, source/target eligibility, and read/write head rendering from snapshots.
 
 The target is a tape machine with:

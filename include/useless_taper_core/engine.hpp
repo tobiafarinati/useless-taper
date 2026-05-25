@@ -76,6 +76,7 @@ public:
   Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
   Result toggleLoop();
   Result toggleMachineLoop(char machineId);
+  Result nudgeLoopByGridDivision(LoopNudgeTarget target, int direction, int denominator);
   Result beginLoopEdit(int mode, int64_t sample);
   Result beginMachineLoopEdit(char machineId, int mode, int64_t sample);
   Result updateLoopEdit(int64_t sample);
@@ -375,6 +376,8 @@ private:
   void setEditPlayheadSample(int64_t sample);
   void syncDualMachineDirections();
   void applyLoopEditSample(int64_t sample);
+  void clampMainPlayheadToLoop();
+  void clampMachinePlayheadToLoop(DualMachineState& machine);
   void clearPendingTakeClick();
   [[nodiscard]] std::array<float, kWaveformBins> waveformForTake(const Take& take) const;
   [[nodiscard]] std::array<float, kWaveformBins> waveformForSourceRange(int64_t sourceStartFrame, int64_t frames) const;

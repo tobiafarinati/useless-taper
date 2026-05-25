@@ -91,6 +91,7 @@ enum class ControlCommandType {
   SetMachineDirection,
   SetMachineLoop,
   ToggleMachineLoop,
+  NudgeLoop,
   SyncMachine,
   ResyncMachine,
   SetMachineDrift,
@@ -115,6 +116,12 @@ enum class ControlCommandType {
   Redo,
 };
 
+enum class LoopNudgeTarget {
+  Move = 0,
+  Start = 1,
+  End = 2,
+};
+
 struct ControlCommand {
   ControlCommandType type = ControlCommandType::PlayStop;
   int track = 0;
@@ -128,6 +135,7 @@ struct ControlCommand {
   int64_t endSample = 0;
   LivePhaseAssignment livePhaseAssignment = LivePhaseAssignment::Normal;
   LivePhaseTarget livePhaseTarget = LivePhaseTarget::ReadSpeed;
+  LoopNudgeTarget loopNudgeTarget = LoopNudgeTarget::Move;
   PhaseWaveform phaseWaveform = PhaseWaveform::Triangle;
   double valueA = 0.0;
   double valueB = 0.0;

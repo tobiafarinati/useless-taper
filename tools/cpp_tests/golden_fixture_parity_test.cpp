@@ -389,7 +389,6 @@ Engine buildEngineFromCase(const Json& fixtureCase) {
     for (const char* machineId : {"A", "B"}) {
       const Json& machine = dual.at("machines").at(machineId);
       const char id = machineId[0];
-      expect(engine.seekMachine(id, asInt(machine.at("playheadSample"))).ok(), "set machine playhead");
       expect(engine.setMachineSpeed(id, machine.at("speed").number).ok(), "set machine speed");
       expect(engine.setMachineDirection(id, static_cast<int>(asInt(machine.at("direction")))).ok(), "set machine direction");
       const Json& machineLoop = machine.at("loop");
@@ -402,6 +401,7 @@ Engine buildEngineFromCase(const Json& fixtureCase) {
                    .ok(),
                "set machine loop");
       }
+      expect(engine.seekMachine(id, asInt(machine.at("playheadSample"))).ok(), "set machine playhead");
       expect(engine.setMachinePlay(id, machine.at("isPlaying").boolean).ok(), "set machine play");
     }
     if (dual.has("phase")) {

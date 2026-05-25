@@ -857,6 +857,40 @@ int64_t phase_print_source_start_sample(const t_useless_taper* x, char source) {
   return dual.machines[index].playheadSample;
 }
 
+int64_t normal_transport_rewind_sample(const t_useless_taper* x) {
+  const auto& transport = x->state->engine.transport();
+  return transport.loopEnabled && transport.loopEndSample > transport.loopStartSample ? transport.loopStartSample : 0;
+}
+
+double clamped_normal_scrub_sample(const t_useless_taper* x, double sample) {
+  const auto& transport = x->state->engine.transport();
+  if (!transport.loopEnabled || transport.loopEndSample <= transport.loopStartSample) {
+    return std::max(0.0, std::min(sample, static_cast<double>(x->state->engine.tapeLengthSamples())));
+  }
+  if (sample < static_cast<double>(transport.loopStartSample)) {
+    return static_cast<double>(transport.loopStartSample);
+  }
+  if (sample > static_cast<double>(transport.loopEndSample)) {
+    return static_cast<double>(transport.loopEndSample);
+  }
+  return sample;
+}
+
+double clamped_machine_scrub_sample(const t_useless_taper* x, char machineId, double sample) {
+  const auto& dual = x->state->engine.dualTape();
+  const auto& machine = dual.machines[static_cast<size_t>(machineId == 'B' ? 1 : 0)];
+  if (!machine.loopEnabled || machine.loopEndSample <= machine.loopStartSample) {
+    return std::max(0.0, std::min(sample, static_cast<double>(x->state->engine.tapeLengthSamples() - 1)));
+  }
+  if (sample < static_cast<double>(machine.loopStartSample)) {
+    return static_cast<double>(machine.loopStartSample);
+  }
+  if (sample > static_cast<double>(machine.loopEndSample)) {
+    return static_cast<double>(std::min<int64_t>(machine.loopEndSample, x->state->engine.tapeLengthSamples() - 1));
+  }
+  return sample;
+}
+
 bool try_commit_record(t_useless_taper* x, const char* command) {
   if (x->state->engine.liveUiSnapshot().resample.active) {
     int take_id = 0;
@@ -879,7 +913,7 @@ bool try_commit_record(t_useless_taper* x, const char* command) {
     return false;
   }
   if (result.code == ErrorCode::ZeroLengthTake) {
-    static_cast<void>(x->state->engine.seek(0));
+    static_cast<void>(x->state->engine.seek(normal_transport_rewind_sample(x)));
     clear_record_runtime(x->state);
     restore_resample_transport(x, was_resampling, final_resample_direction, final_resample_speed);
     object_post(reinterpret_cast<t_object*>(x), "record canceled: no audio captured");
@@ -892,7 +926,7 @@ bool try_commit_record(t_useless_taper* x, const char* command) {
     const float recordedPeak = x->state->record_peak;
     clear_record_runtime(x->state);
     restore_resample_transport(x, was_resampling, final_resample_direction, final_resample_speed);
-    post_result(x, x->state->engine.seek(0), "record rewind");
+    post_result(x, x->state->engine.seek(normal_transport_rewind_sample(x)), "record rewind");
     object_post(reinterpret_cast<t_object*>(x), "recorded take %d peak %.4f", take_id, recordedPeak);
     clear_transfer_state(x);
     useless_taper_snapshot(x);
@@ -948,7 +982,7 @@ void useless_taper_stop(t_useless_taper* x) {
     post_result(x, x->state->engine.stop(), "stop");
     return;
   }
-  const auto result = x->state->engine.seek(0);
+  const auto result = x->state->engine.seek(normal_transport_rewind_sample(x));
   post_result(x, result, "stop/rewind");
   if (result.ok()) {
     object_post(reinterpret_cast<t_object*>(x), "rewound to start");
@@ -1014,7 +1048,8 @@ void useless_taper_scrub(t_useless_taper* x, double sample) {
       static_cast<void>(x->state->engine.stop());
     }
   }
-  const auto result = x->state->engine.seek(static_cast<int64_t>(std::llround(sample)));
+  const double clampedSample = clamped_normal_scrub_sample(x, sample);
+  const auto result = x->state->engine.seek(static_cast<int64_t>(std::llround(clampedSample)));
   post_result(x, result, "scrub");
   if (!result.ok()) {
     if (x->state->scrub_resume_transport) {
@@ -1023,7 +1058,7 @@ void useless_taper_scrub(t_useless_taper* x, double sample) {
     x->state->scrub_resume_transport = false;
     return;
   }
-  set_scrub_target(x, sample, 0x0f);
+  set_scrub_target(x, clampedSample, 0x0f);
 }
 
 void useless_taper_scrub_end(t_useless_taper* x) {
@@ -1094,6 +1129,18 @@ void useless_taper_loop_edit_end(t_useless_taper* x) {
   static_cast<void>(post_result_and_snapshot(x, result, "loop_edit_end"));
 }
 
+void useless_taper_loop_nudge(t_useless_taper* x, t_symbol* target_symbol, long direction, long grid_denominator) {
+  const std::string target = target_symbol != nullptr && target_symbol->s_name != nullptr ? target_symbol->s_name : "move";
+  ControlCommand command;
+  command.type = ControlCommandType::NudgeLoop;
+  command.direction = direction < 0 ? -1 : 1;
+  command.gridDenominator = static_cast<int>(grid_denominator);
+  command.loopNudgeTarget = target == "start" ? useless_taper::LoopNudgeTarget::Start
+                           : target == "end" ? useless_taper::LoopNudgeTarget::End
+                                             : useless_taper::LoopNudgeTarget::Move;
+  static_cast<void>(post_control_command_and_snapshot(x, command, "loop_nudge"));
+}
+
 void useless_taper_dual(t_useless_taper* x, long enabled) {
   static_cast<void>(
       post_control_command_and_snapshot(x, control_command_value(ControlCommandType::SetDualMode, enabled != 0 ? 1.0 : 0.0), "dual"));
@@ -1110,14 +1157,15 @@ void useless_taper_machine_play(t_useless_taper* x, t_symbol* machine_symbol, lo
 
 void useless_taper_machine_seek(t_useless_taper* x, t_symbol* machine_symbol, long sample) {
   const char machine = machine_id_from_symbol(machine_symbol);
+  const double clampedSample = clamped_machine_scrub_sample(x, machine, static_cast<double>(sample));
   ControlCommand command;
   command.type = ControlCommandType::SeekMachine;
   command.machineId = machine;
-  command.sample = sample;
+  command.sample = static_cast<int64_t>(std::llround(clampedSample));
   const auto result = x->state->engine.applyControlCommand(command);
   static_cast<void>(post_result_then(x, result, "machine_seek", [=]() {
     const uint8_t sourceMask = machine == 'A' ? 0x03 : machine == 'B' ? 0x0c : 0x0f;
-    set_scrub_target(x, static_cast<double>(sample), sourceMask);
+    set_scrub_target(x, clampedSample, sourceMask);
     useless_taper_snapshot(x);
   }));
 }
@@ -2569,6 +2617,7 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_edit_begin), "loop_edit_begin", A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_edit_update), "loop_edit_update", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_edit_end), "loop_edit_end", 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_loop_nudge), "loop_nudge", A_SYM, A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_dual), "dual", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_play), "machine_play", A_SYM, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_machine_seek), "machine_seek", A_SYM, A_LONG, 0);

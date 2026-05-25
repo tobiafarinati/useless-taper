@@ -654,7 +654,7 @@ class UselessTaperEngine {
     return this.transact("seek_machine", () => {
       const machine = this.machine(machineId);
       this.dualTape.activeMachineId = machine.id;
-      machine.playheadSample = this.clampToTape(Math.trunc(sample));
+      machine.playheadSample = this.clampToMachineLoop(machine, Math.trunc(sample));
       machine.startDelaySamples = 0;
       this.emit("dual_tape_changed", { machine: machine.id });
       return machine.playheadSample;
@@ -675,11 +675,11 @@ class UselessTaperEngine {
     const value = this.clampToTape(Math.trunc(sample));
     const machine = this.activeEditMachine();
     if (machine) {
-      machine.playheadSample = value;
+      machine.playheadSample = this.clampToMachineLoop(machine, value);
       this.emit("dual_tape_changed", { machine: machine.id });
       return machine.playheadSample;
     }
-    this.transport.playheadSample = value;
+    this.transport.playheadSample = this.clampToActiveLoop(value);
     this.emit("transport_changed", {});
     return this.transport.playheadSample;
   }
@@ -1043,8 +1043,10 @@ class UselessTaperEngine {
         throw new EngineError(ErrorCodes.INVALID_LOOP_RANGE, "invalid machine loop range");
       }
       machine.loop.enabled = true;
-      if (machine.playheadSample < machine.loop.startSample || machine.playheadSample >= machine.loop.endSample) {
+      if (machine.playheadSample < machine.loop.startSample) {
         machine.playheadSample = machine.loop.startSample;
+      } else if (machine.playheadSample > machine.loop.endSample) {
+        machine.playheadSample = Math.min(machine.loop.endSample, this.getTape(this.transport.activeTapeId).lengthSamples - 1);
       }
       this.emit("dual_tape_changed", { machine: machine.id });
       return cloneJson(machine.loop);
@@ -1068,6 +1070,14 @@ class UselessTaperEngine {
     let offset = (p - machine.loop.startSample) % len;
     if (offset < 0) offset += len;
     return machine.loop.startSample + offset;
+  }
+
+  clampToMachineLoop(machine, sample) {
+    const p = this.clampToTape(Math.trunc(sample));
+    if (!machine.loop.enabled || machine.loop.endSample <= machine.loop.startSample) return p;
+    if (p < machine.loop.startSample) return machine.loop.startSample;
+    if (p > machine.loop.endSample) return Math.min(machine.loop.endSample, this.getTape(this.transport.activeTapeId).lengthSamples - 1);
+    return p;
   }
 
   phaseSegmentForMachine(machine, maxFrames) {
@@ -1298,7 +1308,7 @@ class UselessTaperEngine {
 
   seek(sample) {
     return this.transact("seek", () => {
-      this.transport.playheadSample = this.clampToTape(Math.trunc(sample));
+      this.transport.playheadSample = this.clampToActiveLoop(Math.trunc(sample));
       this.emit("transport_changed", {});
       return this.transport.playheadSample;
     }, { destructive: false });
@@ -1332,7 +1342,15 @@ class UselessTaperEngine {
         this.emit("dual_tape_changed", {});
         return false;
       }
-      this.transport.isPlaying = false;
+      if (this.transport.isPlaying) {
+        this.transport.isPlaying = false;
+      } else {
+        if (this.loop.enabled && this.loop.endSample > this.loop.startSample) {
+          this.transport.playheadSample = this.loop.startSample;
+        } else {
+          this.transport.playheadSample = 0;
+        }
+      }
       if (this.transport.physicsEnabled) {
         this.transport.targetSpeed = 0;
       }
@@ -1462,7 +1480,7 @@ class UselessTaperEngine {
     return this.transact("scrub", () => {
       this.assertTrack(track);
       const from = this.transport.playheadSample;
-      const to = this.clampToTape(Math.trunc(sample));
+      const to = this.clampToActiveLoop(Math.trunc(sample));
       const len = Math.max(1, Math.trunc(lengthSamples));
       const left = [];
       const right = [];
@@ -1504,8 +1522,10 @@ class UselessTaperEngine {
         throw new EngineError(ErrorCodes.INVALID_LOOP_RANGE, "invalid loop range");
       }
       this.loop.enabled = true;
-      if (this.transport.playheadSample < this.loop.startSample || this.transport.playheadSample >= this.loop.endSample) {
+      if (this.transport.playheadSample < this.loop.startSample) {
         this.transport.playheadSample = this.loop.startSample;
+      } else if (this.transport.playheadSample > this.loop.endSample) {
+        this.transport.playheadSample = this.loop.endSample;
       }
       this.emit("loop_changed", {});
       this.syncActiveTapeMetadata();
@@ -1569,6 +1589,14 @@ class UselessTaperEngine {
 
   wrapSample(sample) {
     return this.wrapLoopSample(this.loop, sample);
+  }
+
+  clampToActiveLoop(sample) {
+    const p = this.clampToTape(Math.trunc(sample));
+    if (!this.loop.enabled || this.loop.endSample <= this.loop.startSample) return p;
+    if (p < this.loop.startSample) return this.loop.startSample;
+    if (p > this.loop.endSample) return this.loop.endSample;
+    return p;
   }
 
   wrapLoopSample(loopState, sample) {

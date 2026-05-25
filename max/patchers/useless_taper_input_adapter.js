@@ -3,7 +3,7 @@ var KEY_MOD_SHIFT = 512;
 var KEY_MOD_ALT = 2048;
 var KEY_MOD_CTRL = 4096;
 var KEY_SPACE_CODES = [32, 49];
-var KEY_ENTER_CODES = [3, 13, 36, 76];
+var KEY_ENTER_CODES = [3, 36, 76];
 var KEY_TAB_CODES = [9, 48];
 var KEY_LEFT_CODES = [28, 123, 63234];
 var KEY_RIGHT_CODES = [29, 124, 63235];
@@ -28,6 +28,8 @@ var keyboardSpeedTask = null;
 var keyboardSpeedTaskRunning = false;
 var keyboardEncoderKind = "";
 var keyboardEncoderTrack = -1;
+var keyboardLoopModifier = "";
+var keyboardLoopModifierUsed = false;
 var uselessTaperInputHost = null;
 
 function configureInputAdapterHost(host) {
@@ -306,6 +308,12 @@ function legacyInputAdapterHandleCommand(command) {
     case "navigation.grid_jump":
       inputAdapterSend("jump_grid", command.direction, command.gridDenominator || inputAdapterGridDivision());
       return 1;
+    case "loop.toggle":
+      inputAdapterSend("loop_toggle");
+      return 1;
+    case "loop.nudge":
+      inputAdapterSend("loop_nudge", command.target || "move", command.direction, command.gridDenominator || inputAdapterGridDivision());
+      return 1;
     case "navigation.keyboard_shuttle_begin":
       inputAdapterSend("keyboard_shuttle", command.direction, command.speed || 1.0);
       return 1;
@@ -398,6 +406,10 @@ function handleTimelineKeyRelease(event) {
   if (event.letter === "z") {
     return updateKeyboardSlowModifier(false);
   }
+  if (!event.isEnter && !event.isTab && !event.isSpace &&
+      (event.letter === "q" || event.letter === "w" || event.letter === "e")) {
+    return releaseKeyboardLoopModifier(event.letter);
+  }
   return 0;
 }
 
@@ -405,6 +417,15 @@ function handleTimelineKeyPress(event) {
   var track = activeKeyboardTrack();
 
   if (event.horizontal !== 0) {
+    if (keyboardLoopModifier) {
+      keyboardLoopModifierUsed = true;
+      emitInputCommand(inputCommand("loop.nudge", {
+        target: keyboardLoopNudgeTarget(keyboardLoopModifier),
+        direction: event.horizontal,
+        gridDenominator: inputAdapterGridDivision()
+      }));
+      return 1;
+    }
     if (track >= 0) {
       if (keyboardScrubDown) {
         stopKeyboardScrub();
@@ -455,6 +476,13 @@ function handleTimelineKeyPress(event) {
 
   if (event.letter === "z") {
     return updateKeyboardSlowModifier(true);
+  }
+
+  if (!event.isEnter && !event.isTab && !event.isSpace &&
+      (event.letter === "q" || event.letter === "w" || event.letter === "e")) {
+    keyboardLoopModifier = event.letter;
+    keyboardLoopModifierUsed = false;
+    return 1;
   }
 
   if (event.modifiers.cmd && event.letter === "i") {
@@ -525,6 +553,29 @@ function handleTimelineKeyPress(event) {
   }
 
   return 0;
+}
+
+function keyboardLoopNudgeTarget(letter) {
+  if (letter === "w") {
+    return "start";
+  }
+  if (letter === "e") {
+    return "end";
+  }
+  return "move";
+}
+
+function releaseKeyboardLoopModifier(letter) {
+  if (keyboardLoopModifier !== letter) {
+    return 0;
+  }
+  var used = keyboardLoopModifierUsed;
+  keyboardLoopModifier = "";
+  keyboardLoopModifierUsed = false;
+  if (letter === "q" && !used) {
+    emitInputCommand(inputCommand("loop.toggle"));
+  }
+  return 1;
 }
 
 function keyboardModifierState(modifiers, modifiers2) {

@@ -78,6 +78,16 @@ it verifies the core and builds under `build/max`, but it does not install/copy 
 that the Max package loads. After `tools/build_max_external.sh`, quit Max completely with
 `Cmd+Q` before reopening the patcher because Max can keep an old external class in memory.
 
+Known gotcha from prior debugging: seeing a successful build is not proof that Max is using
+that binary. Always compare the timestamps of:
+
+```text
+build/max/externals/useless.taper~.mxo/Contents/MacOS/useless.taper~
+max/externals/useless.taper~.mxo/Contents/MacOS/useless.taper~
+```
+
+If `max/externals/...` is older, manual patcher testing is still running old code.
+
 When in doubt, verify the loaded-target bundle contains the expected message or diagnostic:
 
 ```text

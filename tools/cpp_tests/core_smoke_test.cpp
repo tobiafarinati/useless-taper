@@ -3,6 +3,7 @@
 #include "useless_taper_core/audio_file.hpp"
 
 #include <cassert>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -43,6 +44,14 @@ void expectNear(float actual, float expected, const char* message) {
     std::cerr << "failed: " << message << " expected " << expected << " got " << actual << "\n";
     std::exit(1);
   }
+}
+
+float maxRecordingPreviewPeak(const useless_taper::RecordingPreviewSnapshot& preview) {
+  float peak = 0.0f;
+  for (int i = 0; i < preview.waveformBinCount; ++i) {
+    peak = std::max(peak, preview.waveform[static_cast<size_t>(i)]);
+  }
+  return peak;
 }
 
 ControlCommand controlCommand(ControlCommandType type) {
@@ -198,8 +207,73 @@ void testTransportLoopWrap() {
   Engine engine(48000, 1000);
   expect(engine.seek(95).ok(), "seek");
   expect(engine.setLoop(90, 100, true).ok(), "set loop");
+  expect(engine.transport().playheadSample == 95, "set loop preserves playhead inside loop");
+  expect(engine.seek(95).ok(), "seek inside loop");
   expect(engine.advanceTransport(8).ok(), "advance with loop");
   expect(engine.transport().playheadSample == 93, "loop wraps playhead");
+}
+
+void testLoopClampDuringSetAndEdit() {
+  Engine engine(48000, 1000);
+  expect(engine.seek(40).ok(), "seek before loop");
+  expect(engine.setLoop(100, 200, true).ok(), "set loop clamps before");
+  expect(engine.transport().playheadSample == 100, "playhead before loop clamps to start");
+  expect(engine.seek(260).ok(), "seek after loop");
+  expect(engine.setLoop(100, 200, true).ok(), "set loop clamps after");
+  expect(engine.transport().playheadSample == 200, "playhead after loop clamps to end");
+  expect(engine.seek(150).ok(), "seek inside loop");
+  expect(engine.beginLoopEdit(0, 300).ok(), "begin loop edit after playhead");
+  expect(engine.transport().playheadSample == 300, "loop edit clamps inside new one-point region");
+  expect(engine.updateLoopEdit(360).ok(), "extend loop edit");
+  expect(engine.transport().playheadSample == 300, "loop edit preserves playhead inside");
+  expect(engine.updateLoopEdit(120).ok(), "move edit before playhead");
+  expect(engine.transport().playheadSample == 300, "loop edit preserves playhead inside reversed drag range");
+  expect(engine.updateLoopEdit(260).ok(), "shrink edit below playhead");
+  expect(engine.transport().playheadSample == 300, "loop edit preserves playhead on edited end");
+}
+
+void testActiveLoopBoundsManualPlayheadMovement() {
+  Engine engine(48000, 1000);
+  expect(engine.setLoop(100, 200, true).ok(), "set bounded loop");
+  expect(engine.seek(40).ok(), "seek before bounded loop");
+  expect(engine.transport().playheadSample == 100, "seek before loop clamps to start");
+  expect(engine.seek(260).ok(), "seek after bounded loop");
+  expect(engine.transport().playheadSample == 200, "seek after loop clamps to end");
+  expect(engine.jumpByGridDivision(1, 1).ok(), "grid jump cannot leave loop end");
+  expect(engine.transport().playheadSample == 200, "grid jump clamps to loop end");
+  expect(engine.beginKeyboardShuttle(-1, 8.0).ok(), "bounded shuttle begin reverse");
+  expect(engine.advanceKeyboardShuttle(100).ok(), "bounded shuttle reverse");
+  expect(engine.transport().playheadSample == 100, "keyboard shuttle clamps to loop start");
+  expect(engine.endKeyboardShuttle().ok(), "bounded shuttle end");
+
+  expect(engine.setDualMode(true).ok(), "bounded machine dual");
+  expect(engine.setMachineLoop('B', 300, 350, true).ok(), "bounded machine loop");
+  expect(engine.seekMachine('B', 280).ok(), "machine seek before loop");
+  expect(engine.dualTape().machines[1].playheadSample == 300, "machine seek clamps to start");
+  expect(engine.seekMachine('B', 380).ok(), "machine seek after loop");
+  expect(engine.dualTape().machines[1].playheadSample == 350, "machine seek clamps to end");
+  expect(engine.setActiveTrack(2).ok(), "active machine track");
+  expect(engine.beginKeyboardShuttle(-1, 8.0).ok(), "machine bounded shuttle begin reverse");
+  expect(engine.advanceKeyboardShuttle(100).ok(), "machine bounded shuttle reverse");
+  expect(engine.dualTape().machines[1].playheadSample == 300, "machine shuttle clamps to loop start");
+  expect(engine.endKeyboardShuttle().ok(), "machine bounded shuttle end");
+}
+
+void testStopRewindsToActiveLoopStart() {
+  Engine engine(48000, 1000);
+  expect(engine.seek(400).ok(), "seek before loop");
+  expect(engine.setLoop(120, 180, true).ok(), "set rewind loop");
+  expect(engine.seek(150).ok(), "seek inside rewind loop");
+  expect(engine.play().ok(), "play before loop stop");
+  expect(engine.stop().ok(), "first stop only stops playback");
+  expect(!engine.transport().isPlaying, "stop clears playback");
+  expect(engine.transport().playheadSample == 150, "first stop preserves playhead");
+  expect(engine.stop().ok(), "second stop rewinds to loop start");
+  expect(engine.transport().playheadSample == 120, "second stop uses loop start as zero");
+  expect(engine.setLoop(120, 180, false).ok(), "disable rewind loop");
+  expect(engine.seek(150).ok(), "seek without loop");
+  expect(engine.stop().ok(), "stop rewinds to tape start");
+  expect(engine.transport().playheadSample == 0, "stop uses tape zero without loop");
 }
 
 void testDualTapeV0TransportSnapshotAndRender() {
@@ -234,8 +308,8 @@ void testDualTapeV0TransportSnapshotAndRender() {
 void testDualTapeV0ProjectRestore() {
   Engine engine(48000, 100);
   expect(engine.setDualMode(true).ok(), "enable dual restore");
-  expect(engine.seekMachine('A', 12).ok(), "seek A restore");
   expect(engine.setMachineLoop('A', 10, 20, true).ok(), "loop A restore");
+  expect(engine.seekMachine('A', 12).ok(), "seek A restore");
   expect(engine.seekMachine('B', 40).ok(), "seek B restore");
   expect(engine.setMachineSpeed('B', 0.5).ok(), "speed B restore");
   expect(engine.setMachineDirection('B', -1).ok(), "direction B restore");
@@ -1100,8 +1174,8 @@ void testReverseRecordPreviewWaveformMatchesCommittedOrientation() {
 
   const auto preview = engine.uiSnapshot();
   expect(preview.recordingPreview.valid, "reverse preview valid");
-  expect(preview.recordingPreview.startSample == 488, "reverse preview starts at live head edge");
-  expect(preview.recordingPreview.lengthSamples == 513, "reverse preview spans live head through start");
+  expect(preview.recordingPreview.startSample == 489, "reverse preview starts at committed edge");
+  expect(preview.recordingPreview.lengthSamples == 512, "reverse preview spans committed take length");
   expectNear(preview.recordingPreview.waveform[0], 1.0f, "reverse preview first bin is final source end");
   expectNear(preview.recordingPreview.waveform[static_cast<size_t>(useless_taper::kWaveformBins - 1)], 0.0f,
              "reverse preview last bin is final source start");
@@ -1258,6 +1332,22 @@ void testOverdubSplitsAndCommitsPrintedAudio() {
   expectNear(rendered.left[7], 7.0f, "overdub keeps right last");
 }
 
+void testLiveOverdubPreviewShowsPrintedMixBeforeCommit() {
+  Engine engine(48000, 100);
+  const int sourceId = addConstantSource(engine, 8, 0.25f, 0.25f);
+  int baseId = 0;
+  expect(engine.createTake(0, 20, 8, sourceId, 0, 8, &baseId).ok(), "preview overdub base");
+  const float input[] = {0.25f, 0.25f, 0.25f};
+  expect(engine.startRecord(0, 22).ok(), "preview overdub start");
+  expect(engine.recordInputBlock({input, input, 3}).ok(), "preview overdub input");
+
+  const auto preview = engine.uiSnapshot();
+  expect(preview.recordingPreview.valid, "preview overdub valid");
+  expect(preview.recordingPreview.startSample == 22, "preview overdub starts at printed span");
+  expect(preview.recordingPreview.lengthSamples >= 3, "preview overdub spans recorded area");
+  expect(maxRecordingPreviewPeak(preview.recordingPreview) > 0.49f, "preview overdub includes existing plus input");
+}
+
 void testHalfSpeedOverdubPreservesContinuousSourceMapping() {
   Engine engine(48000, 100);
   const int sourceId = addSource(engine, 8);
@@ -1337,6 +1427,30 @@ void testLoopRecordWrapCommitsAccumulatedPasses() {
   expect(engine.transport().playheadSample == 10, "loop record playhead wraps");
 }
 
+void testLoopRecordPreviewAccumulatesAcrossWraps() {
+  Engine engine(48000, 100);
+  expect(engine.setLoop(10, 14, true).ok(), "set loop preview");
+  const float firstPass[] = {0.25f};
+  expect(engine.startRecord(0, 12).ok(), "start short loop preview record");
+  expect(engine.recordInputBlock({firstPass, firstPass, 1}).ok(), "short loop preview input");
+  auto preview = engine.uiSnapshot();
+  expect(preview.recordingPreview.valid, "short loop preview valid");
+  expect(preview.recordingPreview.startSample == 12, "short loop preview starts at record head");
+  expect(preview.recordingPreview.lengthSamples == 1, "short loop preview only spans recorded portion");
+  int shortTakeId = 0;
+  expect(engine.stopRecord(&shortTakeId).ok(), "stop short loop preview record");
+
+  const float input[] = {0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f};
+  expect(engine.startRecord(0, 12).ok(), "start loop preview record");
+  expect(engine.recordInputBlock({input, input, 6}).ok(), "loop preview input");
+
+  preview = engine.uiSnapshot();
+  expect(preview.recordingPreview.valid, "loop preview valid");
+  expect(preview.recordingPreview.startSample == 10, "loop preview stays anchored to loop start");
+  expect(preview.recordingPreview.lengthSamples == 4, "loop preview spans full loop");
+  expect(maxRecordingPreviewPeak(preview.recordingPreview) > 0.49f, "loop preview sums repeated passes");
+}
+
 void testLoopRecordOverExistingMaterial() {
   Engine engine(48000, 100);
   const int sourceId = addSource(engine, 4, 10.0f);
@@ -1406,6 +1520,42 @@ void testGridMetadataJumpAndSplit() {
   expect(engine.seek(62).ok(), "seek between division lines again");
   expect(engine.jumpByGridDivision(-1, 8).ok(), "snap backward by grid division");
   expect(engine.transport().playheadSample == 50, "snap backward lands on previous division line");
+
+  expect(engine.setLoop(100, 200, true).ok(), "grid nudge set main loop");
+  expect(engine.nudgeLoopByGridDivision(useless_taper::LoopNudgeTarget::Move, 1, 8).ok(), "grid nudge moves main loop");
+  expect(engine.transport().loopStartSample == 125 && engine.transport().loopEndSample == 225,
+         "grid nudge moves loop by division");
+  expect(engine.nudgeLoopByGridDivision(useless_taper::LoopNudgeTarget::Start, -1, 8).ok(),
+         "grid nudge moves main loop start");
+  expect(engine.transport().loopStartSample == 100 && engine.transport().loopEndSample == 225,
+         "grid nudge adjusts loop start by division");
+  ControlCommand loopNudge = controlCommandDirection(ControlCommandType::NudgeLoop, -1);
+  loopNudge.loopNudgeTarget = useless_taper::LoopNudgeTarget::End;
+  loopNudge.gridDenominator = 8;
+  expect(engine.applyControlCommand(loopNudge).ok(), "control command nudges loop end");
+  expect(engine.transport().loopStartSample == 100 && engine.transport().loopEndSample == 200,
+         "control command loop nudge end state");
+
+  Engine dualEngine(100, 1000);
+  expect(dualEngine.setTapeGrid(0, grid).ok(), "dual grid nudge set grid");
+  expect(dualEngine.setLoop(20, 60, true).ok(), "dual grid nudge main loop");
+  expect(dualEngine.setDualMode(true).ok(), "dual grid nudge enable");
+  expect(dualEngine.setActiveTrack(3).ok(), "dual grid nudge select B track");
+  expect(dualEngine.setMachineLoop('B', 200, 250, true).ok(), "dual grid nudge set B loop");
+  expect(dualEngine.nudgeLoopByGridDivision(useless_taper::LoopNudgeTarget::Move, 1, 8).ok(),
+         "dual grid nudge moves selected machine");
+  auto dualSnap = dualEngine.snapshot();
+  expect(dualSnap.dualTape.machines[1].loopStartSample == 225 &&
+             dualSnap.dualTape.machines[1].loopEndSample == 275,
+         "dual grid nudge moves selected machine loop");
+  expect(dualSnap.transport.loopStartSample == 20 && dualSnap.transport.loopEndSample == 60,
+         "dual grid nudge leaves main loop untouched");
+  expect(dualEngine.nudgeLoopByGridDivision(useless_taper::LoopNudgeTarget::Start, 1, 8).ok(),
+         "dual grid nudge moves selected machine start");
+  dualSnap = dualEngine.snapshot();
+  expect(dualSnap.dualTape.machines[1].loopStartSample == 250 &&
+             dualSnap.dualTape.machines[1].loopEndSample == 275,
+         "dual grid nudge resizes selected machine start");
 
   const int sourceId = addSource(engine, 200);
   int takeId = 0;
@@ -1506,6 +1656,12 @@ void testControlCommandApiLivesInEngine() {
   expect(engine.transport().loopEnabled, "control command loop enabled");
   expect(engine.applyControlCommand({ControlCommandType::ToggleLoop}).ok(), "control command loop toggle off");
   expect(!engine.transport().loopEnabled, "control command loop disabled");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleLoop}).ok(), "control command loop toggle restores previous");
+  expect(engine.transport().loopEnabled && engine.transport().loopStartSample == 24 &&
+             engine.transport().loopEndSample == 124,
+         "control command loop restores previous range");
+  expect(engine.applyControlCommand({ControlCommandType::ToggleLoop}).ok(), "control command loop toggle off again");
+  expect(!engine.transport().loopEnabled, "control command loop disabled again");
   useless_taper::ControlCommand loopCommand;
   loopCommand.type = ControlCommandType::SetLoop;
   loopCommand.value = 1.0;
@@ -1516,10 +1672,11 @@ void testControlCommandApiLivesInEngine() {
              engine.transport().loopEndSample == 60,
          "control command loop state");
   expect(engine.seek(62).ok(), "control command grid jump seek");
+  expect(engine.transport().playheadSample == 60, "control command seek clamps to active loop");
   ControlCommand gridJump = controlCommandDirection(ControlCommandType::JumpByGridDivision, 1);
   gridJump.gridDenominator = 8;
   expect(engine.applyControlCommand(gridJump).ok(), "control command grid jump");
-  expect(engine.transport().playheadSample == 75, "control command grid jump moves playhead");
+  expect(engine.transport().playheadSample == 60, "control command grid jump stays bounded by loop");
   ControlCommand shuttleCommand = controlCommandValue(ControlCommandType::BeginKeyboardShuttle, 2.0);
   shuttleCommand.direction = -1;
   expect(engine.applyControlCommand(shuttleCommand).ok(), "control command keyboard shuttle begin");
@@ -1596,6 +1753,12 @@ void testControlCommandApiLivesInEngine() {
   machineCommand.machineId = 'B';
   expect(engine.applyControlCommand(machineCommand).ok(), "control command machine loop toggle");
   expect(!engine.dualTape().machines[1].loopEnabled, "control command machine loop disabled");
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine loop toggle restores previous");
+  expect(engine.dualTape().machines[1].loopEnabled && engine.dualTape().machines[1].loopStartSample == 10 &&
+             engine.dualTape().machines[1].loopEndSample == 50,
+         "control command machine loop restores previous range");
+  expect(engine.applyControlCommand(machineCommand).ok(), "control command machine loop toggle off again");
+  expect(!engine.dualTape().machines[1].loopEnabled, "control command machine loop disabled again");
   machineCommand = {};
   machineCommand.type = ControlCommandType::StopMachine;
   machineCommand.machineId = 'A';
@@ -2957,8 +3120,8 @@ void testProjectExportRestoreRoundTrip() {
   expect(engine.createTake(0, 10, 16, sourceA, 2, 32, &takeA).ok(), "project take a");
   expect(engine.createTake(1, 20, 10, sourceB, 4, 10, &takeB).ok(), "project take b");
   expect(engine.selectTake(takeB).ok(), "project select");
-  expect(engine.seek(24).ok(), "project seek");
   expect(engine.setLoop(12, 48, true).ok(), "project loop");
+  expect(engine.seek(24).ok(), "project seek");
   expect(engine.setTransportDirection(-1).ok(), "project direction");
   expect(engine.setTransportSpeed(0.75).ok(), "project speed");
   TrackMixer mixer;
@@ -3061,6 +3224,9 @@ int main() {
   testRenderMixAndMixer();
   testSourceTapeTimeMapping();
   testTransportLoopWrap();
+  testLoopClampDuringSetAndEdit();
+  testActiveLoopBoundsManualPlayheadMovement();
+  testStopRewindsToActiveLoopStart();
   testDualTapeV0TransportSnapshotAndRender();
   testDualTapeV0ProjectRestore();
   testDualTapeV0PlaybackBlockMixesAndAdvancesPlayingMachines();
@@ -3094,6 +3260,7 @@ int main() {
   testRecordDirectionCanChangeDuringRecording();
   testRecordRejectsZeroLength();
   testOverdubSplitsAndCommitsPrintedAudio();
+  testLiveOverdubPreviewShowsPrintedMixBeforeCommit();
   testHalfSpeedOverdubPreservesContinuousSourceMapping();
   testSplitSelectedTakeAtPlayhead();
   testGridMetadataJumpAndSplit();
@@ -3139,6 +3306,7 @@ int main() {
   testUndoRedoRecordFirstTake();
   testUndoRedoOverdub();
   testLoopRecordWrapCommitsAccumulatedPasses();
+  testLoopRecordPreviewAccumulatesAcrossWraps();
   testLoopRecordOverExistingMaterial();
   testUndoRedoSplit();
   testUndoRedoLiftDropAndJoin();
@@ -3155,6 +3323,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "96/96 C++ core smoke tests passed\n";
+  std::cout << "101/101 C++ core smoke tests passed\n";
   return 0;
 }

@@ -208,6 +208,8 @@ Result Engine::applyControlCommand(const ControlCommand& command) {
       return setMachineLoop(command.machineId, command.sample, command.endSample, command.value != 0.0);
     case ControlCommandType::ToggleMachineLoop:
       return toggleMachineLoop(command.machineId);
+    case ControlCommandType::NudgeLoop:
+      return nudgeLoopByGridDivision(command.loopNudgeTarget, command.direction, command.gridDenominator);
     case ControlCommandType::SyncMachine:
       return syncMachine(command.machineId, command.sourceMachineId);
     case ControlCommandType::ResyncMachine:
