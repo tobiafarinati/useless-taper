@@ -1,5 +1,6 @@
 #pragma once
 
+#include "useless_taper_core/analog/transport_motor.hpp"
 #include "useless_taper_core/engine_constants.hpp"
 #include "useless_taper_core/engine_snapshot_types.hpp"
 #include "useless_taper_core/engine_types.hpp"
@@ -19,7 +20,9 @@ public:
   [[nodiscard]] int64_t tapeLengthSamples() const { return tapeLengthSamples_; }
   [[nodiscard]] const Transport& transport() const { return transport_; }
   [[nodiscard]] const DualTapeState& dualTape() const { return dualTape_; }
+  [[nodiscard]] bool dualTransportMotionActive() const;
   [[nodiscard]] const LivePhaseState& phase() const { return phase_; }
+  [[nodiscard]] const AnalogTapeState& analogTape() const { return analogTape_; }
   [[nodiscard]] const TransferState& transfer() const { return transfer_; }
   [[nodiscard]] const ResampleRuntimeState& resample() const { return resample_; }
   [[nodiscard]] const KeyboardShuttleState& keyboardShuttle() const { return keyboardShuttle_; }
@@ -73,6 +76,8 @@ public:
   Result setLivePhaseEnabled(bool enabled);
   Result setLivePhaseAssignment(LivePhaseAssignment assignment);
   Result resetLivePhase();
+  Result setAnalogTapeModule(AnalogTapeModule module, bool enabled);
+  Result setAnalogTapeModules(const AnalogTapeModules& modules);
   Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
   Result toggleLoop();
   Result toggleMachineLoop(char machineId);
@@ -189,6 +194,9 @@ public:
   [[nodiscard]] std::array<float, kChannels> readAt(int track, int64_t timelineSample) const;
   [[nodiscard]] std::array<float, kChannels> readMixAt(int64_t timelineSample) const;
   [[nodiscard]] std::array<float, kChannels> readMixAtFromTracks(double timelineSample, uint8_t sourceTrackMask) const;
+  [[nodiscard]] TapeHeadPosition computeTapeHeadPosition(double nominalPosition,
+                                                         const TapePathContext& context,
+                                                         double speed) const;
   [[nodiscard]] StereoBuffer renderTrack(int track, int64_t startSample, int64_t lengthSamples) const;
   [[nodiscard]] StereoBuffer renderMix(int64_t startSample, int64_t lengthSamples) const;
   [[nodiscard]] StereoBuffer renderMachineMix(char machineId, int64_t lengthSamples) const;
@@ -212,6 +220,7 @@ private:
     int id = 0;
     int64_t startFrame = 0;
     int64_t lengthFrames = 0;
+    SourceAnalogMetadata analog;
   };
 
   struct Take {
@@ -349,6 +358,15 @@ private:
     ToggleOffOnRelease = 1,
   };
 
+  enum class SourceAnalogOperation {
+    ExternalSource = 0,
+    Recording = 1,
+    Import = 2,
+    Bounce = 3,
+    Resample = 4,
+    RenderEdit = 5,
+  };
+
   struct PendingTakeClick {
     int takeId = 0;
     PendingTakeClickAction action = PendingTakeClickAction::None;
@@ -367,6 +385,9 @@ private:
   [[nodiscard]] std::array<float, kChannels> readAtInterpolated(int track, double timelineSample) const;
   [[nodiscard]] std::array<float, kChannels> readMixAt(double timelineSample) const;
   [[nodiscard]] std::array<float, kChannels> readMachineAt(char machineId, double timelineSample) const;
+  [[nodiscard]] TapePathContext makeMonitorTapePathContext() const;
+  [[nodiscard]] TapePathContext makeRecordMonitorTapePathContext() const;
+  [[nodiscard]] TapePathContext makeResampleTapePathContext() const;
   [[nodiscard]] const DualMachineState* findMachine(char machineId) const;
   [[nodiscard]] DualMachineState* findMachine(char machineId);
   [[nodiscard]] const DualMachineState* activeEditMachine() const;
@@ -379,6 +400,14 @@ private:
   void clampMainPlayheadToLoop();
   void clampMachinePlayheadToLoop(DualMachineState& machine);
   void clearPendingTakeClick();
+  [[nodiscard]] bool transportPhysicsActive() const;
+  void setTransportPhysicsBypassed(bool bypassed);
+  void syncTransportPhysicsState(bool enabled);
+  [[nodiscard]] double advanceTransportPhysicalSpeed(int64_t frames);
+  void syncDualMotorRuntime(size_t machineIndex);
+  void syncAllDualMotorRuntimes();
+  [[nodiscard]] double advanceDualMotorPhysicalSpeed(size_t machineIndex, int64_t frames);
+  [[nodiscard]] bool anyDualMotorMotionActive() const;
   [[nodiscard]] std::array<float, kWaveformBins> waveformForTake(const Take& take) const;
   [[nodiscard]] std::array<float, kWaveformBins> waveformForSourceRange(int64_t sourceStartFrame, int64_t frames) const;
   [[nodiscard]] int64_t activeTapeContentEnd() const;
@@ -392,6 +421,12 @@ private:
   [[nodiscard]] double livePhaseReadSpeedMultiplier(LivePhaseAssignment assignment, double positionSample) const;
   [[nodiscard]] int64_t livePhaseCycleSamples(LivePhaseAssignment assignment) const;
   [[nodiscard]] double livePhaseOriginSample(LivePhaseAssignment assignment) const;
+  [[nodiscard]] SourceAnalogMetadata makeSourceAnalogMetadata(SourceAnalogOperation operation,
+                                                              int targetTrack,
+                                                              int64_t startSample,
+                                                              int64_t lengthSamples,
+                                                              uint8_t sourceTrackMask,
+                                                              double recordedTapeSpeedIps = 15.0) const;
   [[nodiscard]] double phasePrintPreviewModValue(const PhasePrintPreviewState& preview, int64_t sampleOffset) const;
   [[nodiscard]] double phasePrintPreviewReadSample(const PhasePrintPreviewState& preview, int64_t elapsedSamples) const;
   [[nodiscard]] char machineIdForTrack(int track) const;
@@ -402,6 +437,7 @@ private:
   void syncPlaybackPositionToTransport();
   Result jumpByGridToStep(int steps, int64_t step);
   Result startRecordingSegment();
+  void reserveRealtimeRecordCapacity();
   void restoreMuteRecord(const Recording& recording);
   [[nodiscard]] TakeState captureTakeState(int takeId) const;
   [[nodiscard]] SourceState captureSourceState(int sourceId) const;
@@ -420,6 +456,8 @@ private:
   Transport transport_;
   DualTapeState dualTape_;
   LivePhaseState phase_;
+  AnalogTapeState analogTape_;
+  bool transportPhysicsBypassed_ = false;
   PhasePrintPreviewState phasePrintPreview_;
   ResampleRuntimeState resample_;
   KeyboardShuttleState keyboardShuttle_;
@@ -429,7 +467,9 @@ private:
   std::vector<float> resampleRight_;
   TransferState transfer_;
   std::array<double, 2> dualPlaybackPosition_{0.0, 0.0};
+  std::array<analog::TransportMotor, 2> dualMotors_;
   double playbackPosition_ = 0.0;
+  analog::TransportMotor transportMotor_;
   Recording recording_;
   LoopEditState loopEdit_;
   PendingTakeClick pendingTakeClick_;

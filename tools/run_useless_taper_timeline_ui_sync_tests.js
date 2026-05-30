@@ -77,7 +77,7 @@ function assertSet(setMessages, name, value) {
 
 function testTransportSnapshotSyncDoesNotEmitCommands() {
   const { context, outletMessages, setMessages } = createTimelineContext();
-  context.transport(120, 0, 0, 1, 0, -1, 2.5, 0);
+  context.transport(120, 0, 0, 1, 0, -1, 0.5, 0, 0, 2.5);
 
   assertSet(setMessages, "reverse-live", 1);
   assertSet(setMessages, "reverse-toggle", 1);
@@ -124,6 +124,18 @@ function testGridDivisionSnapshotSync() {
   assert.deepStrictEqual(outletMessages, []);
 }
 
+function testAnalogSnapshotSyncAndVisibleControls() {
+  const { context, outletMessages, setMessages } = createTimelineContext();
+  context.analog_modules(1, 1, 0, 1, 0, 123, 456);
+
+  assertSet(setMessages, "analog-color-live", 1);
+  assertSet(setMessages, "analog-transport-live", 1);
+  assertSet(setMessages, "analog-wow-flutter-live", 0);
+  assertSet(setMessages, "analog-generation-live", 1);
+  assertSet(setMessages, "analog-noise-wear-live", 0);
+  assert.deepStrictEqual(outletMessages, []);
+}
+
 function testMainPatcherKeepsKeyboardFallbackWithoutLegacyPhasePrint() {
   const patcher = JSON.parse(fs.readFileSync(maxpatPath, "utf8")).patcher;
   const boxes = patcher.boxes.map((entry) => entry.box);
@@ -137,7 +149,12 @@ function testMainPatcherKeepsKeyboardFallbackWithoutLegacyPhasePrint() {
     "phase-enable-live",
     "phase-assign-menu",
     "phase-target-menu",
-    "phase-print-waveform"
+    "phase-print-waveform",
+    "analog-color-live",
+    "analog-transport-live",
+    "analog-wow-flutter-live",
+    "analog-generation-live",
+    "analog-noise-wear-live"
   ]);
   const forbiddenIds = new Set([
     "phase-print-ab",
@@ -161,6 +178,22 @@ function testMainPatcherKeepsKeyboardFallbackWithoutLegacyPhasePrint() {
     assert(!forbiddenIds.has(patchline.source && patchline.source[0]), "removed object used as patchline source");
     assert(!forbiddenIds.has(patchline.destination && patchline.destination[0]), "removed object used as patchline destination");
   }
+  const requiredAnalogMessages = new Map([
+    ["analog-color-msg", "analog_color $1"],
+    ["analog-transport-msg", "analog_transport $1"],
+    ["analog-wow-flutter-msg", "analog_wow_flutter $1"],
+    ["analog-generation-msg", "analog_generation $1"],
+    ["analog-noise-wear-msg", "analog_noise_wear $1"]
+  ]);
+  for (const [id, text] of requiredAnalogMessages) {
+    const box = boxes.find((candidate) => candidate.id === id);
+    assert(box, `missing analog message object: ${id}`);
+    assert.strictEqual(box.text, text, `wrong analog message text for ${id}`);
+    assert((patcher.lines || []).some(({ patchline }) => patchline.source && patchline.source[0] === id &&
+      patchline.destination && patchline.destination[0] === "engine"), `${id} must connect to engine`);
+  }
+  assert(!boxIds.has("motor-speed-live"), "normal transport motor regime must remain internal");
+  assert(!boxIds.has("motor-speed-msg"), "normal transport must not expose a motor_speed command");
 }
 
 const tests = [
@@ -168,6 +201,7 @@ const tests = [
   ["mixer snapshot sync covers legacy and live controls", testMixerSnapshotSyncCoversLegacyAndLiveControls],
   ["dual and phase snapshot sync", testDualAndPhaseSnapshotSync],
   ["grid division snapshot sync", testGridDivisionSnapshotSync],
+  ["analog snapshot sync and visible controls", testAnalogSnapshotSyncAndVisibleControls],
   ["main patcher keeps keyboard fallback without legacy phase print", testMainPatcherKeepsKeyboardFallbackWithoutLegacyPhasePrint]
 ];
 

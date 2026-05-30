@@ -30,6 +30,7 @@ Snapshot Engine::snapshot() const {
   snap.transport = transport_;
   snap.dualTape = dualTape_;
   snap.phase = phase_;
+  snap.analogTape = analogTape_;
   snap.phasePrintPreview = phasePrintPreview_;
   snap.resample = resample_;
   snap.transfer = transfer_;
@@ -77,6 +78,7 @@ UiSnapshot Engine::uiSnapshot() const {
   snap.transport = transport_;
   snap.dualTape = dualTape_;
   snap.phase = phase_;
+  snap.analogTape = analogTape_;
   snap.phasePrintPreview = phasePrintPreview_;
   snap.resample = resample_;
   snap.transfer = transfer_;

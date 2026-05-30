@@ -21,6 +21,21 @@ bool validGrid(const TapeGrid& grid) {
          mode >= static_cast<int>(GridMode::Off) && mode <= static_cast<int>(GridMode::Bar);
 }
 
+uint32_t hashAnalogWord(uint32_t hash, uint64_t value) {
+  hash ^= static_cast<uint32_t>(value & 0xffffffffu);
+  hash *= 16777619u;
+  hash ^= static_cast<uint32_t>((value >> 32) & 0xffffffffu);
+  hash *= 16777619u;
+  return hash;
+}
+
+uint64_t analogDoubleBits(double value) {
+  uint64_t bits = 0;
+  static_assert(sizeof(bits) == sizeof(value));
+  std::memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
 int snapGridDivision(int denominator) {
   if (denominator <= 1) {
     return 1;
@@ -64,6 +79,11 @@ Result Engine::createSource(const std::vector<float>& left, const std::vector<fl
   source.id = nextSourceId_++;
   source.startFrame = start;
   source.lengthFrames = static_cast<int64_t>(left.size());
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::ExternalSource,
+                                           -1,
+                                           0,
+                                           source.lengthFrames,
+                                           0);
   *sourceIdOut = source.id;
   return {};
 }
@@ -110,6 +130,80 @@ Result Engine::createTake(int track,
   return {};
 }
 
+Result Engine::setAnalogTapeModule(AnalogTapeModule module, bool enabled) {
+  switch (module) {
+    case AnalogTapeModule::Color:
+      analogTape_.modules.color = enabled;
+      return {};
+    case AnalogTapeModule::TransportPhysics:
+      analogTape_.modules.transportPhysics = enabled;
+      syncTransportPhysicsState(enabled);
+      return {};
+    case AnalogTapeModule::WowFlutter:
+      analogTape_.modules.wowFlutter = enabled;
+      return {};
+    case AnalogTapeModule::GenerationLoss:
+      analogTape_.modules.generationLoss = enabled;
+      return {};
+    case AnalogTapeModule::NoiseWear:
+      analogTape_.modules.noiseWear = enabled;
+      return {};
+  }
+  return {ErrorCode::InvalidArgument};
+}
+
+Result Engine::setAnalogTapeModules(const AnalogTapeModules& modules) {
+  analogTape_.modules = modules;
+  syncTransportPhysicsState(modules.transportPhysics);
+  return {};
+}
+
+SourceAnalogMetadata Engine::makeSourceAnalogMetadata(SourceAnalogOperation operation,
+                                                      int targetTrack,
+                                                      int64_t startSample,
+                                                      int64_t lengthSamples,
+                                                      uint8_t sourceTrackMask,
+                                                      double recordedTapeSpeedIps) const {
+  SourceAnalogMetadata metadata;
+  metadata.recordedTapeSpeedIps =
+      std::isfinite(recordedTapeSpeedIps) && recordedTapeSpeedIps > 0.0 ? recordedTapeSpeedIps : 15.0;
+
+  const int64_t endSample = startSample + std::max<int64_t>(0, lengthSamples);
+  if (sourceTrackMask != 0 && lengthSamples > 0) {
+    for (const Take& take : takes_) {
+      if (!take.active || take.tapeId != transport_.activeTapeId ||
+          (sourceTrackMask & static_cast<uint8_t>(1u << take.track)) == 0) {
+        continue;
+      }
+      if (take.start >= endSample || take.start + take.length <= startSample) {
+        continue;
+      }
+      const Source* source = findSource(take.sourceId);
+      if (source == nullptr) {
+        continue;
+      }
+      metadata.generation = std::max(metadata.generation, source->analog.generation);
+      metadata.analogFlags |= source->analog.analogFlags;
+    }
+  }
+
+  uint32_t hash = 2166136261u;
+  hash = hashAnalogWord(hash, static_cast<uint64_t>(operation));
+  hash = hashAnalogWord(hash, static_cast<uint64_t>(sampleRate_));
+  hash = hashAnalogWord(hash, static_cast<uint64_t>(tapeLengthSamples_));
+  hash = hashAnalogWord(hash, static_cast<uint64_t>(transport_.activeTapeId));
+  hash = hashAnalogWord(hash, static_cast<uint64_t>(targetTrack + 4096));
+  hash = hashAnalogWord(hash, static_cast<uint64_t>(startSample));
+  hash = hashAnalogWord(hash, static_cast<uint64_t>(lengthSamples));
+  hash = hashAnalogWord(hash, static_cast<uint64_t>(sourceTrackMask));
+  hash = hashAnalogWord(hash, static_cast<uint64_t>(nextSourceId_));
+  hash = hashAnalogWord(hash, analogDoubleBits(metadata.recordedTapeSpeedIps));
+  hash = hashAnalogWord(hash, analogTape_.wowFlutterSeed);
+  hash = hashAnalogWord(hash, analogTape_.noiseWearSeed);
+  metadata.seed = hash != 0 ? hash : 0x6d2b79f5u;
+  return metadata;
+}
+
 Result Engine::applyControlCommand(const ControlCommand& command) {
   switch (command.type) {
     case ControlCommandType::Play:
@@ -117,7 +211,7 @@ Result Engine::applyControlCommand(const ControlCommand& command) {
     case ControlCommandType::Stop:
       return stop();
     case ControlCommandType::PlayStop:
-      return (transport_.isPlaying || transport_.isRecording) ? stop() : play();
+      return (transport_.motorEnabled || transport_.motionActive || transport_.isRecording) ? stop() : play();
     case ControlCommandType::ToggleRecord:
       if (transport_.isRecording) {
         int takeId = 0;
@@ -136,7 +230,8 @@ Result Engine::applyControlCommand(const ControlCommand& command) {
       if (!std::isfinite(command.value)) {
         return {ErrorCode::InvalidArgument};
       }
-      return setTransportSpeed(std::max(0.125, std::min(4.0, transport_.desiredSpeed * std::pow(2.0, command.value / 12.0))));
+      return setTransportSpeed(
+          std::max(0.125, std::min(4.0, transport_.desiredSpeed * std::pow(2.0, command.value / 12.0))));
     case ControlCommandType::SeekPlayhead:
       return seek(command.sample);
     case ControlCommandType::SetLoop:
@@ -235,6 +330,8 @@ Result Engine::applyControlCommand(const ControlCommand& command) {
       return setLivePhaseAssignment(command.livePhaseAssignment);
     case ControlCommandType::ResetLivePhase:
       return resetLivePhase();
+    case ControlCommandType::SetAnalogTapeModule:
+      return setAnalogTapeModule(command.analogModule, command.value != 0.0);
     case ControlCommandType::SelectTake:
       return selectTake(command.takeId);
     case ControlCommandType::ToggleTakeSelection:
@@ -795,6 +892,7 @@ void Engine::applyDeltaBefore(const UndoDelta& delta) {
   clipboard_ = delta.beforeClipboard;
   if (delta.hasDualTapeChange) {
     dualTape_ = delta.beforeDualTape;
+    syncAllDualMotorRuntimes();
     dualPlaybackPosition_[0] = static_cast<double>(dualTape_.machines[0].playheadSample);
     dualPlaybackPosition_[1] = static_cast<double>(dualTape_.machines[1].playheadSample);
   }
@@ -812,6 +910,7 @@ void Engine::applyDeltaAfter(const UndoDelta& delta) {
   clipboard_ = delta.afterClipboard;
   if (delta.hasDualTapeChange) {
     dualTape_ = delta.afterDualTape;
+    syncAllDualMotorRuntimes();
     dualPlaybackPosition_[0] = static_cast<double>(dualTape_.machines[0].playheadSample);
     dualPlaybackPosition_[1] = static_cast<double>(dualTape_.machines[1].playheadSample);
   }

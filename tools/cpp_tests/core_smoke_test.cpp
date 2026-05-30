@@ -16,6 +16,8 @@ using useless_taper::Engine;
 using useless_taper::ErrorCode;
 using useless_taper::GridMode;
 using useless_taper::AudioBlock;
+using useless_taper::AnalogTapeModule;
+using useless_taper::AnalogTapeModules;
 using useless_taper::ConstAudioBlock;
 using useless_taper::ControlCommand;
 using useless_taper::ControlCommandType;
@@ -26,6 +28,9 @@ using useless_taper::PhasePrintTarget;
 using useless_taper::PhaseWaveform;
 using useless_taper::ProjectData;
 using useless_taper::RecordMode;
+using useless_taper::TapeHeadPosition;
+using useless_taper::TapePathContext;
+using useless_taper::TapePathKind;
 using useless_taper::TapeGrid;
 using useless_taper::TrackMixer;
 using useless_taper::loadAudioFileAsStereo;
@@ -942,6 +947,365 @@ void testLivePhaseResampleCaptureAndProjectRoundTrip() {
   expect(restoredPhase.valueA == 2.0 && restoredPhase.valueB == 2.0, "live phase restore values");
 }
 
+void testAnalogTapeModulesSnapshotAndProjectRoundTrip() {
+  Engine engine(48000, 128);
+  expect(!engine.snapshot().analogTape.modules.color, "analog defaults color off");
+  expect(!engine.snapshot().analogTape.modules.transportPhysics, "analog defaults transport off");
+  expect(!engine.snapshot().analogTape.modules.wowFlutter, "analog defaults wow off");
+  expect(!engine.snapshot().analogTape.modules.generationLoss, "analog defaults generation off");
+  expect(!engine.snapshot().analogTape.modules.noiseWear, "analog defaults noise off");
+
+  expect(engine.setAnalogTapeModule(AnalogTapeModule::Color, true).ok(), "analog color on");
+  expect(engine.setAnalogTapeModule(AnalogTapeModule::TransportPhysics, true).ok(), "analog transport on");
+  expect(engine.setAnalogTapeModule(AnalogTapeModule::WowFlutter, true).ok(), "analog wow on");
+  expect(engine.setAnalogTapeModule(AnalogTapeModule::GenerationLoss, true).ok(), "analog generation on");
+  expect(engine.setAnalogTapeModule(AnalogTapeModule::NoiseWear, true).ok(), "analog noise on");
+  auto snap = engine.uiSnapshot();
+  expect(snap.analogTape.modules.color, "analog ui color on");
+  expect(snap.analogTape.modules.transportPhysics, "analog ui transport on");
+  expect(snap.analogTape.modules.wowFlutter, "analog ui wow on");
+  expect(snap.analogTape.modules.generationLoss, "analog ui generation on");
+  expect(snap.analogTape.modules.noiseWear, "analog ui noise on");
+
+  const auto bytes = engine.exportProjectBytes();
+  Engine restored;
+  expect(restored.restoreProjectBytes(bytes).ok(), "analog restore bytes");
+  snap = restored.uiSnapshot();
+  expect(snap.analogTape.modules.color, "analog restored color");
+  expect(snap.analogTape.modules.transportPhysics, "analog restored transport");
+  expect(snap.analogTape.modules.wowFlutter, "analog restored wow");
+  expect(snap.analogTape.modules.generationLoss, "analog restored generation");
+  expect(snap.analogTape.modules.noiseWear, "analog restored noise");
+}
+
+void testSourceAnalogMetadataProjectRoundTrip() {
+  Engine engine(48000, 128);
+  const int sourceId = addSource(engine, 16, 4.0f);
+  int takeId = 0;
+  expect(engine.createTake(0, 0, 16, sourceId, 0, 16, &takeId).ok(), "source analog take");
+  ProjectData project = engine.exportProject();
+  expect(project.sources.size() == 1, "source analog exported source");
+  expect(project.sources[0].analog.generation == 0, "source analog default generation");
+  expect(project.sources[0].analog.seed != 0, "source analog default seed");
+  expect(project.sources[0].analog.analogFlags == 0, "source analog default flags");
+  expect(project.sources[0].analog.recordedTapeSpeedIps == 15.0, "source analog default speed");
+
+  project.sources[0].analog.generation = 3;
+  project.sources[0].analog.seed = 12345;
+  project.sources[0].analog.analogFlags = useless_taper::kSourcePrintedColor | useless_taper::kSourcePrintedGenerationLoss;
+  project.sources[0].analog.recordedTapeSpeedIps = 7.5;
+  Engine restored;
+  expect(restored.restoreProject(project).ok(), "source analog restore project");
+  const ProjectData restoredProject = restored.exportProject();
+  expect(restoredProject.sources.size() == 1, "source analog restored source count");
+  expect(restoredProject.sources[0].analog.generation == 3, "source analog restored generation");
+  expect(restoredProject.sources[0].analog.seed == 12345, "source analog restored seed");
+  expect((restoredProject.sources[0].analog.analogFlags & useless_taper::kSourcePrintedColor) != 0,
+         "source analog restored color flag");
+  expect((restoredProject.sources[0].analog.analogFlags & useless_taper::kSourcePrintedGenerationLoss) != 0,
+         "source analog restored generation flag");
+  expect(restoredProject.sources[0].analog.recordedTapeSpeedIps == 7.5, "source analog restored speed");
+
+  const auto bytes = restored.exportProjectBytes();
+  Engine restoredBytes;
+  expect(restoredBytes.restoreProjectBytes(bytes).ok(), "source analog restore bytes");
+  const ProjectData bytesProject = restoredBytes.exportProject();
+  expect(bytesProject.sources[0].analog.generation == 3, "source analog bytes generation");
+  expect(bytesProject.sources[0].analog.seed == 12345, "source analog bytes seed");
+  expect(bytesProject.sources[0].analog.recordedTapeSpeedIps == 7.5, "source analog bytes speed");
+
+  ProjectData invalid = project;
+  invalid.sources[0].analog.generation = -1;
+  expect(engine.restoreProject(invalid).code == ErrorCode::InvalidArgument, "source analog rejects negative generation");
+  invalid = project;
+  invalid.sources[0].analog.analogFlags = 0x80000000u;
+  expect(engine.restoreProject(invalid).code == ErrorCode::InvalidArgument, "source analog rejects unknown flag");
+}
+
+void testSourceAnalogMetadataSeedAndLineagePolicy() {
+  Engine first(48000, 128);
+  Engine second(48000, 128);
+  const int firstSource = addSource(first, 16, 1.0f);
+  const int secondSource = addSource(second, 16, 1.0f);
+  expect(firstSource == secondSource, "source analog deterministic setup id");
+  ProjectData firstProject = first.exportProject();
+  ProjectData secondProject = second.exportProject();
+  expect(firstProject.sources.size() == 1, "source analog first source count");
+  expect(secondProject.sources.size() == 1, "source analog second source count");
+  expect(firstProject.sources[0].analog.seed != 0, "source analog seed is nonzero");
+  expect(firstProject.sources[0].analog.seed == secondProject.sources[0].analog.seed,
+         "source analog seed deterministic across equal external sources");
+
+  int takeId = 0;
+  expect(first.createTake(0, 0, 16, firstSource, 0, 16, &takeId).ok(), "source analog lineage base take");
+  ProjectData lineageProject = first.exportProject();
+  lineageProject.sources[0].analog.generation = 2;
+  lineageProject.sources[0].analog.analogFlags = useless_taper::kSourcePrintedColor;
+  Engine lineage;
+  expect(lineage.restoreProject(lineageProject).ok(), "source analog lineage restore");
+  int bouncedId = 0;
+  expect(lineage.bounceToTrack(1, static_cast<uint8_t>(1u << 0), 0, 8, &bouncedId).ok(),
+         "source analog lineage bounce");
+  const ProjectData bouncedProject = lineage.exportProject();
+  expect(bouncedProject.sources.size() == 2, "source analog lineage source count");
+  const auto& bouncedSource = bouncedProject.sources[1];
+  expect(bouncedSource.analog.generation == 2, "source analog lineage generation preserved");
+  expect((bouncedSource.analog.analogFlags & useless_taper::kSourcePrintedColor) != 0,
+         "source analog lineage flags preserved");
+  expect((bouncedSource.analog.analogFlags & useless_taper::kSourcePrintedGenerationLoss) == 0,
+         "source analog lineage does not invent printed generation flag before dsp");
+  expect(bouncedSource.analog.seed != 0, "source analog bounce seed is nonzero");
+}
+
+void testAnalogTapeModulesDoNotChangeCleanAudioYet() {
+  Engine clean(48000, 128);
+  Engine analog(48000, 128);
+  const int cleanSource = addSource(clean, 32, 1.0f);
+  const int analogSource = addSource(analog, 32, 1.0f);
+  int takeId = 0;
+  expect(clean.createTake(0, 0, 32, cleanSource, 0, 32, &takeId).ok(), "analog clean take");
+  expect(analog.createTake(0, 0, 32, analogSource, 0, 32, &takeId).ok(), "analog enabled take");
+  AnalogTapeModules modules;
+  modules.color = true;
+  modules.transportPhysics = true;
+  modules.wowFlutter = true;
+  modules.generationLoss = true;
+  modules.noiseWear = true;
+  expect(analog.setAnalogTapeModules(modules).ok(), "analog all modules on no dsp");
+  expectBuffersNear(analog.renderMix(0, 32), clean.renderMix(0, 32), "analog state does not change render before dsp");
+}
+
+void testTapePathContextHeadPositionIsNeutralBeforeDsp() {
+  Engine engine(48000, 128);
+
+  TapePathContext monitor;
+  monitor.kind = TapePathKind::Monitor;
+  monitor.captureTransport = true;
+  monitor.seed = 42;
+  const TapeHeadPosition monitorHead = engine.computeTapeHeadPosition(12.25, monitor, 0.5);
+  expectNear(static_cast<float>(monitorHead.nominalPosition), 12.25f, "tape path monitor nominal");
+  expectNear(static_cast<float>(monitorHead.physicalPosition), 12.25f, "tape path monitor physical is neutral");
+  expectNear(static_cast<float>(monitorHead.speed), 0.5f, "tape path monitor speed");
+  expectNear(static_cast<float>(monitorHead.transportOffset), 0.0f, "tape path monitor offset is neutral");
+
+  TapePathContext print;
+  print.kind = TapePathKind::Resample;
+  print.commitColor = true;
+  print.commitNoiseWear = true;
+  print.commitGenerationLoss = true;
+  print.generation = 2;
+  print.seed = 99;
+  print.targetTrack = 1;
+  const TapeHeadPosition printHead = engine.computeTapeHeadPosition(88.75, print, 2.0);
+  expectNear(static_cast<float>(printHead.physicalPosition), 88.75f, "tape path print physical is neutral");
+  expectNear(static_cast<float>(printHead.speed), 2.0f, "tape path print speed");
+}
+
+void testAnalogTransportMotorModule() {
+  useless_taper::analog::TransportMotor motor;
+  motor.setRuntime(false, false, 0.0);
+  motor.setMotorEnabled(true);
+  const double startup = motor.advance(10, 1000, true, 2.0);
+  expect(startup > 0.0 && startup < 2.0, "transport motor module ramps startup");
+  expect(motor.motionActive(), "transport motor module startup activates motion");
+
+  const double beforeRundown = std::abs(motor.physicalSpeed());
+  motor.setMotorEnabled(false);
+  static_cast<void>(motor.advance(40, 1000, true, 0.0));
+  expect(std::abs(motor.physicalSpeed()) < beforeRundown, "transport motor module runs down");
+
+  motor.setRuntime(true, true, 1.0);
+  static_cast<void>(motor.advance(20, 1000, true, -1.0));
+  expect(motor.physicalSpeed() > 0.0, "transport motor module reverse brakes before crossing zero");
+  static_cast<void>(motor.advance(900, 1000, true, -1.0));
+  expect(motor.physicalSpeed() < 0.0, "transport motor module reverse crosses zero");
+
+  motor.stopImmediately();
+  expect(!motor.motionActive() && !motor.motorEnabled(), "transport motor module immediate stop clears runtime");
+  expectNear(static_cast<float>(motor.physicalSpeed()), 0.0f, "transport motor module immediate stop clears speed");
+}
+
+void testAnalogTransportPhysicsSlewsSpeed() {
+  Engine engine(1000, 10000);
+  expect(engine.setAnalogTapeModule(AnalogTapeModule::TransportPhysics, true).ok(), "transport physics on");
+  expectNear(static_cast<float>(engine.transport().actualSpeed), 0.0f, "transport physics stopped speed");
+  expect(engine.setTransportSpeed(2.0).ok(), "transport physics stores stopped varispeed");
+  expectNear(static_cast<float>(engine.transport().desiredSpeed), 2.0f, "transport physics stopped varispeed setpoint");
+  expectNear(static_cast<float>(engine.transport().targetSpeed), 0.0f, "transport physics stopped motor target");
+  expectNear(static_cast<float>(engine.transport().actualSpeed), 0.0f, "transport physics stopped tape remains still");
+  expect(!engine.transport().motionActive, "transport physics stopped tape has no motion");
+  expect(engine.play().ok(), "transport physics play");
+  expect(engine.advanceTransport(10).ok(), "transport physics start advance");
+  expect(engine.transport().actualSpeed > 0.0, "transport physics ramps above zero");
+  expect(engine.transport().actualSpeed < 2.0, "transport physics does not jump to target");
+  const int64_t afterStart = engine.transport().playheadSample;
+  expect(afterStart > 0 && afterStart < 20, "transport physics start moves by ramped average");
+
+  expect(engine.setTransportSpeed(3.0).ok(), "transport physics varispeed target");
+  const double beforeVarispeed = engine.transport().actualSpeed;
+  expectNear(static_cast<float>(engine.transport().actualSpeed), static_cast<float>(beforeVarispeed),
+             "transport physics varispeed does not jump");
+  expect(engine.advanceTransport(20).ok(), "transport physics varispeed advance");
+  expect(engine.transport().actualSpeed > beforeVarispeed, "transport physics varispeed slews upward");
+  expect(engine.transport().actualSpeed < 3.0, "transport physics varispeed still below target");
+
+  expect(engine.stop().ok(), "transport physics stop begins decay");
+  expect(!engine.transport().isPlaying, "transport physics stop clears play latch immediately");
+  expect(!engine.transport().motorEnabled, "transport physics stop disables motor immediately");
+  expect(engine.transport().motionActive, "transport physics stop keeps tape rolling while decelerating");
+  const double beforeStopAdvance = engine.transport().actualSpeed;
+  expect(engine.advanceTransport(40).ok(), "transport physics stop decay advance");
+  expect(engine.transport().actualSpeed < beforeStopAdvance, "transport physics stop decays");
+  expect(engine.applyControlCommand({ControlCommandType::PlayStop}).ok(), "transport physics second stop rewinds rundown");
+  expect(!engine.transport().motionActive, "transport physics second stop clears tape motion");
+  expectNear(static_cast<float>(engine.transport().actualSpeed), 0.0f, "transport physics second stop speed");
+  expect(engine.transport().playheadSample == 0, "transport physics second stop rewinds to zero");
+}
+
+void testAnalogTransportPhysicsReverseCrossesZero() {
+  Engine engine(1000, 10000);
+  expect(engine.seek(1000).ok(), "transport physics reverse seek");
+  expect(engine.setAnalogTapeModule(AnalogTapeModule::TransportPhysics, true).ok(), "transport physics reverse on");
+  expect(engine.play().ok(), "transport physics reverse play");
+  expect(engine.advanceTransport(600).ok(), "transport physics reverse reaches forward speed");
+  const int64_t beforeReverse = engine.transport().playheadSample;
+  expect(engine.setTransportDirection(-1).ok(), "transport physics reverse direction");
+  expect(engine.advanceTransport(20).ok(), "transport physics reverse brake first");
+  const int64_t duringBrake = engine.transport().playheadSample;
+  expect(duringBrake >= beforeReverse, "transport physics reverse keeps old direction while braking");
+  expect(engine.advanceTransport(900).ok(), "transport physics reverse crosses zero");
+  expect(engine.transport().playheadSample < duringBrake, "transport physics reverse eventually moves backward");
+}
+
+void testAnalogTransportPhysicsBypassesDuringRecordAndResample() {
+  Engine engine(1000, 10000);
+  expect(engine.setAnalogTapeModule(AnalogTapeModule::TransportPhysics, true).ok(), "record physics on");
+  expect(engine.startRecord(0, 100).ok(), "record physics start");
+  expectNear(static_cast<float>(engine.transport().actualSpeed), 1.0f, "record physics bypass snaps speed");
+
+  std::array<float, 16> input{};
+  input.fill(1.0f);
+  expect(engine.recordInputBlock({input.data(), input.data(), static_cast<int64_t>(input.size())}).ok(),
+         "record physics input block");
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "record physics stop");
+  expect(takeId > 0, "record physics captures without preroll");
+  expectNear(static_cast<float>(engine.transport().actualSpeed), 0.0f, "record physics restores stopped physics");
+
+  expect(engine.beginResample(1).ok(), "resample physics start");
+  expectNear(static_cast<float>(engine.transport().actualSpeed), 1.0f, "resample physics bypass snaps speed");
+  expect(engine.cancelResample().ok(), "resample physics cancel");
+  expectNear(static_cast<float>(engine.transport().actualSpeed), 0.0f, "resample physics cancel restores physics");
+}
+
+void testAnalogTransportPhysicsDrivesDualMachineMotors() {
+  Engine enabledWhileStopped(1000, 10000);
+  expect(enabledWhileStopped.setTransportSpeed(2.0).ok(), "dual physics stopped varispeed target");
+  expect(enabledWhileStopped.setAnalogTapeModule(AnalogTapeModule::TransportPhysics, true).ok(),
+         "dual physics enable while normal stopped");
+  expect(enabledWhileStopped.setDualMode(true).ok(), "dual physics enter dual while stopped");
+  expectNear(static_cast<float>(enabledWhileStopped.dualTape().machines[0].speed), 2.0f,
+             "dual physics A inherits desired varispeed instead of stopped actual speed");
+  expectNear(static_cast<float>(enabledWhileStopped.dualTape().machines[1].speed), 2.0f,
+             "dual physics B inherits desired varispeed instead of stopped actual speed");
+  expect(enabledWhileStopped.play().ok(), "dual physics play after entering while stopped");
+  std::array<float, 64> enabledLeft{};
+  std::array<float, 64> enabledRight{};
+  expect(enabledWhileStopped.processPlaybackBlock(
+             {enabledLeft.data(), enabledRight.data(), static_cast<int64_t>(enabledLeft.size())})
+             .ok(),
+         "dual physics playback after entering while stopped");
+  expect(enabledWhileStopped.dualTape().machines[0].playheadSample > 0,
+         "dual physics A moves after entering while stopped");
+  expect(enabledWhileStopped.dualTape().machines[1].playheadSample > 0,
+         "dual physics B moves after entering while stopped");
+
+  Engine engine(1000, 10000);
+  expect(engine.seekMachine('A', 100).ok(), "dual physics seek A");
+  expect(engine.seekMachine('B', 200).ok(), "dual physics seek B");
+  expect(engine.setDualMode(true).ok(), "dual physics enable dual");
+  expect(engine.setAnalogTapeModule(AnalogTapeModule::TransportPhysics, true).ok(), "dual physics on");
+  expect(engine.play().ok(), "dual physics play");
+
+  std::array<float, 64> left{};
+  std::array<float, 64> right{};
+  expect(engine.processPlaybackBlock({left.data(), right.data(), static_cast<int64_t>(left.size())}).ok(),
+         "dual physics startup block");
+  auto snap = engine.snapshot();
+  expect(snap.dualTape.machines[0].playheadSample > 100 && snap.dualTape.machines[0].playheadSample < 164,
+         "dual physics A ramps instead of jumping");
+  expect(snap.dualTape.machines[1].playheadSample > 200 && snap.dualTape.machines[1].playheadSample < 264,
+         "dual physics B ramps instead of jumping");
+
+  expect(engine.stop().ok(), "dual physics first stop begins rundown");
+  expect(!engine.dualTape().machines[0].isPlaying && !engine.dualTape().machines[1].isPlaying,
+         "dual physics first stop clears play latches");
+  expect(engine.dualTransportMotionActive(), "dual physics first stop keeps physical motion");
+  const int64_t beforeRundown = engine.dualTape().machines[0].playheadSample;
+  expect(engine.processPlaybackBlock({left.data(), right.data(), static_cast<int64_t>(left.size())}).ok(),
+         "dual physics rundown block");
+  expect(engine.dualTape().machines[0].playheadSample > beforeRundown, "dual physics rundown remains audible and advances");
+
+  expect(engine.stop().ok(), "dual physics second stop rewinds rundown");
+  expect(!engine.dualTransportMotionActive(), "dual physics second stop clears physical motion");
+  expect(engine.dualTape().machines[0].playheadSample == 0 && engine.dualTape().machines[1].playheadSample == 0,
+         "dual physics second stop rewinds both machines");
+
+  Engine bypassed(1000, 10000);
+  expect(bypassed.seekMachine('A', 100).ok(), "dual resample physics seek A");
+  expect(bypassed.seekMachine('B', 200).ok(), "dual resample physics seek B");
+  expect(bypassed.setDualMode(true).ok(), "dual resample physics enable dual");
+  expect(bypassed.setAnalogTapeModule(AnalogTapeModule::TransportPhysics, true).ok(), "dual resample physics on");
+  expect(bypassed.play().ok(), "dual resample physics play");
+  expect(bypassed.beginResample(1).ok(), "dual resample physics begin");
+  std::array<float, 4> bypassLeft{};
+  std::array<float, 4> bypassRight{};
+  expect(bypassed.processPlaybackBlock({bypassLeft.data(), bypassRight.data(), static_cast<int64_t>(bypassLeft.size())}).ok(),
+         "dual resample physics bypass block");
+  expect(bypassed.dualTape().machines[0].playheadSample == 104 && bypassed.dualTape().machines[1].playheadSample == 204,
+         "dual resample physics bypass uses instant digital transport");
+  expect(bypassed.cancelResample().ok(), "dual resample physics cancel");
+
+  Engine reversing(1000, 10000);
+  expect(reversing.seekMachine('A', 1000).ok(), "dual reverse physics seek A");
+  expect(reversing.seekMachine('B', 2000).ok(), "dual reverse physics seek B");
+  expect(reversing.setDualMode(true).ok(), "dual reverse physics enable dual");
+  expect(reversing.setAnalogTapeModule(AnalogTapeModule::TransportPhysics, true).ok(), "dual reverse physics on");
+  expect(reversing.play().ok(), "dual reverse physics play");
+  std::array<float, 600> reverseLeft{};
+  std::array<float, 600> reverseRight{};
+  expect(reversing.processPlaybackBlock({reverseLeft.data(), reverseRight.data(), static_cast<int64_t>(reverseLeft.size())}).ok(),
+         "dual reverse physics reaches forward speed");
+  const int64_t beforeReverse = reversing.dualTape().machines[0].playheadSample;
+  expect(reversing.setMachineDirection('A', -1).ok(), "dual reverse physics local direction");
+  std::array<float, 20> brakeLeft{};
+  std::array<float, 20> brakeRight{};
+  expect(reversing.processPlaybackBlock({brakeLeft.data(), brakeRight.data(), static_cast<int64_t>(brakeLeft.size())}).ok(),
+         "dual reverse physics brake block");
+  const int64_t duringBrake = reversing.dualTape().machines[0].playheadSample;
+  expect(duringBrake >= beforeReverse, "dual reverse physics keeps old direction while braking");
+  std::array<float, 900> reverseCrossLeft{};
+  std::array<float, 900> reverseCrossRight{};
+  expect(reversing.processPlaybackBlock(
+             {reverseCrossLeft.data(), reverseCrossRight.data(), static_cast<int64_t>(reverseCrossLeft.size())})
+             .ok(),
+         "dual reverse physics crosses zero");
+  expect(reversing.dualTape().machines[0].playheadSample < duringBrake,
+         "dual reverse physics eventually moves backward");
+}
+
+void testEngineControllerAnalogTapeCommands() {
+  useless_taper::EngineController controller(48000, 128);
+  expect(controller.setAnalogTapeModule(AnalogTapeModule::Color, true).ok(), "controller analog color");
+  expect(controller.snapshot().analogTape.modules.color, "controller cached analog snapshot");
+  expect(!controller.snapshot().analogTape.modules.wowFlutter, "controller cached analog wow default");
+
+  ControlCommand command = controlCommandValue(ControlCommandType::SetAnalogTapeModule, 1.0);
+  command.analogModule = AnalogTapeModule::WowFlutter;
+  expect(controller.applyControlCommand(command).ok(), "controller analog control command");
+  expect(controller.snapshot().analogTape.modules.wowFlutter, "controller analog control command snapshot");
+}
+
 void testPlaybackBlockMatchesRenderAndAdvances() {
   Engine engine(48000, 48000 * 60);
   const int sourceId = addSource(engine, 16, 10.0f);
@@ -1133,6 +1497,36 @@ void testRecordMultipleBlocksAndMonoInput() {
   for (int i = 0; i < 4; ++i) {
     expectNear(rendered.left[static_cast<size_t>(i)], static_cast<float>(i + 1), "record multi left");
     expectNear(rendered.right[static_cast<size_t>(i)], static_cast<float>(i + 1), "record multi right");
+  }
+}
+
+void testRecordVectorBlocksPlayBackWithoutDiscontinuities() {
+  Engine engine(48000, 4096);
+  constexpr int kBlockFrames = 64;
+  constexpr int kBlocks = 24;
+  std::vector<float> input(static_cast<size_t>(kBlockFrames));
+  std::vector<float> expected;
+  expected.reserve(static_cast<size_t>(kBlockFrames * kBlocks));
+  expect(engine.startRecord(0, 0).ok(), "start vector block record");
+  for (int block = 0; block < kBlocks; ++block) {
+    for (int i = 0; i < kBlockFrames; ++i) {
+      const float sample = static_cast<float>((block * kBlockFrames + i) % 257) / 257.0f;
+      input[static_cast<size_t>(i)] = sample;
+      expected.push_back(sample);
+    }
+    expect(engine.recordInputBlock({input.data(), input.data(), kBlockFrames}).ok(), "record vector block");
+  }
+  int takeId = 0;
+  expect(engine.stopRecord(&takeId).ok(), "stop vector block record");
+  expect(engine.seek(0).ok(), "seek vector block playback");
+  expect(engine.play().ok(), "play vector block recording");
+  std::vector<float> left(expected.size(), 0.0f);
+  std::vector<float> right(expected.size(), 0.0f);
+  expect(engine.processPlaybackBlock({left.data(), right.data(), static_cast<int64_t>(left.size())}).ok(),
+         "process vector block playback");
+  for (size_t i = 0; i < expected.size(); ++i) {
+    expectNear(left[i], expected[i], "vector block playback left");
+    expectNear(right[i], expected[i], "vector block playback right");
   }
 }
 
@@ -3240,6 +3634,17 @@ int main() {
   testDualTapePhasePrint();
   testLivePhaseNormalTransportAndDualIsolation();
   testLivePhaseResampleCaptureAndProjectRoundTrip();
+  testAnalogTapeModulesSnapshotAndProjectRoundTrip();
+  testSourceAnalogMetadataProjectRoundTrip();
+  testSourceAnalogMetadataSeedAndLineagePolicy();
+  testAnalogTapeModulesDoNotChangeCleanAudioYet();
+  testTapePathContextHeadPositionIsNeutralBeforeDsp();
+  testAnalogTransportMotorModule();
+  testAnalogTransportPhysicsSlewsSpeed();
+  testAnalogTransportPhysicsReverseCrossesZero();
+  testAnalogTransportPhysicsBypassesDuringRecordAndResample();
+  testAnalogTransportPhysicsDrivesDualMachineMotors();
+  testEngineControllerAnalogTapeCommands();
   testPlaybackBlockMatchesRenderAndAdvances();
   testPlaybackBlockStopsAtTapeEnd();
   testPlaybackBlockLoops();
@@ -3251,6 +3656,7 @@ int main() {
   testMuteRecordRestoresPreviousMuteState();
   testSetActiveTrack();
   testRecordMultipleBlocksAndMonoInput();
+  testRecordVectorBlocksPlayBackWithoutDiscontinuities();
   testReverseRecordWritesBackwardOntoTimeline();
   testReverseRecordPreviewWaveformMatchesCommittedOrientation();
   testReverseRecordClampsAtTapeStart();
@@ -3323,6 +3729,6 @@ int main() {
   testProjectRestoreRejectsInvalidWithoutMutation();
   testProjectBytesExportRestoreRoundTrip();
   testProjectBytesRejectsCorruptWithoutMutation();
-  std::cout << "101/101 C++ core smoke tests passed\n";
+  std::cout << "110/110 C++ core smoke tests passed\n";
   return 0;
 }

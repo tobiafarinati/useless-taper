@@ -148,6 +148,15 @@ Result EngineController::resetLivePhase() {
   return runMutation([this]() { return engine_.resetLivePhase(); }, EngineEventKind::SnapshotRefreshed);
 }
 
+Result EngineController::setAnalogTapeModule(AnalogTapeModule module, bool enabled) {
+  return runMutation([this, module, enabled]() { return engine_.setAnalogTapeModule(module, enabled); },
+                     EngineEventKind::SnapshotRefreshed);
+}
+
+Result EngineController::setAnalogTapeModules(const AnalogTapeModules& modules) {
+  return runMutation([this, modules]() { return engine_.setAnalogTapeModules(modules); }, EngineEventKind::SnapshotRefreshed);
+}
+
 Result EngineController::setMachineSpeed(char machineId, double speed) {
   return runMutation([this, machineId, speed]() { return engine_.setMachineSpeed(machineId, speed); },
                      EngineEventKind::SnapshotRefreshed);

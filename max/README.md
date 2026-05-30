@@ -8,7 +8,7 @@ Current status:
 - The C++ core remains in `include/useless_taper_core` and `src/useless_taper_core`.
 - The Max wrapper owns message routing and audio callback glue only.
 - The Max UI must render snapshots from the core; it must not maintain its own take model.
-- Product direction: keep one realtime capture path, Resample. Legacy Phase Print controls/code are provisional and should migrate toward live Phase plus unified Resample capture.
+- Product direction: keep one realtime capture path, Resample. The Max wrapper now exposes unified Resample and live Phase messages; legacy Phase Print code remains compatibility/provisional material and must not become a second product workflow.
 
 ## SDK Requirement
 
@@ -138,12 +138,16 @@ play
 stop
   while recording: stop, commit the take, and rewind to zero
   while playing: stop playback
+  with Transport Physics during rundown: second press interrupts residual motion and rewinds immediately to zero
   while already stopped: rewind to zero
 record
   while stopped: record on the active track at the current playhead
+  with Transport Physics enabled: temporarily bypass Physics during digital capture and restore it when recording stops
   while already recording: stop, commit the take, and rewind to zero
 seek <sample>
 track <index>
+speed <value>
+  normal-mode varispeed target; Transport Physics changes how internal tape motion reaches it
 loop <enabled> <start> <end>
 record_start <track> <sample>
   while already recording: stop, commit the take, and rewind to zero
@@ -173,6 +177,7 @@ request_waveform <takeId> <visibleStart> <visibleLength> <binCount>
   asks C++ for viewport-resolution peak data; the external replies with `waveform_view`
 dual <0|1>
   diagnostic Dual Tape Mode switch; when enabled, T1-T2 are Machine A and T3-T4 are Machine B
+  Transport Physics uses independent internal A/B motor instances with the same startup, reverse, and rundown model as normal transport
 machine_play <A|B> <0|1>
   diagnostic per-machine play/stop for Dual Tape Mode
 machine_seek <A|B> <sample>

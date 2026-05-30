@@ -8,6 +8,8 @@ namespace useless_taper {
 
 namespace {
 
+constexpr double kTransportStopThreshold = 0.0001;
+
 double livePhaseWaveformUnit(PhaseWaveform waveform, double phase) {
   const double p = phase - std::floor(phase);
   switch (waveform) {
@@ -71,6 +73,7 @@ Result Engine::play() {
   if (dualTape_.enabled) {
     dualTape_.machines[0].isPlaying = true;
     dualTape_.machines[1].isPlaying = true;
+    syncAllDualMotorRuntimes();
     return {};
   }
   if (transport_.direction < 0 && transport_.playheadSample <= 0) {
@@ -79,25 +82,59 @@ Result Engine::play() {
       transport_.playheadSample = std::min(contentEnd - 1, tapeLengthSamples_);
     }
   }
+  transport_.motorEnabled = true;
   transport_.isPlaying = true;
+  transport_.motionActive = true;
+  transportMotor_.setMotorEnabled(true);
+  if (transportPhysicsActive()) {
+    transport_.targetSpeed = transport_.desiredSpeed;
+  }
   syncPlaybackPositionToTransport();
   return {};
 }
 
 Result Engine::stop() {
   if (dualTape_.enabled) {
-    const bool anyPlaying = dualTape_.machines[0].isPlaying || dualTape_.machines[1].isPlaying;
-    if (anyPlaying) {
+    const bool anyMotorEnabled = dualMotors_[0].motorEnabled() || dualMotors_[1].motorEnabled();
+    if (anyMotorEnabled) {
       dualTape_.machines[0].isPlaying = false;
       dualTape_.machines[1].isPlaying = false;
+      syncAllDualMotorRuntimes();
+    } else if (transportPhysicsActive() && anyDualMotorMotionActive()) {
+      for (analog::TransportMotor& motor : dualMotors_) {
+        motor.stopImmediately();
+      }
+      static_cast<void>(seekMachine('A', 0));
+      static_cast<void>(seekMachine('B', 0));
     } else {
       static_cast<void>(seekMachine('A', 0));
       static_cast<void>(seekMachine('B', 0));
     }
     return {};
   }
-  if (transport_.isPlaying) {
+  if (transport_.motorEnabled) {
+    transport_.motorEnabled = false;
     transport_.isPlaying = false;
+    transportMotor_.setMotorEnabled(false);
+    if (transportPhysicsActive() && transport_.actualSpeed > kTransportStopThreshold) {
+      transport_.targetSpeed = 0.0;
+      return {};
+    }
+    transport_.motionActive = false;
+    if (transportPhysicsActive()) {
+      transport_.targetSpeed = 0.0;
+      transport_.actualSpeed = 0.0;
+      transportMotor_.stopImmediately();
+    }
+    syncPlaybackPositionToTransport();
+    return {};
+  }
+  if (transportPhysicsActive() && transport_.motionActive) {
+    transport_.motionActive = false;
+    transport_.targetSpeed = 0.0;
+    transport_.actualSpeed = 0.0;
+    transportMotor_.stopImmediately();
+    transport_.playheadSample = 0;
     syncPlaybackPositionToTransport();
     return {};
   }
@@ -137,31 +174,154 @@ Result Engine::setTransportSpeed(double speed) {
     dualTape_.machines[1].speed = speed;
     transport_.desiredSpeed = speed;
     transport_.targetSpeed = speed;
-    transport_.actualSpeed = speed;
+    syncAllDualMotorRuntimes();
     if (recording_.active) {
       return startRecordingSegment();
     }
     return {};
   }
   transport_.desiredSpeed = speed;
-  transport_.targetSpeed = speed;
-  transport_.actualSpeed = speed;
+  transport_.targetSpeed = transport_.motorEnabled ? speed : 0.0;
+  if (transportPhysicsActive()) {
+    if (!transport_.motionActive && std::abs(transportMotor_.physicalSpeed()) <= kTransportStopThreshold) {
+      transport_.actualSpeed = 0.0;
+    }
+  } else {
+    transport_.actualSpeed = speed;
+    transportMotor_.setRuntime(transport_.motorEnabled,
+                               transport_.motionActive,
+                               static_cast<double>(transport_.direction) * speed);
+  }
   if (recording_.active) {
     return startRecordingSegment();
   }
   return {};
 }
 
+bool Engine::transportPhysicsActive() const {
+  return !transportPhysicsBypassed_ && (analogTape_.modules.transportPhysics || transport_.physicsEnabled);
+}
+
+void Engine::setTransportPhysicsBypassed(bool bypassed) {
+  if (transportPhysicsBypassed_ == bypassed) {
+    return;
+  }
+  transportPhysicsBypassed_ = bypassed;
+  if (bypassed) {
+    transport_.targetSpeed = transport_.desiredSpeed;
+    transport_.actualSpeed = transport_.desiredSpeed;
+    transportMotor_.setRuntime(transport_.motorEnabled,
+                               transport_.motionActive,
+                               static_cast<double>(transport_.direction) * transport_.desiredSpeed);
+    syncAllDualMotorRuntimes();
+    return;
+  }
+  syncTransportPhysicsState(analogTape_.modules.transportPhysics || transport_.physicsEnabled);
+}
+
+void Engine::syncTransportPhysicsState(bool enabled) {
+  transport_.physicsEnabled = enabled;
+  if (!enabled) {
+    transport_.targetSpeed = transport_.desiredSpeed;
+    transport_.actualSpeed = transport_.desiredSpeed;
+    transport_.motorEnabled = transport_.isPlaying;
+    transport_.motionActive = transport_.isPlaying;
+    transportMotor_.setRuntime(transport_.motorEnabled,
+                               transport_.motionActive,
+                               static_cast<double>(transport_.direction) * transport_.desiredSpeed);
+    syncAllDualMotorRuntimes();
+    return;
+  }
+  transport_.motorEnabled = transport_.isPlaying;
+  transport_.targetSpeed = transport_.motorEnabled ? transport_.desiredSpeed : 0.0;
+  if (!transport_.motionActive && !transport_.motorEnabled) {
+    transport_.actualSpeed = 0.0;
+    transportMotor_.stopImmediately();
+    syncAllDualMotorRuntimes();
+    return;
+  }
+  transport_.motionActive = transport_.motorEnabled || transport_.actualSpeed > kTransportStopThreshold;
+  transportMotor_.setRuntime(transport_.motorEnabled,
+                             transport_.motionActive,
+                             static_cast<double>(transport_.direction) * transport_.actualSpeed);
+  syncAllDualMotorRuntimes();
+}
+
+double Engine::advanceTransportPhysicalSpeed(int64_t frames) {
+  if (frames <= 0) {
+    return transportPhysicsActive() ? transportMotor_.physicalSpeed()
+                                    : static_cast<double>(transport_.direction) * transport_.actualSpeed;
+  }
+  if (!transportPhysicsActive()) {
+    transport_.targetSpeed = transport_.desiredSpeed;
+    transport_.actualSpeed = transport_.desiredSpeed;
+    transportMotor_.setRuntime(transport_.motorEnabled,
+                               transport_.motionActive,
+                               static_cast<double>(transport_.direction) * transport_.actualSpeed);
+    return transportMotor_.physicalSpeed();
+  }
+
+  const double target = static_cast<double>(transport_.direction) * std::max(0.0, transport_.targetSpeed);
+  const double signedSpeed = transportMotor_.advance(frames, sampleRate_, true, target);
+  transport_.actualSpeed = std::abs(transportMotor_.physicalSpeed());
+  if (transport_.targetSpeed == 0.0 && transport_.actualSpeed == 0.0) {
+    transport_.motionActive = false;
+  }
+  return signedSpeed;
+}
+
+void Engine::syncDualMotorRuntime(size_t machineIndex) {
+  if (machineIndex >= dualTape_.machines.size()) {
+    return;
+  }
+  const DualMachineState& machine = dualTape_.machines[machineIndex];
+  analog::TransportMotor& motor = dualMotors_[machineIndex];
+  if (!transportPhysicsActive()) {
+    motor.setRuntime(machine.isPlaying, machine.isPlaying, static_cast<double>(machine.direction) * machine.speed);
+    return;
+  }
+  if (!motor.motionActive() && !machine.isPlaying) {
+    motor.stopImmediately();
+    return;
+  }
+  motor.setMotorEnabled(machine.isPlaying);
+}
+
+void Engine::syncAllDualMotorRuntimes() {
+  for (size_t i = 0; i < dualTape_.machines.size(); ++i) {
+    syncDualMotorRuntime(i);
+  }
+}
+
+double Engine::advanceDualMotorPhysicalSpeed(size_t machineIndex, int64_t frames) {
+  if (machineIndex >= dualTape_.machines.size() || frames <= 0) {
+    return machineIndex < dualMotors_.size() ? dualMotors_[machineIndex].physicalSpeed() : 0.0;
+  }
+  const DualMachineState& machine = dualTape_.machines[machineIndex];
+  analog::TransportMotor& motor = dualMotors_[machineIndex];
+  const double target = motor.motorEnabled() ? static_cast<double>(machine.direction) * machine.speed : 0.0;
+  return motor.advance(frames, sampleRate_, transportPhysicsActive(), target);
+}
+
+bool Engine::anyDualMotorMotionActive() const {
+  return dualMotors_[0].motionActive() || dualMotors_[1].motionActive();
+}
+
+bool Engine::dualTransportMotionActive() const {
+  return dualTape_.enabled && anyDualMotorMotionActive();
+}
+
 Result Engine::setDualMode(bool enabled) {
   dualTape_.enabled = enabled;
   if (enabled) {
     dualTape_.globalDirection = transport_.direction;
-    dualTape_.machines[0].speed = transport_.actualSpeed;
-    dualTape_.machines[1].speed = transport_.actualSpeed;
+    dualTape_.machines[0].speed = transport_.desiredSpeed;
+    dualTape_.machines[1].speed = transport_.desiredSpeed;
     if (phase_.assignment == LivePhaseAssignment::Normal) {
       phase_.assignment = LivePhaseAssignment::MachineA;
     }
     syncDualMachineDirections();
+    syncAllDualMotorRuntimes();
   } else {
     phase_.assignment = LivePhaseAssignment::Normal;
     if (phase_.target == LivePhaseTarget::Drift) {
@@ -177,6 +337,7 @@ Result Engine::setMachinePlay(char machineId, bool playing) {
     return {ErrorCode::InvalidArgument};
   }
   machine->isPlaying = playing;
+  syncDualMotorRuntime(static_cast<size_t>(machine->id == 'A' ? 0 : 1));
   return {};
 }
 
@@ -185,9 +346,15 @@ Result Engine::stopMachine(char machineId) {
   if (machine == nullptr) {
     return {ErrorCode::InvalidArgument};
   }
-  if (machine->isPlaying) {
+  const size_t machineIndex = static_cast<size_t>(machine->id == 'A' ? 0 : 1);
+  analog::TransportMotor& motor = dualMotors_[machineIndex];
+  if (motor.motorEnabled()) {
     machine->isPlaying = false;
+    syncDualMotorRuntime(machineIndex);
     return {};
+  }
+  if (transportPhysicsActive() && motor.motionActive()) {
+    motor.stopImmediately();
   }
   return seekMachine(machine->id, 0);
 }
@@ -212,6 +379,7 @@ Result Engine::setMachineSpeed(char machineId, double speed) {
     return {ErrorCode::InvalidArgument};
   }
   machine->speed = speed;
+  syncDualMotorRuntime(static_cast<size_t>(machine->id == 'A' ? 0 : 1));
   return {};
 }
 
@@ -533,7 +701,8 @@ Result Engine::advanceMachineTransport(char machineId, int64_t frames) {
   if (machine == nullptr || frames < 0) {
     return {ErrorCode::InvalidArgument};
   }
-  if (!machine->isPlaying || frames == 0) {
+  const int index = machine->id == 'A' ? 0 : 1;
+  if (!dualMotors_[static_cast<size_t>(index)].motionActive() || frames == 0) {
     return {};
   }
   int64_t advanceFrames = frames;
@@ -546,21 +715,23 @@ Result Engine::advanceMachineTransport(char machineId, int64_t frames) {
     }
   }
 
-  const int index = machine->id == 'A' ? 0 : 1;
   int64_t remaining = advanceFrames;
-  while (remaining > 0 && machine->isPlaying) {
+  while (remaining > 0 && dualMotors_[static_cast<size_t>(index)].motionActive()) {
     const auto segment = phaseSegmentForMachine(*machine, remaining);
     const int64_t segmentFrames = std::max<int64_t>(1, std::min<int64_t>(remaining, segment.first));
     const LivePhaseAssignment assignment = machine->id == 'A' ? LivePhaseAssignment::MachineA : LivePhaseAssignment::MachineB;
     const double phaseSpeed = livePhaseReadSpeedMultiplier(assignment, dualPlaybackPosition_[static_cast<size_t>(index)]);
-    const double effectiveSpeed = (machine->speed + segment.second) * phaseSpeed;
+    const double signedSpeed = advanceDualMotorPhysicalSpeed(static_cast<size_t>(index), segmentFrames);
+    const double effectiveSpeed =
+        (signedSpeed + segment.second * static_cast<double>(machine->direction)) * phaseSpeed;
     const double next = dualPlaybackPosition_[static_cast<size_t>(index)] +
-                        static_cast<double>(segmentFrames) * effectiveSpeed * static_cast<double>(machine->direction);
+                        static_cast<double>(segmentFrames) * effectiveSpeed;
     const double wrapped = wrapOrClampMachinePlayhead(*machine, next);
     dualPlaybackPosition_[static_cast<size_t>(index)] = wrapped;
     machine->playheadSample = static_cast<int64_t>(std::llround(wrapped));
     if (!machine->loopEnabled && (next <= 0.0 || next >= static_cast<double>(tapeLengthSamples_ - 1))) {
       machine->isPlaying = false;
+      syncDualMotorRuntime(static_cast<size_t>(index));
     }
     remaining -= segmentFrames;
   }

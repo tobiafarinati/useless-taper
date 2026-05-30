@@ -23,6 +23,8 @@ public:
   [[nodiscard]] int64_t tapeLengthSamples() const { return engine_.tapeLengthSamples(); }
   [[nodiscard]] const Transport& transport() const { return engine_.transport(); }
   [[nodiscard]] const DualTapeState& dualTape() const { return engine_.dualTape(); }
+  [[nodiscard]] bool dualTransportMotionActive() const { return engine_.dualTransportMotionActive(); }
+  [[nodiscard]] const AnalogTapeState& analogTape() const { return engine_.analogTape(); }
   [[nodiscard]] const TransferState& transfer() const { return engine_.transfer(); }
   [[nodiscard]] const KeyboardShuttleState& keyboardShuttle() const { return engine_.keyboardShuttle(); }
   [[nodiscard]] const Snapshot& snapshot() const { return snapshot_; }
@@ -79,6 +81,8 @@ public:
   [[nodiscard]] Result setLivePhaseEnabled(bool enabled);
   [[nodiscard]] Result setLivePhaseAssignment(LivePhaseAssignment assignment);
   [[nodiscard]] Result resetLivePhase();
+  [[nodiscard]] Result setAnalogTapeModule(AnalogTapeModule module, bool enabled);
+  [[nodiscard]] Result setAnalogTapeModules(const AnalogTapeModules& modules);
   [[nodiscard]] Result setMachineLoop(char machineId, int64_t startSample, int64_t endSample, bool enabled);
   [[nodiscard]] Result toggleLoop();
   [[nodiscard]] Result toggleMachineLoop(char machineId);

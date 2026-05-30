@@ -599,6 +599,11 @@ Result Engine::mergeDropClipboardAtPlayhead(int* takeIdOut) {
   Source& source = sources_[sourceSlot];
   source.active = true;
   source.id = nextSourceId_++;
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::RenderEdit,
+                                           targetTrack,
+                                           replaceStart,
+                                           replaceLength,
+                                           static_cast<uint8_t>(1u << targetTrack));
   source.startFrame = sourceStartFrame;
   source.lengthFrames = replaceLength;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
@@ -1076,6 +1081,11 @@ Result Engine::importAudioToTrack(const StereoBuffer& audio,
   Source& source = sources_[static_cast<size_t>(sourceSlot)];
   source.active = true;
   source.id = nextSourceId_++;
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::Import,
+                                           track,
+                                           startSample,
+                                           lengthSamples,
+                                           0);
   source.startFrame = sourceStartFrame;
   source.lengthFrames = lengthSamples;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
@@ -1271,6 +1281,11 @@ Result Engine::bounceToTrack(int targetTrack,
   Source& source = sources_[static_cast<size_t>(sourceSlot)];
   source.active = true;
   source.id = nextSourceId_++;
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::Bounce,
+                                           targetTrack,
+                                           startSample,
+                                           lengthSamples,
+                                           sourceTrackMask);
   source.startFrame = sourceStartFrame;
   source.lengthFrames = lengthSamples;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
@@ -1494,6 +1509,12 @@ Result Engine::phasePrint(char sourceMachineId,
   Source& source = sources_[static_cast<size_t>(sourceSlot)];
   source.active = true;
   source.id = nextSourceId_++;
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::RenderEdit,
+                                           destinationTrack,
+                                           startSample,
+                                           lengthSamples,
+                                           static_cast<uint8_t>(1u << sourceMachine->tracks[0]) |
+                                               static_cast<uint8_t>(1u << sourceMachine->tracks[1]));
   source.startFrame = sourceStartFrame;
   source.lengthFrames = lengthSamples;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
@@ -1757,6 +1778,11 @@ Result Engine::joinSelectedTake(int* takeIdOut) {
   Source& source = sources_[sourceSlot];
   source.active = true;
   source.id = nextSourceId_++;
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::RenderEdit,
+                                           left->track,
+                                           start,
+                                           length,
+                                           static_cast<uint8_t>(1u << left->track));
   source.startFrame = sourceStartFrame;
   source.lengthFrames = length;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
@@ -1876,6 +1902,11 @@ Result Engine::reverseSelectedTake(int* takeIdOut) {
     Source& source = sources_[static_cast<size_t>(sourceSlot)];
     source.active = true;
     source.id = nextSourceId_++;
+    source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::RenderEdit,
+                                             targetTrack,
+                                             selected.front()->start,
+                                             static_cast<int64_t>(renderedLeft.size()),
+                                             static_cast<uint8_t>(1u << targetTrack));
     source.startFrame = sourceStartFrame;
     source.lengthFrames = static_cast<int64_t>(renderedLeft.size());
     delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
@@ -2063,6 +2094,11 @@ Result Engine::reverseSelectedTake(int* takeIdOut) {
   Source& source = sources_[static_cast<size_t>(sourceSlot)];
   source.active = true;
   source.id = nextSourceId_++;
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::RenderEdit,
+                                           targetTrack,
+                                           start,
+                                           length,
+                                           static_cast<uint8_t>(1u << targetTrack));
   source.startFrame = sourceStartFrame;
   source.lengthFrames = length;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
@@ -2282,6 +2318,11 @@ Result Engine::applyGainToSelectedTake(float gain, int* takeIdOut) {
   Source& source = sources_[static_cast<size_t>(sourceSlot)];
   source.active = true;
   source.id = nextSourceId_++;
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::RenderEdit,
+                                           targetTrack,
+                                           start,
+                                           length,
+                                           static_cast<uint8_t>(1u << targetTrack));
   source.startFrame = sourceStartFrame;
   source.lengthFrames = length;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};

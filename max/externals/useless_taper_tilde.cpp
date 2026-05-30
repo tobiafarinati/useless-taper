@@ -20,6 +20,7 @@ using useless_taper::ControlCommand;
 using useless_taper::ControlCommandType;
 using useless_taper::ErrorCode;
 using useless_taper::GridMode;
+using useless_taper::AnalogTapeModule;
 using useless_taper::LivePhaseAssignment;
 using useless_taper::LivePhaseTarget;
 using useless_taper::PhasePrintTarget;
@@ -384,6 +385,18 @@ void emit_resample_runtime_state(t_useless_taper* x, const useless_taper::UiSnap
   outlet_anything(x->snapshot_outlet, gensym("resample_runtime"), 13, atoms);
 }
 
+void emit_analog_tape_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) {
+  t_atom atoms[7];
+  atom_setlong(&atoms[0], snap.analogTape.modules.color ? 1 : 0);
+  atom_setlong(&atoms[1], snap.analogTape.modules.transportPhysics ? 1 : 0);
+  atom_setlong(&atoms[2], snap.analogTape.modules.wowFlutter ? 1 : 0);
+  atom_setlong(&atoms[3], snap.analogTape.modules.generationLoss ? 1 : 0);
+  atom_setlong(&atoms[4], snap.analogTape.modules.noiseWear ? 1 : 0);
+  atom_setlong(&atoms[5], static_cast<long>(snap.analogTape.wowFlutterSeed));
+  atom_setlong(&atoms[6], static_cast<long>(snap.analogTape.noiseWearSeed));
+  outlet_anything(x->snapshot_outlet, gensym("analog_modules"), 7, atoms);
+}
+
 void emit_phase_print_view(t_useless_taper* x) {
   const auto preview = x->state->engine.liveUiSnapshot().phasePrintPreview;
   const auto& view = preview.active ? x->state->phase_print.view : x->state->phase_print_ui;
@@ -417,7 +430,7 @@ void emit_transfer_state(t_useless_taper* x) {
 }
 
 void emit_transport_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) {
-  t_atom atoms[9];
+  t_atom atoms[10];
   atom_setlong(&atoms[0], static_cast<long>(snap.transport.playheadSample));
   atom_setlong(&atoms[1], snap.transport.activeTrack);
   atom_setlong(&atoms[2], snap.transport.selectedTakeId);
@@ -427,7 +440,8 @@ void emit_transport_state(t_useless_taper* x, const useless_taper::UiSnapshot& s
   atom_setfloat(&atoms[6], snap.transport.actualSpeed);
   atom_setlong(&atoms[7], snap.takeCount);
   atom_setlong(&atoms[8], static_cast<long>(snap.transport.recordMode));
-  outlet_anything(x->snapshot_outlet, gensym("transport"), 9, atoms);
+  atom_setfloat(&atoms[9], snap.transport.desiredSpeed);
+  outlet_anything(x->snapshot_outlet, gensym("transport"), 10, atoms);
 }
 
 void emit_dual_state(t_useless_taper* x, const useless_taper::UiSnapshot& snap) {
@@ -523,13 +537,15 @@ bool realtime_ui_active(const t_useless_taper* x) {
     return false;
   }
   const auto& transport = x->state->engine.transport();
-  if (transport.isPlaying || transport.isRecording || x->state->scrub_active || x->state->engine.keyboardShuttle().active ||
-      x->state->resample.active ||
+  if (transport.isPlaying || transport.motionActive || transport.isRecording || x->state->scrub_active ||
+      x->state->engine.keyboardShuttle().active || x->state->resample.active ||
       x->state->engine.core().resample().active || x->state->phase_print.active) {
     return true;
   }
   const auto& dual = x->state->engine.dualTape();
-  return dual.enabled && (dual.machines[0].isPlaying || dual.machines[1].isPlaying || dual.phase.enabled);
+  return dual.enabled &&
+         (x->state->engine.dualTransportMotionActive() || dual.machines[0].isPlaying || dual.machines[1].isPlaying ||
+          dual.phase.enabled);
 }
 
 void emit_realtime_ui_state(t_useless_taper* x) {
@@ -538,6 +554,7 @@ void emit_realtime_ui_state(t_useless_taper* x) {
   emit_dual_state(x, snap);
   emit_live_phase_state(x, snap);
   emit_resample_runtime_state(x, snap);
+  emit_analog_tape_state(x, snap);
   emit_phase_print_view(x);
   emit_loop_state(x, snap);
   emit_recording_preview_state(x, snap);
@@ -862,6 +879,19 @@ int64_t normal_transport_rewind_sample(const t_useless_taper* x) {
   return transport.loopEnabled && transport.loopEndSample > transport.loopStartSample ? transport.loopStartSample : 0;
 }
 
+void settle_record_transport_and_rewind(t_useless_taper* x) {
+  if (!x->state->engine.dualTape().enabled) {
+    const auto transport = x->state->engine.transport();
+    if (transport.motorEnabled || transport.motionActive) {
+      static_cast<void>(x->state->engine.stop());
+    }
+    if (x->state->engine.transport().motionActive) {
+      static_cast<void>(x->state->engine.stop());
+    }
+  }
+  static_cast<void>(x->state->engine.seek(normal_transport_rewind_sample(x)));
+}
+
 double clamped_normal_scrub_sample(const t_useless_taper* x, double sample) {
   const auto& transport = x->state->engine.transport();
   if (!transport.loopEnabled || transport.loopEndSample <= transport.loopStartSample) {
@@ -913,7 +943,7 @@ bool try_commit_record(t_useless_taper* x, const char* command) {
     return false;
   }
   if (result.code == ErrorCode::ZeroLengthTake) {
-    static_cast<void>(x->state->engine.seek(normal_transport_rewind_sample(x)));
+    settle_record_transport_and_rewind(x);
     clear_record_runtime(x->state);
     restore_resample_transport(x, was_resampling, final_resample_direction, final_resample_speed);
     object_post(reinterpret_cast<t_object*>(x), "record canceled: no audio captured");
@@ -926,7 +956,7 @@ bool try_commit_record(t_useless_taper* x, const char* command) {
     const float recordedPeak = x->state->record_peak;
     clear_record_runtime(x->state);
     restore_resample_transport(x, was_resampling, final_resample_direction, final_resample_speed);
-    post_result(x, x->state->engine.seek(normal_transport_rewind_sample(x)), "record rewind");
+    settle_record_transport_and_rewind(x);
     object_post(reinterpret_cast<t_object*>(x), "recorded take %d peak %.4f", take_id, recordedPeak);
     clear_transfer_state(x);
     useless_taper_snapshot(x);
@@ -978,8 +1008,8 @@ void useless_taper_stop(t_useless_taper* x) {
     static_cast<void>(post_result_and_snapshot(x, result, "stop"));
     return;
   }
-  if (transport.isPlaying) {
-    post_result(x, x->state->engine.stop(), "stop");
+  if (transport.isPlaying || transport.motionActive) {
+    static_cast<void>(post_result_and_snapshot(x, x->state->engine.stop(), "stop"));
     return;
   }
   const auto result = x->state->engine.seek(normal_transport_rewind_sample(x));
@@ -2015,6 +2045,30 @@ void useless_taper_phase_depth(t_useless_taper* x, double depth) {
   static_cast<void>(update_live_phase_from_state(x, "phase_depth", phase));
 }
 
+void useless_taper_analog_module(t_useless_taper* x, AnalogTapeModule module, long enabled, const char* command) {
+  static_cast<void>(post_result_and_snapshot(x, x->state->engine.setAnalogTapeModule(module, enabled != 0), command));
+}
+
+void useless_taper_analog_color(t_useless_taper* x, long enabled) {
+  useless_taper_analog_module(x, AnalogTapeModule::Color, enabled, "analog_color");
+}
+
+void useless_taper_analog_transport(t_useless_taper* x, long enabled) {
+  useless_taper_analog_module(x, AnalogTapeModule::TransportPhysics, enabled, "analog_transport");
+}
+
+void useless_taper_analog_wow_flutter(t_useless_taper* x, long enabled) {
+  useless_taper_analog_module(x, AnalogTapeModule::WowFlutter, enabled, "analog_wow_flutter");
+}
+
+void useless_taper_analog_generation(t_useless_taper* x, long enabled) {
+  useless_taper_analog_module(x, AnalogTapeModule::GenerationLoss, enabled, "analog_generation");
+}
+
+void useless_taper_analog_noise_wear(t_useless_taper* x, long enabled) {
+  useless_taper_analog_module(x, AnalogTapeModule::NoiseWear, enabled, "analog_noise_wear");
+}
+
 void useless_taper_split(t_useless_taper* x) {
   static_cast<void>(post_control_command_and_snapshot(x, control_command(ControlCommandType::Split), "split"));
 }
@@ -2170,8 +2224,11 @@ void useless_taper_control_command(t_useless_taper* x, t_symbol*, long argc, t_a
 
   if (std::strcmp(type, "transport.play_stop") == 0) {
     const auto& dual = x->state->engine.dualTape();
-    const bool dualPlaying = dual.enabled && (dual.machines[0].isPlaying || dual.machines[1].isPlaying);
-    if (x->state->engine.transport().isPlaying || x->state->engine.transport().isRecording || dualPlaying) {
+    const bool shouldStop = dual.enabled
+                                ? x->state->engine.dualTransportMotionActive()
+                                : x->state->engine.transport().isPlaying || x->state->engine.transport().motionActive ||
+                                      x->state->engine.transport().isRecording;
+    if (shouldStop) {
       useless_taper_stop(x);
       return;
     }
@@ -2386,6 +2443,7 @@ void useless_taper_snapshot(t_useless_taper* x) {
   emit_dual_state(x, snap);
   emit_live_phase_state(x, snap);
   emit_resample_runtime_state(x, snap);
+  emit_analog_tape_state(x, snap);
   emit_phase_print_view(x);
 
   atom_setfloat(&atoms[0], snap.grid.bpm);
@@ -2556,7 +2614,8 @@ void useless_taper_perform64(t_useless_taper* x,
   }
 }
 
-void useless_taper_dsp64(t_useless_taper* x, t_object* dsp64, short*, double, long, long) {
+void useless_taper_dsp64(t_useless_taper* x, t_object* dsp64, short*, double, long maxvectorsize, long) {
+  ensure_block_buffers(x, maxvectorsize);
   object_method(dsp64, gensym("dsp_add64"), x, useless_taper_perform64, 0, nullptr);
 }
 
@@ -2664,6 +2723,11 @@ extern "C" void ext_main(void*) {
   class_addmethod(c, reinterpret_cast<method>(useless_taper_phase_sync), "phase_sync", A_SYM, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_phase_rate), "phase_rate", A_FLOAT, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_phase_depth), "phase_depth", A_FLOAT, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_analog_color), "analog_color", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_analog_transport), "analog_transport", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_analog_wow_flutter), "analog_wow_flutter", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_analog_generation), "analog_generation", A_LONG, 0);
+  class_addmethod(c, reinterpret_cast<method>(useless_taper_analog_noise_wear), "analog_noise_wear", A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_split), "split", 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_grid), "grid", A_FLOAT, A_LONG, A_LONG, 0);
   class_addmethod(c, reinterpret_cast<method>(useless_taper_jump_grid), "jump_grid", A_LONG, A_LONG, 0);

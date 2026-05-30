@@ -1,4 +1,5 @@
 #include "useless_taper_core/engine.hpp"
+#include "useless_taper_core/analog/tape_path.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -117,6 +118,8 @@ Result Engine::startRecordReplacing(int track, int64_t startSample) {
     return {ErrorCode::InvalidArgument};
   }
 
+  reserveRealtimeRecordCapacity();
+  setTransportPhysicsBypassed(true);
   recording_.active = true;
   recording_.tapeId = transport_.activeTapeId;
   recording_.track = track;
@@ -142,6 +145,15 @@ Result Engine::startRecordReplacing(int track, int64_t startSample) {
     syncPlaybackPositionToTransport();
   }
   return {};
+}
+
+void Engine::reserveRealtimeRecordCapacity() {
+  const size_t currentFrames = sourcePoolLeft_.size();
+  const size_t tapeFrames = static_cast<size_t>(std::max<int64_t>(0, tapeLengthSamples_));
+  const size_t requiredFrames =
+      tapeFrames > sourcePoolLeft_.max_size() - currentFrames ? sourcePoolLeft_.max_size() : currentFrames + tapeFrames;
+  sourcePoolLeft_.reserve(requiredFrames);
+  sourcePoolRight_.reserve(requiredFrames);
 }
 
 void Engine::restoreMuteRecord(const Recording& recording) {
@@ -214,6 +226,7 @@ Result Engine::stopRecord(int* takeIdOut) {
   recording_ = {};
   transport_.isRecording = false;
   transport_.recordMode = RecordMode::Off;
+  setTransportPhysicsBypassed(false);
   Transport beforeTransport = transport_;
   beforeTransport.playheadSample = rec.startSample;
   beforeTransport.selectedTakeId = 0;
@@ -251,6 +264,12 @@ Result Engine::stopRecord(int* takeIdOut) {
     Source& source = sources_[sourceSlot];
     source.active = true;
     source.id = nextSourceId_++;
+    source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::Recording,
+                                             rec.track,
+                                             rec.startSample,
+                                             rec.frames,
+                                             0,
+                                             15.0 * std::max(0.0, std::abs(rec.speed)));
     source.startFrame = rec.sourceStartFrame;
     source.lengthFrames = rec.frames;
 
@@ -634,6 +653,12 @@ Result Engine::stopRecord(int* takeIdOut) {
   Source& source = sources_[sourceSlot];
   source.active = true;
   source.id = nextSourceId_++;
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::Recording,
+                                           rec.track,
+                                           rec.startSample,
+                                           committedSourceFrames,
+                                           0,
+                                           15.0 * std::max(0.0, std::abs(rec.speed)));
   source.startFrame = rec.sourceStartFrame;
   source.lengthFrames = committedSourceFrames;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
@@ -722,7 +747,8 @@ Result Engine::advanceTransport(int64_t frames) {
     return {ErrorCode::InvalidArgument};
   }
   const double phaseSpeed = dualTape_.enabled ? 1.0 : livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, playbackPosition_);
-  const double delta = static_cast<double>(frames) * transport_.actualSpeed * phaseSpeed * static_cast<double>(transport_.direction);
+  const double signedSpeed = advanceTransportPhysicalSpeed(frames);
+  const double delta = static_cast<double>(frames) * signedSpeed * phaseSpeed;
   playbackPosition_ = wrapOrClampPlayhead(playbackPosition_ + delta);
   transport_.playheadSample = static_cast<int64_t>(std::llround(playbackPosition_));
   return {};
@@ -739,7 +765,8 @@ Result Engine::processPlaybackBlock(const AudioBlock& output) {
       output.right[i] = 0.0f;
       for (size_t machineIndex = 0; machineIndex < dualTape_.machines.size(); ++machineIndex) {
         DualMachineState& machine = dualTape_.machines[machineIndex];
-        if (!machine.isPlaying) {
+        analog::TransportMotor& motor = dualMotors_[machineIndex];
+        if (!motor.motionActive()) {
           continue;
         }
         if (machine.startDelaySamples > 0) {
@@ -752,18 +779,23 @@ Result Engine::processPlaybackBlock(const AudioBlock& output) {
             mask |= static_cast<uint8_t>(1u << track);
           }
         }
-        const auto sample = readMixAtFromTracks(dualPlaybackPosition_[machineIndex], mask);
+        TapePathContext context = makeMonitorTapePathContext();
+        context.sourceTrack = machine.tracks[0];
+        const TapeHeadPosition head =
+            computeTapeHeadPosition(dualPlaybackPosition_[machineIndex], context, std::abs(motor.physicalSpeed()));
+        const auto sample = readMixAtFromTracks(head.physicalPosition, mask);
         output.left[i] += sample[0];
         output.right[i] += sample[1];
 
         const LivePhaseAssignment assignment = machine.id == 'A' ? LivePhaseAssignment::MachineA : LivePhaseAssignment::MachineB;
         const double phaseSpeed = livePhaseReadSpeedMultiplier(assignment, dualPlaybackPosition_[machineIndex]);
-        const double next =
-            dualPlaybackPosition_[machineIndex] + machine.speed * phaseSpeed * static_cast<double>(machine.direction);
+        const double signedSpeed = advanceDualMotorPhysicalSpeed(machineIndex, 1);
+        const double next = dualPlaybackPosition_[machineIndex] + signedSpeed * phaseSpeed;
         dualPlaybackPosition_[machineIndex] = wrapOrClampMachinePlayhead(machine, next);
         machine.playheadSample = static_cast<int64_t>(std::llround(dualPlaybackPosition_[machineIndex]));
         if (!machine.loopEnabled && (next <= 0.0 || next >= static_cast<double>(tapeLengthSamples_ - 1))) {
           machine.isPlaying = false;
+          syncDualMotorRuntime(machineIndex);
         }
       }
     }
@@ -771,23 +803,33 @@ Result Engine::processPlaybackBlock(const AudioBlock& output) {
   }
 
   for (int64_t i = 0; i < output.frames; ++i) {
-    if (!transport_.isPlaying) {
+    if (!transport_.motionActive) {
       output.left[i] = 0.0f;
       output.right[i] = 0.0f;
       continue;
     }
 
-    const auto sample = readMixAt(playbackPosition_);
+    const TapePathContext context = makeMonitorTapePathContext();
+    const TapeHeadPosition head = computeTapeHeadPosition(playbackPosition_, context, transport_.actualSpeed);
+    const auto sample = readMixAt(head.physicalPosition);
     output.left[i] = sample[0];
     output.right[i] = sample[1];
 
     const double phaseSpeed = livePhaseReadSpeedMultiplier(LivePhaseAssignment::Normal, playbackPosition_);
-    const double delta = transport_.actualSpeed * phaseSpeed * static_cast<double>(transport_.direction);
+    const double signedSpeed = advanceTransportPhysicalSpeed(1);
+    const double delta = signedSpeed * phaseSpeed;
     const double next = playbackPosition_ + delta;
     playbackPosition_ = wrapOrClampPlayhead(next);
     transport_.playheadSample = static_cast<int64_t>(std::llround(playbackPosition_));
     if (!transport_.loopEnabled && (next <= 0.0 || next >= static_cast<double>(tapeLengthSamples_))) {
       transport_.isPlaying = false;
+      transport_.motorEnabled = false;
+      transport_.motionActive = false;
+      if (transportPhysicsActive()) {
+        transport_.targetSpeed = 0.0;
+        transport_.actualSpeed = 0.0;
+        transportMotor_.stopImmediately();
+      }
       syncPlaybackPositionToTransport();
     }
   }
@@ -830,11 +872,49 @@ Result Engine::processRecordMonitorBlock(const AudioBlock& output) const {
   for (int64_t i = 0; i < output.frames; ++i) {
     const double samplePosition =
         wrapOrClampRecordingSample(start + static_cast<double>(i) * speed * static_cast<double>(direction));
-    const auto sample = readMixAtFromTracks(samplePosition, sourceMask);
+    const TapeHeadPosition head =
+        computeTapeHeadPosition(samplePosition, makeRecordMonitorTapePathContext(), speed);
+    const auto sample = readMixAtFromTracks(head.physicalPosition, sourceMask);
     output.left[i] = sample[0];
     output.right[i] = sample[1];
   }
   return {};
+}
+
+TapePathContext Engine::makeMonitorTapePathContext() const {
+  TapePathContext context;
+  context.kind = TapePathKind::Monitor;
+  context.captureTransport = analogTape_.modules.transportPhysics || analogTape_.modules.wowFlutter;
+  context.commitColor = false;
+  context.commitNoiseWear = false;
+  context.commitGenerationLoss = false;
+  context.seed = analogTape_.wowFlutterSeed;
+  return context;
+}
+
+TapePathContext Engine::makeRecordMonitorTapePathContext() const {
+  TapePathContext context = makeMonitorTapePathContext();
+  context.kind = TapePathKind::RecordMonitor;
+  context.targetTrack = recording_.track;
+  return context;
+}
+
+TapePathContext Engine::makeResampleTapePathContext() const {
+  TapePathContext context;
+  context.kind = TapePathKind::Resample;
+  context.captureTransport = analogTape_.modules.transportPhysics || analogTape_.modules.wowFlutter;
+  context.commitColor = analogTape_.modules.color;
+  context.commitNoiseWear = analogTape_.modules.noiseWear;
+  context.commitGenerationLoss = analogTape_.modules.generationLoss;
+  context.seed = analogTape_.wowFlutterSeed ^ analogTape_.noiseWearSeed;
+  context.targetTrack = resample_.targetTrack;
+  return context;
+}
+
+TapeHeadPosition Engine::computeTapeHeadPosition(double nominalPosition,
+                                                 const TapePathContext& context,
+                                                 double speed) const {
+  return analog::computeTapeHeadPosition(nominalPosition, context, speed);
 }
 
 std::array<float, kChannels> Engine::readAt(int track, int64_t timelineSample) const {

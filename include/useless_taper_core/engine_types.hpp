@@ -58,6 +58,14 @@ enum class LivePhaseTarget {
   ReadSpeed = 1,
 };
 
+enum class AnalogTapeModule {
+  Color = 0,
+  TransportPhysics = 1,
+  WowFlutter = 2,
+  GenerationLoss = 3,
+  NoiseWear = 4,
+};
+
 enum class ControlCommandType {
   Play,
   Stop,
@@ -100,6 +108,7 @@ enum class ControlCommandType {
   SetLivePhaseEnabled,
   SetLivePhaseAssignment,
   ResetLivePhase,
+  SetAnalogTapeModule,
   SelectTake,
   ToggleTakeSelection,
   Split,
@@ -143,6 +152,7 @@ struct ControlCommand {
   int phaseSyncMode = 0;
   double rate = 0.125;
   double depth = 1.0;
+  AnalogTapeModule analogModule = AnalogTapeModule::Color;
 };
 
 enum class ErrorCode {
@@ -177,6 +187,8 @@ enum class RecordMode {
 
 struct Transport {
   bool isPlaying = false;
+  bool motorEnabled = false;
+  bool motionActive = false;
   bool isRecording = false;
   RecordMode recordMode = RecordMode::Off;
   bool isArmed = false;
@@ -296,6 +308,61 @@ struct ResampleRuntimeState {
   bool replaceOverlap = true;
   double startedAtSample = 0.0;
   int64_t elapsedSamples = 0;
+};
+
+struct AnalogTapeModules {
+  bool color = false;
+  bool transportPhysics = false;
+  bool wowFlutter = false;
+  bool generationLoss = false;
+  bool noiseWear = false;
+};
+
+struct AnalogTapeState {
+  AnalogTapeModules modules;
+  uint32_t wowFlutterSeed = 0;
+  uint32_t noiseWearSeed = 0;
+};
+
+enum SourceAnalogFlag : uint32_t {
+  kSourcePrintedColor = 1u << 0,
+  kSourcePrintedNoise = 1u << 1,
+  kSourcePrintedWowFlutter = 1u << 2,
+  kSourcePrintedGenerationLoss = 1u << 3,
+};
+
+struct SourceAnalogMetadata {
+  int generation = 0;
+  uint32_t seed = 0;
+  uint32_t analogFlags = 0;
+  double recordedTapeSpeedIps = 15.0;
+};
+
+enum class TapePathKind {
+  Monitor = 0,
+  RecordMonitor = 1,
+  Resample = 2,
+  PhasePrint = 3,
+  Bounce = 4,
+};
+
+struct TapePathContext {
+  TapePathKind kind = TapePathKind::Monitor;
+  bool captureTransport = false;
+  bool commitColor = false;
+  bool commitNoiseWear = false;
+  bool commitGenerationLoss = false;
+  uint32_t seed = 0;
+  int generation = 0;
+  int sourceTrack = -1;
+  int targetTrack = -1;
+};
+
+struct TapeHeadPosition {
+  double nominalPosition = 0.0;
+  double physicalPosition = 0.0;
+  double speed = 1.0;
+  double transportOffset = 0.0;
 };
 
 struct KeyboardShuttleState {

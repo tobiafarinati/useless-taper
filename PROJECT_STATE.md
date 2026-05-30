@@ -18,9 +18,10 @@ The current product state is:
 - Dual Machine Resample has C++ and JS rules: target track determines target machine; source tracks must come from one machine only; A->B and B->A are routing cases.
 - Live Phase has JS and C++ state/API: enabled, assignment `normal|A|B`, target `read_offset|read_speed|reverse_gate`, waveform/from/to/cycle/depth/elapsed. `read_speed` and `reverse_gate` are functional; `read_offset` is represented but still needs a dedicated live application path.
 - C++ snapshots expose Resample runtime and live Phase state. C++ project bytes preserve live Phase settings in project format v6. Active Resample capture remains transient and is not serialized.
-- Existing Phase Print code remains legacy/provisional compatibility material. It should not drive new product UI.
+- Max wiring for the new model is implemented: the external exposes unified Resample messages and live Phase messages; JSUI consumes `resample_runtime`/`live_phase`, draws Resample source read-head and target write-head from snapshots, and forwards Phase controls as live `phase_*` commands.
+- Existing Phase Print code remains legacy/provisional compatibility material. It should not drive new product UI; remaining `phase-print-*` names in the patcher are mostly historical control IDs/labels and should be cleaned up when touching the UI.
 - Max remains a thin interface/wiring layer. Critical gotcha: `tools/run_all_tests.sh`/CMake can build a fresh external under `build/max`, but Max loads the installed bundle under `max/externals` via the package symlink. Before any manual Max validation after C++ external changes, run `tools/install_max_package.sh` or `tools/build_max_external.sh`, verify `max/externals/useless.taper~.mxo/Contents/MacOS/useless.taper~` has the fresh timestamp, then quit Max completely with `Cmd+Q` and reopen the patcher.
-- Next work should wire Max messages and UI to the new C++ Resample/live Phase model: one Resample button/path, Phase panel only for live modulation, source/target eligibility, and read/write head rendering from snapshots.
+- Next work should manually validate the implemented Max Resample/live Phase workflow in Max, then clean up legacy `print`/`phase-print` presentation wording and any remaining compatibility-only UI surface.
 
 The target is a tape machine with:
 
@@ -42,6 +43,7 @@ docs/04-projects/useless_taper_engine_spec.md
 docs/04-projects/useless_taper_roadmap.md
 docs/04-projects/useless_taper_resample_dual_machine_guide.md
 docs/04-projects/useless_taper_analog_tape_modules.md
+docs/04-projects/useless_taper_analog_implementation_roadmap.md
 docs/04-projects/useless_taper_cpp_max_implementation_plan.md
 ```
 
@@ -154,11 +156,15 @@ include/useless_taper_core/engine_constants.hpp
 include/useless_taper_core/engine_types.hpp
 include/useless_taper_core/engine_snapshot_types.hpp
 include/useless_taper_core/project_data.hpp
+include/useless_taper_core/analog/tape_path.hpp
+include/useless_taper_core/analog/transport_motor.hpp
 include/useless_taper_core/engine.hpp
 include/useless_taper_core/engine_controller.hpp
 include/useless_taper_core/project_serializer.hpp
 src/useless_taper_core/engine.cpp
 src/useless_taper_core/engine_controller.cpp
+src/useless_taper_core/analog/tape_path.cpp
+src/useless_taper_core/analog/transport_motor.cpp
 src/useless_taper_core/engine_transport.cpp
 src/useless_taper_core/engine_loop.cpp
 src/useless_taper_core/engine_edit.cpp
@@ -189,6 +195,12 @@ engine_constants.hpp / engine_types.hpp / engine_snapshot_types.hpp / project_da
 
 engine.hpp
   -> public Engine facade plus private operational internals
+
+analog/tape_path.hpp / analog/tape_path.cpp
+  -> central tape-head-position hook shared by monitor, record, and resample paths
+
+analog/transport_motor.hpp / analog/transport_motor.cpp
+  -> reusable physical transport runtime and speed integration used by normal transport and Dual A/B motors
 
 engine.cpp
   -> remaining shared helpers and core state mutations not yet split elsewhere
@@ -315,12 +327,12 @@ The C++ core scaffold currently proves:
 - C++ exposes direct track mixer setters for level, pan, mute, and solo. Track level rejects negative/non-finite values, pan clamps to `[-1, 1]`, and mix rendering applies the resulting mixer state.
 - Max external exposes `normalize_region`, `gain_region`, `track_level`, `track_pan`, `track_mute`, and `track_solo`. Max UI v0 has one Normalize command for the selected region plus per-track level/pan encoders and mute toggles.
 - C++/Max exposes reverse transport direction through `reverse <0|1>` and `direction <-1|1>`.
-- C++/Max exposes continuous transport speed through `speed <value>`.
+- C++/Max exposes continuous transport varispeed through `speed <value>`.
 - C++/Max exposes per-tape grid metadata through `grid <bpm> <beatsPerBar> <mode>`, bar movement through `jump_grid <steps> 2`, and selected-region grid splitting through `split_grid <denominator>` for musical divisions up to `1/64`. Grid split is one undo step.
 - Max UI v0 has basic BPM, beats-per-bar, division, previous/next bar, and split-grid controls. The timeline always renders the tempo ruler above the tracks and reveals finer subdivisions as zoom increases.
 - C++ realtime playback uses a fractional internal playhead and interpolated mix reads for continuous varispeed.
 - C++/Max reverse and varispeed recording have been manually validated in Max, including changing reverse/speed while recording.
-- Max UI v0 has reverse toggle and an official `live.dial` speed encoder. The dial uses a wide continuous float range from `-100` to `100`, centers at `0`, maps left to slower playback and right to faster playback, then sends `speed <float>` to the C++ external.
+- Max UI v0 has reverse toggle and an official `live.dial` varispeed encoder. The dial uses a wide continuous float range from `-100` to `100`, centers at `0`, maps left to slower playback and right to faster playback, then sends `speed <float>` to the C++ external.
 - Max UI v0 reverse playback and continuous varispeed playback have been manually validated in Max.
 - DAW-style edge resize/trim for regions is intentionally out of scope. Region length changes should use tape-style split, lift, drop, join, and destructive record.
 - Max timeline viewport no longer auto-zooms to content. It uses a stable sample viewport; vertical wheel/trackpad scroll zooms around the pointer and horizontal scroll pans left/right.
@@ -462,11 +474,11 @@ cmake --build build/max
 Current result:
 
 ```text
-146/146 tests passed
+160/160 JS oracle tests passed
 10/10 JS fuzz sequences passed
-85/85 C++ core smoke tests passed
-13 golden fixture cases exported
-13/13 C++ golden fixture parity cases passed
+105/105 C++ core smoke tests passed
+19 golden fixture cases exported
+19/19 C++ golden fixture parity cases passed
 Max external build succeeded: build/max/externals/useless.taper~.mxo
 ```
 
@@ -595,7 +607,18 @@ No presets and no main-UI per-parameter controls.
 Product DSP must be our own implementation derived from papers, magnetic-recording references, and measured behavior. Do not copy GPL/reference implementation code.
 The guiding design rule is: model tape first as moving recorded matter, then as coloration.
 Internally, one UI toggle may map to separate monitor, record, and generation/print paths.
-Implementation must start with architecture, not DSP: saved analog state, hidden calibration, realtime runtime, source analog metadata, TapePathContext, and a central head-position hook.
+Implementation started with architecture, not DSP: saved analog state, source analog metadata, deterministic source seeds/lineage policy, `TapePathContext`, the neutral central head-position hook, and visible Max analog controls are implemented in C++/Max message/snapshot paths where applicable. Hidden calibration/runtime structs, new printed flags from actual DSP, and the remaining audible DSP modules remain next.
+
+Transport Physics is now the first audible/behavioral analog module in C++: enabling the analog Transport Physics toggle makes normal transport use signed physical-speed slew for play start, stop deceleration, varispeed target changes, and reverse zero-crossing. Varispeed remains the only user-facing speed control and defines the target speed exactly as it does when Physics is disabled. Physics only changes the internal motion used to reach that target. The first Stop disables the internal motor latch and UI Play state immediately while the tape runs down; a second Stop during rundown interrupts residual motion and rewinds immediately to zero. With the module off, transport speed remains instant and existing clean behavior is preserved.
+
+Transport Physics is temporarily bypassed during digital write operations: Record, Mute Record, and Resample. The saved/user-facing Physics toggle remains unchanged, but runtime speed becomes instant for the duration of the write so capture starts without preroll latency or transport-curve side effects. Physics is restored automatically when Record stops or Resample commits/cancels.
+
+Dual Machine now uses two internal instances of the same Transport Physics motor model used by normal transport. Machine A and Machine B keep independent speed setpoints, directions, play latches, and residual motion. Global Play, Stop, reverse, and varispeed commands address both motors; per-machine commands address only their selected motor. With Physics enabled, the first global or per-machine Stop starts rundown and clears the matching UI play latch, while a second Stop interrupts residual motion and rewinds. Digital-write bypass also snaps the Dual motor runtimes temporarily during Record, Mute Record, and Resample.
+
+The analog foundation has been extracted into reusable C++ modules under `include/useless_taper_core/analog` and `src/useless_taper_core/analog`. `TransportMotor` owns runtime physical-speed integration independently from the engine facade. `TapePath` owns the central head-position hook shared by monitor, record, and resample paths. Future Wow/Flutter, Color, Generation Loss, and Noise/Wear DSP should extend this module boundary rather than add processing branches directly to the Max wrapper or transport facade.
+
+Realtime capture allocation hardening is implemented: Record reserves source-pool capacity before entering the MSP callback, Resample reserves capture buffers before realtime capture, and the Max wrapper prepares block buffers in `dsp64`. This avoids vector growth allocations while audio is running. C++ regression coverage records consecutive Max-style vectors and verifies discontinuity-free sample-exact playback.
+Detailed analog implementation order and algorithm choices are tracked in docs/04-projects/useless_taper_analog_implementation_roadmap.md.
 ```
 
 OP-1 Field reference direction:

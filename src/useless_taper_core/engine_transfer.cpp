@@ -129,6 +129,7 @@ Result Engine::beginResample(int targetTrack, bool replaceOverlap) {
   }
   const double start = targetMachine != nullptr ? static_cast<double>(targetMachine->playheadSample)
                                                 : static_cast<double>(transport_.playheadSample);
+  setTransportPhysicsBypassed(true);
   resample_ = {};
   resample_.active = true;
   resample_.targetTrack = targetTrack;
@@ -143,6 +144,8 @@ Result Engine::beginResample(int targetTrack, bool replaceOverlap) {
   resampleBeforeDualTape_ = dualTape_;
   resampleLeft_.clear();
   resampleRight_.clear();
+  resampleLeft_.reserve(static_cast<size_t>(tapeLengthSamples_));
+  resampleRight_.reserve(static_cast<size_t>(tapeLengthSamples_));
   return {};
 }
 
@@ -219,7 +222,9 @@ std::array<float, kChannels> Engine::readResampleSourceAt(double timelineSample)
   } else {
     sample = wrapOrClampPlayhead(sample);
   }
-  return readMixAtFromTracks(sample, resample_.sourceTrackMask);
+  const TapeHeadPosition head =
+      computeTapeHeadPosition(sample, makeResampleTapePathContext(), resample_.readSpeed);
+  return readMixAtFromTracks(head.physicalPosition, resample_.sourceTrackMask);
 }
 
 double Engine::advanceResampleReadSample(double sample) const {
@@ -264,6 +269,7 @@ Result Engine::cancelResample() {
   resample_ = {};
   resampleLeft_.clear();
   resampleRight_.clear();
+  setTransportPhysicsBypassed(false);
   return {};
 }
 
@@ -417,6 +423,11 @@ Result Engine::commitResample(int* takeIdOut) {
   Source& source = sources_[static_cast<size_t>(sourceSlot)];
   source.active = true;
   source.id = nextSourceId_++;
+  source.analog = makeSourceAnalogMetadata(SourceAnalogOperation::Resample,
+                                           targetTrack,
+                                           startSample,
+                                           lengthSamples,
+                                           resample_.sourceTrackMask);
   source.startFrame = sourceStartFrame;
   source.lengthFrames = lengthSamples;
   delta.sourceChanges[0] = {source.id, {}, captureSourceState(source.id)};
@@ -467,6 +478,7 @@ Result Engine::commitResample(int* takeIdOut) {
   resample_ = {};
   resampleLeft_.clear();
   resampleRight_.clear();
+  setTransportPhysicsBypassed(false);
   pushUndo(delta);
   return {};
 }

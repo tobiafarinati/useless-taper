@@ -21,17 +21,18 @@ Completed:
 - Step 4 live Phase state/behavior is implemented in JS and covered by tests.
 - Step 5 Resample runtime is ported to C++ core and `EngineController`, with C++ smoke tests and golden parity coverage.
 - Step 6 live Phase is ported to C++ core and `EngineController`, with C++ smoke tests and project save/load coverage.
+- Step 7 Max message/UI wiring is implemented: the external forwards unified Resample and live Phase messages, JSUI consumes C++ `resample_runtime`/`live_phase` snapshots, and Resample capture renders source read-head plus target write-head from snapshot state.
 
 Current caveats:
 
 - Live Phase `read_speed` and `reverse_gate` are behaviorally implemented. `read_offset` is represented in JS/C++ state and APIs but still needs a dedicated live application path.
 - Existing `phase_print` code remains legacy/provisional compatibility material.
-- Max product message/UI wiring has not yet been updated to the new C++ Resample/live Phase APIs.
-- The installed Max external has not yet been rebuilt/copied after the latest C++ changes; run `tools/build_max_external.sh` before manual Max validation.
+- Visible/presentation UI cleanup remains: old `print` wording and historical `phase-print-*` identifiers should be removed or renamed where they are not compatibility-relevant.
+- The installed Max external currently contains the unified Resample/live Phase message symbols. After future C++ external changes, run `tools/build_max_external.sh` before manual Max validation.
 
 Next active step:
 
-- Step 7: Max Message And UI Wiring.
+- Step 9: Remove Or Hide Legacy Phase Print.
 
 ## Final Product Model
 
@@ -252,71 +253,76 @@ Exit criteria:
 
 Goal: expose the model without duplicating it in patch wiring.
 
+Status: implemented. Keep this section as the contract for regression checks and future UI cleanup.
+
 Messages:
 
-- `resample` starts/confirms/stops the single Resample workflow.
-- `resample_source <track> <0|1>` selects source tracks.
-- `resample_read_seek <sample>` moves the source read-head.
-- `resample_read_speed <speed>` controls source read speed.
-- `resample_read_direction <-1|1>` controls source read direction.
-- `phase_enable <0|1>`.
-- `phase_assign <normal|A|B>`.
-- `phase_waveform`, `phase_value_a`, `phase_value_b`, `phase_cycle_ms`, `phase_depth`.
+- [x] `resample` starts/confirms/stops the single Resample workflow.
+- [x] `resample_source <track> <0|1>` selects source tracks.
+- [x] `resample_read_seek <sample>` moves the source read-head.
+- [x] `resample_read_speed <speed>` controls source read speed.
+- [x] `resample_read_direction <-1|1>` controls source read direction.
+- [x] `phase_enable <0|1>`.
+- [x] `phase_assign <normal|A|B>`.
+- [x] `phase_target`, `phase_waveform`, `phase_value_a`, `phase_value_b`, `phase_cycle_ms`, `phase_sync`, `phase_rate`, `phase_depth`.
 
 UI:
 
-- One Resample button.
-- Track lane selectors show target and source eligibility.
-- During Resample, draw target write-head and source read-head distinctly.
-- Phase panel contains only Phase controls and assignment.
-- No A>B Print or B>A Print buttons.
-- In Dual mode, invalid source tracks are visually unavailable when they would span both machines.
+- [x] One Resample button.
+- [x] Track lane selectors show target and source eligibility.
+- [x] During Resample, draw target write-head and source read-head distinctly.
+- [x] Phase panel forwards live Phase controls and assignment.
+- [x] No A>B Print or B>A Print buttons remain in the product patcher.
+- [x] In Dual mode, invalid source tracks are visually unavailable when they would span both machines.
+- [ ] Clean remaining visible `print` wording and historical `phase-print-*` identifiers from the Phase panel.
 
 Exit criteria:
 
-- User can understand which head is writing and which head is being performed.
-- Max JSUI renders C++ snapshots, not its own capture state.
+- [x] User can understand which head is writing and which head is being performed.
+- [x] Max JSUI renders C++ snapshots, not its own capture state.
 
 ## Step 8: Manual Validation In Max
 
+Status: completed manually by the user after unified Resample/live Phase wiring.
+
 Normal mode:
 
-- Import or record material on T1/T2.
-- Select T4 as target.
-- Start Resample and select T1/T2 as sources.
-- Move source read-head while target write-head advances normally.
-- Change source speed.
-- Reverse source direction.
-- Enable Phase and verify it affects source read motion.
-- Stop and verify committed target waveform/audio.
-- Undo/redo.
-- Save/load.
+- [x] Import or record material on T1/T2.
+- [x] Select T4 as target.
+- [x] Start Resample and select T1/T2 as sources.
+- [x] Move source read-head while target write-head advances normally.
+- [x] Change source speed.
+- [x] Reverse source direction.
+- [x] Enable Phase and verify it affects source read motion.
+- [x] Stop and verify committed target waveform/audio.
+- [x] Undo/redo.
+- [x] Save/load.
 
 Dual mode:
 
-- Put material on A and B.
-- Target a B track and Resample from A only.
-- Confirm B receives A material and edge preservation works.
-- Target an A track and Resample from B only.
-- Try selecting sources across A and B; verify rejection.
-- Change A speed/reverse/loop/Phase while resampling into B.
-- Stop, undo/redo, save/load.
+- [x] Put material on A and B.
+- [x] Target a B track and Resample from A only.
+- [x] Confirm B receives A material and edge preservation works.
+- [x] Target an A track and Resample from B only.
+- [x] Try selecting sources across A and B; verify rejection.
+- [x] Change A speed/reverse/loop/Phase while resampling into B.
+- [x] Stop, undo/redo, save/load.
 
 Failure cases:
 
-- Resample with no source selected.
-- Resample with target included as source.
-- Cross-machine source mix in Dual mode.
-- Stop/cancel during source selection.
-- Stop/commit during active Resample.
-- Tape end and loop boundary behavior.
+- [x] Resample with no source selected.
+- [x] Resample with target included as source.
+- [x] Cross-machine source mix in Dual mode.
+- [x] Stop/cancel during source selection.
+- [x] Stop/commit during active Resample.
+- [x] Tape end and loop boundary behavior.
 
 Exit criteria:
 
-- No crash.
-- No ambiguous UI state.
-- No hidden Max-only behavior.
-- Captured audio matches audible performance.
+- [x] No crash.
+- [x] No ambiguous UI state.
+- [x] No hidden Max-only behavior.
+- [x] Captured audio matches audible performance.
 
 ## Step 9: Remove Or Hide Legacy Phase Print
 

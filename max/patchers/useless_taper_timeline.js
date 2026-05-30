@@ -12,6 +12,7 @@ var transportRecording = false;
 var transportRecordMode = 0;
 var transportDirection = 1;
 var transportSpeed = 1;
+var transportActualSpeed = 1;
 var takes = [];
 var waveforms = {};
 var waveformViews = {};
@@ -107,6 +108,15 @@ var livePhase = {
   syncMode: "free",
   rate: 0.125
 };
+var analogModules = {
+  color: false,
+  transportPhysics: false,
+  wowFlutter: false,
+  generationLoss: false,
+  noiseWear: false,
+  wowFlutterSeed: 0,
+  noiseWearSeed: 0
+};
 var trackMixers = [
   { level: 1, pan: 0, mute: false, solo: false },
   { level: 1, pan: 0, mute: false, solo: false },
@@ -136,6 +146,11 @@ registerUiControl("phase-print-value-a-live", "phase.valueA", "stateful");
 registerUiControl("phase-print-value-b-live", "phase.valueB", "stateful");
 registerUiControl("phase-print-cycle-live", "phase.rate", "stateful");
 registerUiControl("resample-live", "resample.active", "stateful");
+registerUiControl("analog-color-live", "analog.color", "stateful");
+registerUiControl("analog-transport-live", "analog.transport", "stateful");
+registerUiControl("analog-wow-flutter-live", "analog.wow_flutter", "stateful");
+registerUiControl("analog-generation-live", "analog.generation", "stateful");
+registerUiControl("analog-noise-wear-live", "analog.noise_wear", "stateful");
 for (var uiTrackIndex = 0; uiTrackIndex < 4; ++uiTrackIndex) {
   registerUiControl("t" + (uiTrackIndex + 1) + "_level", "mixer." + uiTrackIndex + ".level", "stateful");
   registerUiControl("t" + (uiTrackIndex + 1) + "_pan", "mixer." + uiTrackIndex + ".pan", "stateful");
@@ -1140,7 +1155,7 @@ var colors = {
   sourceArm: [1.0, 0.78, 0.12, 1]
 };
 
-function transport(playhead, track, selected, playing, recording, direction, speed, count, recordMode) {
+function transport(playhead, track, selected, playing, recording, direction, speed, count, recordMode, desiredSpeed) {
   playheadSample = Number(playhead) || 0;
   activeTrack = Number(track) || 0;
   transportPlaying = Number(playing) !== 0;
@@ -1148,7 +1163,8 @@ function transport(playhead, track, selected, playing, recording, direction, spe
   var incomingRecordMode = Number(recordMode);
   transportRecordMode = transportRecording ? Math.max(0, Math.floor(isFinite(incomingRecordMode) ? incomingRecordMode : 1)) : 0;
   transportDirection = Number(direction) < 0 ? -1 : 1;
-  transportSpeed = Math.max(0.01, Number(speed) || 1);
+  transportActualSpeed = Math.max(0, Number(speed) || 0);
+  transportSpeed = Math.max(0.01, Number(desiredSpeed) || Number(speed) || 1);
   syncTransportControls();
   if (Number(recording) === 0) {
     recordingPreview = null;
@@ -1327,6 +1343,22 @@ function resample_runtime(active, targetTrack, targetMachineId, sourceMask, sour
   syncUiControl("resample-live", resampleRuntime.active ? 1 : 0);
   syncTransportControls();
   mgraphics.redraw();
+}
+function analog_modules(color, transportPhysics, wowFlutter, generationLoss, noiseWear, wowFlutterSeed, noiseWearSeed) {
+  analogModules = {
+    color: Number(color) !== 0,
+    transportPhysics: Number(transportPhysics) !== 0,
+    wowFlutter: Number(wowFlutter) !== 0,
+    generationLoss: Number(generationLoss) !== 0,
+    noiseWear: Number(noiseWear) !== 0,
+    wowFlutterSeed: Math.max(0, Math.floor(Number(wowFlutterSeed) || 0)),
+    noiseWearSeed: Math.max(0, Math.floor(Number(noiseWearSeed) || 0))
+  };
+  syncUiControl("analog-color-live", analogModules.color ? 1 : 0);
+  syncUiControl("analog-transport-live", analogModules.transportPhysics ? 1 : 0);
+  syncUiControl("analog-wow-flutter-live", analogModules.wowFlutter ? 1 : 0);
+  syncUiControl("analog-generation-live", analogModules.generationLoss ? 1 : 0);
+  syncUiControl("analog-noise-wear-live", analogModules.noiseWear ? 1 : 0);
 }
 function machine(id, playhead, playing, direction, speed, machineLoopEnabled, loopStart, loopEnd, trackA, trackB) {
   var key = String(id || "").toUpperCase();

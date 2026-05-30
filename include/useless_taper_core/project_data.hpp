@@ -9,6 +9,7 @@ namespace useless_taper {
 
 struct ProjectSourceData {
   int id = 0;
+  SourceAnalogMetadata analog;
   std::vector<float> left;
   std::vector<float> right;
 };
@@ -36,6 +37,7 @@ struct ProjectData {
   Transport transport;
   DualTapeState dualTape;
   LivePhaseState phase;
+  AnalogTapeState analogTape;
   std::array<TrackMixer, kTracks> mixer;
   std::array<TapeGrid, kMaxTapes> grids;
   std::vector<ProjectSourceData> sources;

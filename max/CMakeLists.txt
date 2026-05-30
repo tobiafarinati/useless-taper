@@ -30,6 +30,8 @@ include_directories(
 add_library(max MODULE
   "${CMAKE_CURRENT_LIST_DIR}/externals/useless_taper_tilde.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/audio_file.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/analog/tape_path.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/analog/transport_motor.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine_controller.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/../src/useless_taper_core/engine_transport.cpp"

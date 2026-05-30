@@ -15,6 +15,7 @@ constexpr std::array<uint8_t, 8> kProjectMagic{{'U', 'T', 'P', 'R', 'J', '0', '0
 constexpr uint32_t kGridChunkMagic = 0x44524947u;
 constexpr uint32_t kDualChunkMagic = 0x4455414cu;
 constexpr uint32_t kLivePhaseChunkMagic = 0x48504c56u;
+constexpr uint32_t kAnalogTapeChunkMagic = 0x474c4e41u;
 
 void writeU8(std::vector<uint8_t>& bytes, uint8_t value) {
   bytes.push_back(value);
@@ -162,8 +163,10 @@ bool readTransport(ByteReader& reader, Transport* transport) {
   int32_t selectedTakeId = 0;
   if (!reader.readU8(&isPlaying) || !reader.readU8(&isRecording) || !reader.readU8(&isArmed) ||
       !reader.readI32(&direction) || !reader.readDouble(&transport->desiredSpeed) ||
-      !reader.readDouble(&transport->targetSpeed) || !reader.readDouble(&transport->actualSpeed) ||
-      !reader.readU8(&physicsEnabled) || !reader.readI64(&transport->playheadSample) ||
+      !reader.readDouble(&transport->targetSpeed) || !reader.readDouble(&transport->actualSpeed)) {
+    return false;
+  }
+  if (!reader.readU8(&physicsEnabled) || !reader.readI64(&transport->playheadSample) ||
       !reader.readI32(&activeTrack) || !reader.readI32(&activeTapeId) || !reader.readI32(&selectedTakeId) ||
       !reader.readU8(&loopEnabled) || !reader.readI64(&transport->loopStartSample) ||
       !reader.readI64(&transport->loopEndSample)) {
@@ -407,6 +410,58 @@ bool readLivePhase(ByteReader& reader, LivePhaseState* phase) {
   return true;
 }
 
+void writeAnalogTape(std::vector<uint8_t>& bytes, const AnalogTapeState& analogTape) {
+  writeU8(bytes, analogTape.modules.color ? 1 : 0);
+  writeU8(bytes, analogTape.modules.transportPhysics ? 1 : 0);
+  writeU8(bytes, analogTape.modules.wowFlutter ? 1 : 0);
+  writeU8(bytes, analogTape.modules.generationLoss ? 1 : 0);
+  writeU8(bytes, analogTape.modules.noiseWear ? 1 : 0);
+  writeU32(bytes, analogTape.wowFlutterSeed);
+  writeU32(bytes, analogTape.noiseWearSeed);
+}
+
+bool readAnalogTape(ByteReader& reader, AnalogTapeState* analogTape) {
+  if (analogTape == nullptr) {
+    return false;
+  }
+  uint8_t color = 0;
+  uint8_t transportPhysics = 0;
+  uint8_t wowFlutter = 0;
+  uint8_t generationLoss = 0;
+  uint8_t noiseWear = 0;
+  if (!reader.readU8(&color) || !reader.readU8(&transportPhysics) || !reader.readU8(&wowFlutter) ||
+      !reader.readU8(&generationLoss) || !reader.readU8(&noiseWear) ||
+      !reader.readU32(&analogTape->wowFlutterSeed) || !reader.readU32(&analogTape->noiseWearSeed)) {
+    return false;
+  }
+  analogTape->modules.color = color != 0;
+  analogTape->modules.transportPhysics = transportPhysics != 0;
+  analogTape->modules.wowFlutter = wowFlutter != 0;
+  analogTape->modules.generationLoss = generationLoss != 0;
+  analogTape->modules.noiseWear = noiseWear != 0;
+  return true;
+}
+
+void writeSourceAnalog(std::vector<uint8_t>& bytes, const SourceAnalogMetadata& analog) {
+  writeI32(bytes, analog.generation);
+  writeU32(bytes, analog.seed);
+  writeU32(bytes, analog.analogFlags);
+  writeDouble(bytes, analog.recordedTapeSpeedIps);
+}
+
+bool readSourceAnalog(ByteReader& reader, SourceAnalogMetadata* analog) {
+  if (analog == nullptr) {
+    return false;
+  }
+  int32_t generation = 0;
+  if (!reader.readI32(&generation) || !reader.readU32(&analog->seed) || !reader.readU32(&analog->analogFlags) ||
+      !reader.readDouble(&analog->recordedTapeSpeedIps)) {
+    return false;
+  }
+  analog->generation = generation;
+  return true;
+}
+
 bool validGrid(const TapeGrid& grid) {
   const int mode = static_cast<int>(grid.mode);
   return std::isfinite(grid.bpm) && grid.bpm > 0.0 && grid.beatsPerBar > 0 && grid.beatUnit > 0 &&
@@ -431,6 +486,16 @@ bool validLivePhase(const LivePhaseState& phase) {
          std::isfinite(phase.depth) && phase.depth >= 0.0 && phase.depth <= 1.0;
 }
 
+bool validAnalogTape(const AnalogTapeState&) {
+  return true;
+}
+
+bool validSourceAnalog(const SourceAnalogMetadata& analog) {
+  constexpr uint32_t kKnownFlags = kSourcePrintedColor | kSourcePrintedNoise | kSourcePrintedWowFlutter | kSourcePrintedGenerationLoss;
+  return analog.generation >= 0 && (analog.analogFlags & ~kKnownFlags) == 0u &&
+         std::isfinite(analog.recordedTapeSpeedIps) && analog.recordedTapeSpeedIps > 0.0;
+}
+
 } // namespace
 
 ProjectData Engine::exportProject() const {
@@ -444,6 +509,7 @@ ProjectData Engine::exportProject() const {
   project.transport.recordMode = RecordMode::Off;
   project.dualTape = dualTape_;
   project.phase = phase_;
+  project.analogTape = analogTape_;
   for (DualMachineState& machine : project.dualTape.machines) {
     machine.isPlaying = false;
   }
@@ -456,6 +522,7 @@ ProjectData Engine::exportProject() const {
     }
     ProjectSourceData item;
     item.id = source.id;
+    item.analog = source.analog;
     const auto begin = static_cast<size_t>(source.startFrame);
     const auto end = static_cast<size_t>(source.startFrame + source.lengthFrames);
     item.left.assign(sourcePoolLeft_.begin() + static_cast<std::ptrdiff_t>(begin),
@@ -506,6 +573,8 @@ std::vector<uint8_t> serializeProjectBytes(const ProjectData& project) {
   writeDualTape(bytes, project.dualTape);
   writeU32(bytes, kLivePhaseChunkMagic);
   writeLivePhase(bytes, project.phase);
+  writeU32(bytes, kAnalogTapeChunkMagic);
+  writeAnalogTape(bytes, project.analogTape);
   writeU32(bytes, static_cast<uint32_t>(project.sources.size()));
   for (const ProjectSourceData& source : project.sources) {
     writeI32(bytes, source.id);
@@ -516,6 +585,7 @@ std::vector<uint8_t> serializeProjectBytes(const ProjectData& project) {
     for (float sample : source.right) {
       writeFloat(bytes, sample);
     }
+    writeSourceAnalog(bytes, source.analog);
   }
   writeU32(bytes, static_cast<uint32_t>(project.takes.size()));
   for (const ProjectTakeData& take : project.takes) {
@@ -569,6 +639,9 @@ Result Engine::restoreProject(const ProjectData& project) {
   if (!validLivePhase(project.phase)) {
     return {ErrorCode::InvalidArgument};
   }
+  if (!validAnalogTape(project.analogTape)) {
+    return {ErrorCode::InvalidArgument};
+  }
 
   for (const TrackMixer& track : project.mixer) {
     if (!std::isfinite(track.level) || !std::isfinite(track.pan) || track.pan < -1.0f || track.pan > 1.0f) {
@@ -584,7 +657,8 @@ Result Engine::restoreProject(const ProjectData& project) {
   int maxSourceId = 0;
   for (size_t i = 0; i < project.sources.size(); ++i) {
     const ProjectSourceData& source = project.sources[i];
-    if (source.id <= 0 || source.left.empty() || source.left.size() != source.right.size()) {
+    if (source.id <= 0 || source.left.empty() || source.left.size() != source.right.size() ||
+        !validSourceAnalog(source.analog)) {
       return {ErrorCode::InvalidArgument};
     }
     for (size_t j = i + 1; j < project.sources.size(); ++j) {
@@ -646,14 +720,20 @@ Result Engine::restoreProject(const ProjectData& project) {
   tapeLengthSamples_ = project.tapeLengthSamples;
   transport_ = project.transport;
   transport_.isPlaying = false;
+  transport_.motorEnabled = false;
+  transport_.motionActive = false;
   transport_.isRecording = false;
+  transportPhysicsBypassed_ = false;
   transport_.recordMode = RecordMode::Off;
   dualTape_ = project.dualTape;
   phase_ = project.phase;
+  analogTape_ = project.analogTape;
+  syncTransportPhysicsState(analogTape_.modules.transportPhysics || transport_.physicsEnabled);
   syncDualMachineDirections();
   for (DualMachineState& machine : dualTape_.machines) {
     machine.isPlaying = false;
   }
+  syncAllDualMotorRuntimes();
   dualPlaybackPosition_[0] = static_cast<double>(dualTape_.machines[0].playheadSample);
   dualPlaybackPosition_[1] = static_cast<double>(dualTape_.machines[1].playheadSample);
   mixer_ = project.mixer;
@@ -676,6 +756,7 @@ Result Engine::restoreProject(const ProjectData& project) {
     Source& source = sources_[i];
     source.active = true;
     source.id = sourceData.id;
+    source.analog = sourceData.analog;
     source.startFrame = static_cast<int64_t>(sourcePoolLeft_.size());
     source.lengthFrames = static_cast<int64_t>(sourceData.left.size());
     sourcePoolLeft_.insert(sourcePoolLeft_.end(), sourceData.left.begin(), sourceData.left.end());
@@ -780,6 +861,17 @@ Result deserializeProjectBytes(const std::vector<uint8_t>& bytes, ProjectData* p
     }
   }
 
+  if (reader.offset != reader.bytes.size()) {
+    const size_t beforeAnalogTape = reader.offset;
+    uint32_t chunkMagic = 0;
+    if (!reader.readU32(&chunkMagic) || chunkMagic != kAnalogTapeChunkMagic) {
+      reader.offset = beforeAnalogTape;
+      project.analogTape = {};
+    } else if (!readAnalogTape(reader, &project.analogTape)) {
+      return {ErrorCode::InvalidArgument};
+    }
+  }
+
   uint32_t sourceCount = 0;
   if (!reader.readU32(&sourceCount) || sourceCount > static_cast<uint32_t>(kMaxSources)) {
     return {ErrorCode::InvalidArgument};
@@ -805,6 +897,13 @@ Result deserializeProjectBytes(const std::vector<uint8_t>& bytes, ProjectData* p
       if (!reader.readFloat(&sample)) {
         return {ErrorCode::InvalidArgument};
       }
+    }
+    if (project.formatVersion >= 7) {
+      if (!readSourceAnalog(reader, &source.analog)) {
+        return {ErrorCode::InvalidArgument};
+      }
+    } else {
+      source.analog = {};
     }
     project.sources.push_back(std::move(source));
   }

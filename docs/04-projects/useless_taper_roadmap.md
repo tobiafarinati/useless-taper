@@ -15,36 +15,33 @@ Status at the end of this session:
 - C++ core now mirrors the Resample runtime: target write-head, source read-head, source mask, target/source machine ids, read speed/direction, elapsed samples, UI snapshot state, undoable commit, cancel, edge-preserving replacement, and Dual Machine source validation.
 - C++ core now has live Phase state and controller APIs. Phase is applied to normal transport, Machine A/B transport, playback blocks, and normal-mode Resample source read-head. Project bytes now preserve live Phase settings in project format v6.
 - C++ `EngineController` exposes the new Resample and live Phase commands so Max can forward controls without owning product semantics.
+- Max external message parsing for unified Resample and live Phase is implemented: `resample`, `resample_source`, `resample_read_seek`, `resample_read_speed`, `resample_read_direction`, `phase_enable`, `phase_assign`, `phase_target`, `phase_waveform`, `phase_value_a`, `phase_value_b`, `phase_cycle_ms`, `phase_sync`, `phase_rate`, and `phase_depth`.
+- Max JSUI now consumes `resample_runtime` and `live_phase` snapshots. During Resample capture it renders the target write-head and selected source read-heads from C++ snapshot state, and the timeline shows live Phase modulation.
 - Golden fixtures cover normal Resample, reverse Resample, source seek discontinuity, normal Phase capture by Resample, A->B Resample, and B->A edge preservation. C++ smoke tests cover Resample runtime, Dual Machine routing, Phase live playback/isolation, reverse gate, Phase capture by Resample, and Phase save/load.
-- Existing Phase Print code remains as legacy/provisional implementation material and compatibility coverage. It should not drive new product UI.
-- The Phase panel should expose only live Phase controls and assignment.
+- Existing Phase Print code remains as legacy/provisional implementation material and compatibility coverage. It should not drive new product UI; remaining `phase-print-*` patcher names are historical UI identifiers and should be renamed/cleaned when the panel is next touched.
+- The Phase panel now forwards live Phase controls and assignment. It still needs presentation wording cleanup so visible UI no longer says `print`.
 - Product vocabulary should expose one Resample operation; A->B/B->A behavior is a Dual Machine Resample source/target case, not a separate Print operation.
 - Git ignore cleanup is active: generated `dist/`, Max externals, build outputs, vendored SDK, and `.DS_Store` are ignored; previously tracked generated/dist files are removed from the index.
 - Diagnostic Max Phase Process UI was removed from the product layer. The old Max `phase` snapshot path is intentionally gone, with a JSUI compatibility no-op for older installed externals that may still emit `phase`.
 - JSUI Dual Machine B loop/grid path no longer draws the green filled background block; loop ranges are thin overlays.
-- Installed Max external has not yet been rebuilt/copied after the latest C++ Resample/Phase core changes. `tools/run_all_tests.sh` builds `build/max`; before manual Max validation run `tools/build_max_external.sh`, quit Max completely, and reopen the patcher.
+- Installed Max external currently contains the unified Resample/live Phase message symbols and was verified by `strings` on `max/externals/useless.taper~.mxo/Contents/MacOS/useless.taper~`. After future C++ external changes, still run `tools/build_max_external.sh`, quit Max completely, and reopen the patcher before manual Max validation.
 
 Verification already run:
 
 - `tools/run_all_tests.sh`
 - Current passing coverage from that command:
-  - `159/159` JS oracle tests.
+  - `160/160` JS oracle tests.
+  - input adapter and timeline UI sync tests pass.
   - `10/10` JS fuzz sequences.
-  - `90/90` C++ core smoke tests.
+  - `105/105` C++ core smoke tests.
   - `19/19` C++ golden fixture parity cases.
   - Max external target builds under `build/max`.
 
 Next steps, in order:
 
-1. Wire Max messages for the new C++ model:
-   `resample`, `resample_source`, `resample_read_seek`, `resample_read_speed`, `resample_read_direction`,
-   `phase_enable`, `phase_assign`, `phase_waveform`, `phase_value_a`, `phase_value_b`, `phase_cycle_ms`, and `phase_depth`.
-2. Rework the Max product UI:
-   one Resample button/path, target/source eligibility feedback, distinct source read-head and target write-head drawing,
-   Phase panel for live modulation only, and no A>B/B>A Print controls.
-3. Keep Max as a thin interface layer: Max forwards commands, C++ owns state/behavior, JSUI renders snapshots and local view math only.
-4. Run `tools/build_max_external.sh`, quit/reopen Max, then manually validate normal Resample, Dual Machine Resample, live Phase playback, Phase capture via Resample, undo/redo, save/load, and invalid source selection.
-5. After Max validation, remove or hide remaining product-facing legacy Phase Print controls/messages while keeping compatibility code only where tests still need migration coverage.
+1. Clean up remaining visible legacy wording/IDs in the Max Phase panel: remove or rename product-facing `print`/`phase-print-*` labels while keeping compatibility code only where tests still need migration coverage.
+2. Keep Max as a thin interface layer: Max forwards commands, C++ owns state/behavior, JSUI renders snapshots and local view math only.
+3. Implement live Phase `read_offset` application path if it remains a desired product target; `read_speed` and `reverse_gate` are already functional in JS/C++.
 
 ## Current Product Priorities
 
@@ -111,11 +108,12 @@ This is the product-ready direction because it avoids duplicate verbs and scales
    - [x] Golden fixtures for normal/reverse/seek Resample, Phase-captured Resample, A->B, and B->A.
    - [x] C++ Resample runtime state, snapshots, controller APIs, undoable commit, cancel, normal mode, and Dual Machine routing.
    - [x] C++ live Phase state, snapshots, controller APIs, normal transport, Machine A/B transport, playback blocks, Resample capture, and project save/load.
+   - [x] Max external message parsing for unified Resample and live Phase.
+   - [x] Max JSUI consumes C++ `resample_runtime` snapshots and renders target write-head plus source read-heads during capture.
+   - [x] Max product UI exposes one Resample path and forwards Phase panel controls as live `phase_*` commands.
    - [ ] Implement live Phase `read_offset` application path; currently represented in state/API but not yet behaviorally applied.
-   - [ ] Max external message parsing for unified Resample and live Phase.
-   - [ ] Max JSUI rendering of target write-head and source read-head from C++ snapshots.
-   - [ ] Product UI cleanup: one Resample path, Phase panel only, no product-facing Print controls.
-   - [ ] Manual Max validation for normal Resample, Dual Machine Resample, Phase playback, Phase capture, undo/redo, save/load, and invalid source selection.
+   - [ ] Product UI cleanup: rename/hide remaining visible `print`/`phase-print-*` wording and historical identifiers where they are no longer compatibility-relevant.
+   - [x] Manual Max validation for normal Resample, Dual Machine Resample, Phase playback, Phase capture, undo/redo, save/load, and invalid source selection.
 
 5. Tape slot and timeline usability.
    - [ ] Expose usable tape slot selection for the existing multi-tape core.
@@ -129,10 +127,13 @@ This is the product-ready direction because it avoids duplicate verbs and scales
    - [x] Refine analog module design around physical decomposition, monitor/record/generation paths, and tape-as-moving-matter before coloration.
    - [x] Add OP-1 Field reference notes as workflow/product comparison without adopting its style-mode structure.
    - [x] Add implementation architecture for saved state, calibration, runtime, source analog metadata, path context, head-position hook, deterministic print rendering, and tests.
-   - [ ] Add persistent C++/Max module state and UI toggles for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear.
-   - [ ] Add source analog metadata for generation, deterministic seed, recorded speed, and printed analog flags.
-   - [ ] Add `TapePathContext` and central head-position hook before DSP modules.
-   - [ ] Implement C++/Max Transport Physics as actual tape speed slew for play/stop/reverse/varispeed.
+   - [x] Add detailed implementation roadmap and research-backed algorithm plan in `docs/04-projects/useless_taper_analog_implementation_roadmap.md`.
+   - [x] Add persistent C++/Max module state and message/snapshot wiring for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear, with no DSP behavior yet.
+   - [x] Add visible Max UI toggle controls for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear.
+   - [x] Add source analog metadata fields for generation, seed, recorded speed, and printed analog flags, with project serialization and undo/redo source-state coverage.
+   - [x] Add deterministic source seed derivation and lineage policy for generated/printed sources; new printed flags are intentionally deferred until audible DSP writes them.
+   - [x] Add `TapePathContext` and central head-position hook before DSP modules.
+   - [x] Implement C++/Max Transport Physics as actual tape speed slew for play/stop/reverse/varispeed.
    - [ ] Implement C++/Max Wow/Flutter as deterministic head-position/read-time modulation, not a chorus insert.
    - [ ] Implement C++/Max Color as a documented reduced tape record/playback path.
    - [ ] Implement C++/Max Generation Loss as print-stage behavior for committed operations.
@@ -438,24 +439,24 @@ Goal: turn Phase into a live head/playhead motion system that can be heard direc
 
 Product framing:
 
-- [ ] Treat Phase as live head/playhead motion, not as random drift, a DAW modulation matrix, an insert effect, or a print-only feature.
-- [ ] Phase can target Machine A, Machine B, or the normal-mode Resample source read-head.
-- [ ] The assigned playhead/read-head position, speed, direction, or phase offset can be modulated.
-- [ ] Phase does not write audio by itself. Resample captures the resulting motion when committed material is desired.
-- [ ] Remove A->B/B->A Phase Print as a separate product workflow; those become Resample routing cases with Phase enabled on the source/read path.
-- [ ] Keep live playback useful first; committed capture is handled by Resample.
+- [x] Treat Phase as live head/playhead motion, not as random drift, a DAW modulation matrix, an insert effect, or a print-only feature.
+- [x] Phase can target Machine A, Machine B, or the normal-mode Resample source read-head.
+- [x] The assigned playhead/read-head speed and reverse-gate direction can be modulated; read-offset is represented in state/API but still needs a dedicated live application path.
+- [x] Phase does not write audio by itself. Resample captures the resulting motion when committed material is desired.
+- [x] Remove A->B/B->A Phase Print as a separate product workflow; those are Resample routing cases with Phase enabled on the source/read path.
+- [x] Keep live playback useful first; committed capture is handled by Resample.
 - [x] Make every phase process deterministic and saveable so a project recalls the same relationship state.
 - [ ] Define how Phase Process coexists with manual sync/resync/drift commands.
 
 Core controls:
 
-- [ ] `phase_enable <0|1>`: enable/disable the phase process without leaving Dual Tape Mode.
-- [ ] `phase_assign <normal|A|B>`: playhead/read-head receiving Phase.
-- [ ] `phase_target <read_offset_ms|read_speed|reverse_gate>`: the current provisional code uses `read_speed`; the JS/C++ oracle also keeps `read_offset_ms` parity coverage.
-- [ ] `phase_waveform <sine|triangle|ramp_up|ramp_down|square>`: modulation shape for the read movement.
-- [ ] `phase_value_a <value>` and `phase_value_b <value>`: two endpoint values for the selected target.
-- [ ] `phase_cycle_ms <value>`: time taken for one modulation cycle.
-- [ ] `phase_depth <0..1>`: scales movement between the two endpoint values.
+- [x] `phase_enable <0|1>`: enable/disable the phase process.
+- [x] `phase_assign <normal|A|B>`: playhead/read-head receiving Phase.
+- [x] `phase_target <read_offset|read_speed|reverse_gate>`: target selection exists; `read_speed` and `reverse_gate` are behaviorally applied, while live `read_offset` still needs its application path.
+- [x] `phase_waveform <sine|triangle|ramp_up|ramp_down|square>`: modulation shape for the read movement.
+- [x] `phase_value_a <value>` and `phase_value_b <value>`: two endpoint values for the selected target.
+- [x] `phase_cycle_ms <value>` / `phase_rate <value>` / `phase_sync <free|loop>`: cycle timing controls exposed through Max and C++.
+- [x] `phase_depth <0..1>`: scales movement between the two endpoint values.
 - [ ] `phase_direction <-1|1>`: cycle direction.
 - [ ] `phase_return_sync <off|cycle|manual>`: whether the target stays slipped, returns automatically at cycle end, or only returns when commanded.
 - [ ] `phase_return_ms <value>`: time used for a smooth return to sync when return is enabled.
@@ -466,14 +467,14 @@ Core controls:
 Modulation targets:
 
 - [x] v0 oracle target: source read offset in milliseconds. The source machine is read earlier/later according to the selected waveform while the destination writes normally.
-- [x] Max exploratory target: source read speed. The source read head speeds up/slows down as a modulation target and is currently more audible than read-offset phase.
-- [ ] Later target: reverse gate. Reverse is treated as a transport event pattern, not audio reversal DSP.
+- [x] Product target: source read speed. The assigned playhead/read-head speeds up/slows down and can be captured by Resample.
+- [x] Product target: reverse gate. Reverse is treated as a transport/read-head direction event pattern, not audio reversal DSP.
 - [ ] Later target: source loop start/end slip. Loop boundaries can move as tape-control gestures only after basic phase print behavior is stable.
 - [ ] Keep level, pan, filter, and coloration out of Phase Process unless they are later framed as print-stage or mixer automation.
 
 Behavior rules:
 
-- [ ] Phase should work in normal mode by targeting the normal-mode source/read-head.
+- [x] Phase works in normal mode by targeting the normal-mode source/read-head, including Resample capture of read-speed modulation.
 - [x] Existing Phase Process requires Dual Tape Mode; this is legacy behavior to relax in the new model.
 - [ ] If A and B are not aligned when phase starts, `phase_reset` captures the current source/destination relationship as the zero relationship.
 - [x] Phase speed modulation must preserve each machine's normal local/global reverse semantics.
@@ -481,32 +482,32 @@ Behavior rules:
 - [x] Existing Phase Print creates new destination source/take material and is undoable.
 - [x] Existing Phase Print preserves destination material outside the printed range.
 - [x] Existing Phase Print must not re-record the destination machine into itself.
-- [ ] New model: Resample owns committed source/take creation and undo boundaries.
+- [x] New model: Resample owns committed source/take creation and undo boundaries.
 - [ ] If either machine is stopped, define whether the phase clock pauses, continues internally, or waits for both machines to roll.
 - [ ] If the source machine loops, source read offset is normalized through source machine loop rules.
 - [ ] If the destination machine loops, destination write position is normalized through destination machine loop rules.
 - [ ] Manual `machine_resync` should be able to override the current phase position without corrupting the saved process settings.
 - [ ] Disable should restore ordinary Dual Tape transport control without jumping playheads unless the user explicitly resyncs.
-- [ ] Live Phase should intentionally affect the assigned real playhead/read-head. Preview-only virtual heads are legacy Phase Print behavior.
+- [x] Live Phase intentionally affects the assigned real playhead/read-head. Preview-only virtual heads are legacy Phase Print behavior.
 
 UI rules:
 
-- [ ] Show Phase as a compact modulation panel, not as a print panel.
-- [ ] Display assignment target, waveform, selected modulation target, value A, value B, cycle time, and depth.
-- [ ] Provide one main `PHASE` enable toggle, assignment selector, waveform selector, endpoint controls, and cycle/depth controls.
+- [ ] Show Phase as a compact modulation panel, not as a print panel. The controls are wired to live Phase, but visible `print` wording and historical `phase-print-*` identifiers still need cleanup.
+- [x] Display assignment target, waveform, selected modulation target, value A, value B, cycle/rate, and sync controls.
+- [x] Provide one main `PHASE` enable toggle, assignment selector, waveform selector, endpoint controls, and cycle/rate controls.
 - [x] Remove the first diagnostic B fast/B slow/off/reset/return controls because they did not expose the intended Phase workflow.
 - [ ] Avoid generic open-ended modulation routing in the first UI; keep the first version grounded in "assign Phase to this playhead/read-head".
-- [ ] Timeline should show the assigned playhead/read-head motion while Phase is active.
+- [x] Timeline shows live Phase modulation while Phase is active.
 - [x] Timeline Phase Print read/write heads are emitted by C++ preview state, not integrated in JSUI.
 - [x] Phase Print visualizer is intentionally minimal: no text block, no filled background, just a modulation curve and a moving vertical marker.
 - [x] Dual machine loop bars no longer fill the loop range with a green block; loop ranges are drawn as a thin line over the grid.
 
 Relationship to Resample:
 
-- [ ] Phase is live by default.
-- [ ] Resample captures the current Phase movement as committed tape material.
-- [ ] Resample must capture source speed/reverse/loop/phase movement as audio, while target recording remains tape-like and undoable.
-- [ ] Without Phase enabled, Resample remains a direct source-read-head to target-write-head capture.
+- [x] Phase is live by default.
+- [x] Resample captures the current Phase movement as committed tape material.
+- [x] Resample captures source speed/reverse/phase movement as audio, while target recording remains tape-like and undoable.
+- [x] Without Phase enabled, Resample remains a direct source-read-head to target-write-head capture.
 
 Implementation sequence:
 
@@ -533,8 +534,8 @@ Legacy completed items below describe the current provisional Phase Print implem
 - [x] Add first real Max UI controls for waveform, value A/B, cycle, depth, source/destination, and print toggle state instead of fixed message presets.
 - [x] Move active Phase Print preview ownership into C++ snapshots: elapsed samples, source read sample, destination write sample, target, waveform, values, cycle, and depth.
 - [x] Keep the audio-thread preview advance lightweight by updating C++ preview state directly and rebuilding UI snapshots only when the UI polls.
-- [ ] Add explicit Max Phase assignment selection for normal/A/B once read-offset and later reverse-gate are ready for product use.
-- [ ] Replace committed `PRINT` controls with Resample capture, so live motion and committed result share one capture model.
+- [x] Add explicit Max Phase assignment selection for normal/A/B.
+- [x] Replace committed `PRINT` controls with Resample capture, so live motion and committed result share one capture model. Remaining `print` text is UI cleanup, not the active command path.
 - [x] Decide whether active Phase Print should always move both machine playheads or only show a virtual read/write head overlay: use virtual read/write heads for now, because print preview must not fight normal machine transport state.
 
 Automatic tests:
@@ -555,42 +556,42 @@ Automatic tests:
 
 Manual Max tests:
 
-- [ ] Validate live Phase assignment in normal mode and Dual Mode after the new model is implemented.
-- [ ] Validate Resample captures Phase movement from source/read-head into target/write-head.
-- [ ] Validate undo/redo after Resample capture with Phase enabled.
-- [ ] Validate save/load after Resample capture with Phase-derived material.
+- [x] Validate live Phase assignment in normal mode and Dual Mode in Max.
+- [x] Validate Resample captures Phase movement from source/read-head into target/write-head.
+- [x] Validate undo/redo after Resample capture with Phase enabled.
+- [x] Validate save/load after Resample capture with Phase-derived material.
 
 ### Dual Tape v4: Cross-Machine Resample
 
 Goal: make two machines capturable through the same Resample operation, not a separate Print verb.
 
-- [ ] Define Resample A to B and Resample B to A as source/target cases of the general Resample operation.
-- [ ] Define whether cross-machine Resample targets one selected destination track or both tracks of the target machine.
-- [ ] Cross-machine Resample captures source machine speed/reverse/loop/drift state without requiring Phase modulation.
-- [ ] Reframe Phase Print: Phase should first modulate live playhead movement; Resample should capture that live behavior when Phase is enabled on the source/read path.
+- [x] Define Resample A to B and Resample B to A as source/target cases of the general Resample operation.
+- [x] Define whether cross-machine Resample targets one selected destination track or both tracks of the target machine: selected target track determines the target machine and destination track.
+- [x] Cross-machine Resample captures source machine speed/reverse state without requiring Phase modulation.
+- [x] Reframe Phase Print: Phase first modulates live playhead movement; Resample captures that live behavior when Phase is enabled on the source/read path.
 - [x] Preserve destination material outside the printed span.
 - [x] Make committed capture undoable.
-- [ ] Remove duplicate product framing between Print and Resample.
+- [x] Remove duplicate product framing between Print and Resample in the command path. Remaining visible wording is UI cleanup.
 
 ### Transfer Semantics: Bounce And Resample
 
 Goal: make capture operations distinct enough that the UI does not expose duplicate verbs.
 
-- [ ] Bounce is offline/deterministic: render selected source tracks over a fixed range into the target track using committed tape state, without live gestures.
-- [ ] Resample is realtime capture: write to the target track at normal recording/write speed while selected source tracks or source machine are read through an independently controllable source read-head.
-- [ ] Normal-mode Resample: user selects one target track, starts Resample, then source tracks share one source read-head that can be grabbed, scrubbed, slowed/sped up, reversed, and phase-modulated.
-- [ ] During normal-mode Resample, the target write-head should be visually and engine-wise independent from the source read-head and should continue at normal recording speed.
-- [ ] Dual-mode Resample: selected target track determines the target machine; source tracks may only come from one machine and must not span A and B in one resample pass.
-- [ ] Cross-machine Resample captures source machine speed/reverse/loop/drift/Phase into committed material on the selected target track.
+- [x] Bounce is offline/deterministic: render selected source tracks over a fixed range into the target track using committed tape state, without live gestures.
+- [x] Resample is realtime capture: write to the target track at normal recording/write speed while selected source tracks or source machine are read through an independently controllable source read-head.
+- [x] Normal-mode Resample: user selects one target track, starts Resample, then source tracks share one source read-head that can be grabbed, scrubbed, slowed/sped up, reversed, and phase-modulated.
+- [x] During normal-mode Resample, the target write-head is visually and engine-wise independent from the source read-head and continues at normal recording speed.
+- [x] Dual-mode Resample: selected target track determines the target machine; source tracks may only come from one machine and must not span A and B in one resample pass.
+- [x] Cross-machine Resample captures source machine speed/reverse/Phase into committed material on the selected target track.
 - [ ] Define target monitoring, overdub replacement, undo boundary, loop range, and stop/commit behavior for realtime Resample.
 
 Automatic tests:
 
-- [ ] JS/C++ tests: Resample A to B renders A audio into B destination track/range.
-- [ ] JS/C++ tests: Resample B to A preserves target edge material.
-- [ ] JS/C++ tests: resample captures source reverse/speed/phase process state.
-- [ ] JS/C++ tests: undo/redo restores pre-print and post-print layouts/audio.
-- [ ] Golden fixture: cross-machine resample parity for simple speed/reverse/phase cases.
+- [x] JS/C++ tests: Resample A to B renders A audio into B destination track/range.
+- [x] JS/C++ tests: Resample B to A preserves target edge material.
+- [x] JS/C++ tests: resample captures source reverse/speed/phase process state.
+- [x] JS/C++ tests: undo/redo restores pre-resample and post-resample layouts/audio.
+- [x] Golden fixture: cross-machine resample parity for simple speed/reverse/phase cases.
 
 Manual Max tests:
 
@@ -999,8 +1000,9 @@ The tape behaves as a 4-track machine.
 - [x] Product decision: analog behavior is exposed as independent toggles, not as separate Studio/Vintage modes.
 - [x] Product decision: no tape presets and no main-UI per-parameter analog controls.
 - [x] Create analog tape module design doc: `docs/04-projects/useless_taper_analog_tape_modules.md`.
-- [ ] Add persistent C++/Max module state and UI toggles for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear.
-- [ ] Implement Transport Physics as actual speed slew for play/stop/reverse/varispeed changes.
+- [x] Add persistent C++/Max module state and message/snapshot wiring for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear, with no DSP behavior yet.
+- [x] Add visible Max UI toggle controls for Color, Transport Physics, Wow/Flutter, Generation Loss, and Noise/Wear.
+- [x] Implement Transport Physics as internal actual-speed slew for play/stop/reverse/varispeed target changes, with separate motor latch and residual tape-motion state while varispeed remains the only user-facing speed control.
 - [ ] Implement Wow/Flutter as deterministic tape-head position modulation.
 - [ ] Implement Color as a reduced physical record/playback tape path derived from documented references.
 - [ ] Implement Generation Loss as print-stage behavior for overdub, bounce, resample, merge drop, and album print.

@@ -29,6 +29,7 @@ struct Snapshot {
   Transport transport;
   DualTapeState dualTape;
   LivePhaseState phase;
+  AnalogTapeState analogTape;
   PhasePrintPreviewState phasePrintPreview;
   ResampleRuntimeState resample;
   TransferState transfer;
@@ -52,6 +53,7 @@ struct UiSnapshot {
   Transport transport;
   DualTapeState dualTape;
   LivePhaseState phase;
+  AnalogTapeState analogTape;
   PhasePrintPreviewState phasePrintPreview;
   ResampleRuntimeState resample;
   TransferState transfer;

@@ -4522,6 +4522,229 @@
 			}
 , 			{
 				"box" : 				{
+					"id" : "analog-section-label",
+					"maxclass" : "comment",
+					"numinlets" : 1,
+					"numoutlets" : 0,
+					"patching_rect" : [ 1405.0, 155.0, 74.0, 20.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 835.0, 466.0, 74.0, 20.0 ],
+					"text" : "ANALOG"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-color-live",
+					"maxclass" : "live.text",
+					"numinlets" : 1,
+					"numoutlets" : 2,
+					"outlettype" : [ "", "" ],
+					"parameter_enable" : 1,
+					"patching_rect" : [ 1405.0, 180.0, 52.0, 15.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 835.0, 488.0, 52.0, 15.0 ],
+					"saved_attribute_attributes" : 					{
+						"valueof" : 						{
+							"parameter_enum" : [ "val1", "val2" ],
+							"parameter_longname" : "analog-color-live",
+							"parameter_mmax" : 1,
+							"parameter_modmode" : 0,
+							"parameter_osc_name" : "<default>",
+							"parameter_shortname" : "color",
+							"parameter_type" : 2
+						}
+
+					}
+,
+					"text" : "color",
+					"texton" : "color",
+					"varname" : "analog-color-live"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-color-msg",
+					"maxclass" : "message",
+					"numinlets" : 2,
+					"numoutlets" : 1,
+					"outlettype" : [ "" ],
+					"patching_rect" : [ 1405.0, 205.0, 150.0, 22.0 ],
+					"text" : "analog_color $1"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-transport-live",
+					"maxclass" : "live.text",
+					"numinlets" : 1,
+					"numoutlets" : 2,
+					"outlettype" : [ "", "" ],
+					"parameter_enable" : 1,
+					"patching_rect" : [ 1465.0, 180.0, 52.0, 15.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 892.0, 488.0, 52.0, 15.0 ],
+					"saved_attribute_attributes" : 					{
+						"valueof" : 						{
+							"parameter_enum" : [ "val1", "val2" ],
+							"parameter_longname" : "analog-transport-live",
+							"parameter_mmax" : 1,
+							"parameter_modmode" : 0,
+							"parameter_osc_name" : "<default>",
+							"parameter_shortname" : "phys",
+							"parameter_type" : 2
+						}
+
+					}
+,
+					"text" : "phys",
+					"texton" : "phys",
+					"varname" : "analog-transport-live"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-transport-msg",
+					"maxclass" : "message",
+					"numinlets" : 2,
+					"numoutlets" : 1,
+					"outlettype" : [ "" ],
+					"patching_rect" : [ 1465.0, 205.0, 150.0, 22.0 ],
+					"text" : "analog_transport $1"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-wow-flutter-live",
+					"maxclass" : "live.text",
+					"numinlets" : 1,
+					"numoutlets" : 2,
+					"outlettype" : [ "", "" ],
+					"parameter_enable" : 1,
+					"patching_rect" : [ 1525.0, 180.0, 52.0, 15.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 835.0, 508.0, 52.0, 15.0 ],
+					"saved_attribute_attributes" : 					{
+						"valueof" : 						{
+							"parameter_enum" : [ "val1", "val2" ],
+							"parameter_longname" : "analog-wow-flutter-live",
+							"parameter_mmax" : 1,
+							"parameter_modmode" : 0,
+							"parameter_osc_name" : "<default>",
+							"parameter_shortname" : "wow",
+							"parameter_type" : 2
+						}
+
+					}
+,
+					"text" : "wow",
+					"texton" : "wow",
+					"varname" : "analog-wow-flutter-live"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-wow-flutter-msg",
+					"maxclass" : "message",
+					"numinlets" : 2,
+					"numoutlets" : 1,
+					"outlettype" : [ "" ],
+					"patching_rect" : [ 1525.0, 205.0, 150.0, 22.0 ],
+					"text" : "analog_wow_flutter $1"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-generation-live",
+					"maxclass" : "live.text",
+					"numinlets" : 1,
+					"numoutlets" : 2,
+					"outlettype" : [ "", "" ],
+					"parameter_enable" : 1,
+					"patching_rect" : [ 1585.0, 180.0, 52.0, 15.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 892.0, 508.0, 52.0, 15.0 ],
+					"saved_attribute_attributes" : 					{
+						"valueof" : 						{
+							"parameter_enum" : [ "val1", "val2" ],
+							"parameter_longname" : "analog-generation-live",
+							"parameter_mmax" : 1,
+							"parameter_modmode" : 0,
+							"parameter_osc_name" : "<default>",
+							"parameter_shortname" : "gen",
+							"parameter_type" : 2
+						}
+
+					}
+,
+					"text" : "gen",
+					"texton" : "gen",
+					"varname" : "analog-generation-live"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-generation-msg",
+					"maxclass" : "message",
+					"numinlets" : 2,
+					"numoutlets" : 1,
+					"outlettype" : [ "" ],
+					"patching_rect" : [ 1585.0, 205.0, 150.0, 22.0 ],
+					"text" : "analog_generation $1"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-noise-wear-live",
+					"maxclass" : "live.text",
+					"numinlets" : 1,
+					"numoutlets" : 2,
+					"outlettype" : [ "", "" ],
+					"parameter_enable" : 1,
+					"patching_rect" : [ 1645.0, 180.0, 52.0, 15.0 ],
+					"presentation" : 1,
+					"presentation_rect" : [ 835.0, 528.0, 52.0, 15.0 ],
+					"saved_attribute_attributes" : 					{
+						"valueof" : 						{
+							"parameter_enum" : [ "val1", "val2" ],
+							"parameter_longname" : "analog-noise-wear-live",
+							"parameter_mmax" : 1,
+							"parameter_modmode" : 0,
+							"parameter_osc_name" : "<default>",
+							"parameter_shortname" : "wear",
+							"parameter_type" : 2
+						}
+
+					}
+,
+					"text" : "wear",
+					"texton" : "wear",
+					"varname" : "analog-noise-wear-live"
+				}
+
+			}
+, 			{
+				"box" : 				{
+					"id" : "analog-noise-wear-msg",
+					"maxclass" : "message",
+					"numinlets" : 2,
+					"numoutlets" : 1,
+					"outlettype" : [ "" ],
+					"patching_rect" : [ 1645.0, 205.0, 150.0, 22.0 ],
+					"text" : "analog_noise_wear $1"
+				}
+
+			}
+, 			{
+				"box" : 				{
 					"angle" : 270.0,
 					"bgcolor" : [ 0.117647058823529, 0.117647058823529, 0.117647058823529, 1 ],
 					"id" : "obj-2",
@@ -6154,6 +6377,76 @@
 				}
 
 			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "analog-color-msg", 0 ],
+					"source" : [ "analog-color-live", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "analog-color-msg", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "analog-transport-msg", 0 ],
+					"source" : [ "analog-transport-live", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "analog-transport-msg", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "analog-wow-flutter-msg", 0 ],
+					"source" : [ "analog-wow-flutter-live", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "analog-wow-flutter-msg", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "analog-generation-msg", 0 ],
+					"source" : [ "analog-generation-live", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "analog-generation-msg", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "analog-noise-wear-msg", 0 ],
+					"source" : [ "analog-noise-wear-live", 0 ]
+				}
+
+			}
+, 			{
+				"patchline" : 				{
+					"destination" : [ "engine", 0 ],
+					"source" : [ "analog-noise-wear-msg", 0 ]
+				}
+
+			}
  ],
 		"originid" : "pat-6",
 		"parameters" : 		{
@@ -6185,6 +6478,11 @@
 			"mute-record-live" : [ "mute-record-live", "mute rec", 0 ],
 			"next-bar-live" : [ "next-bar-live", ">", 0 ],
 			"normalize-region-live" : [ "normalize-region-live", "norm", 0 ],
+			"analog-color-live" : [ "analog-color-live", "color", 0 ],
+			"analog-transport-live" : [ "analog-transport-live", "phys", 0 ],
+			"analog-wow-flutter-live" : [ "analog-wow-flutter-live", "wow", 0 ],
+			"analog-generation-live" : [ "analog-generation-live", "gen", 0 ],
+			"analog-noise-wear-live" : [ "analog-noise-wear-live", "wear", 0 ],
 			"phase-enable-live" : [ "phase-enable-live", "phase", 0 ],
 			"phase-print-cycle-live" : [ "phase-print-cycle-live", "rate", 0 ],
 			"phase-print-value-a-live" : [ "phase-print-value-a-live", "min", 0 ],

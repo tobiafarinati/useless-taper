@@ -10,6 +10,8 @@ c++ -std=c++17 -Wall -Wextra -Werror \
   -I"$root_dir/include" \
   -I"$root_dir/vendor/miniaudio" \
   "$root_dir/src/useless_taper_core/audio_file.cpp" \
+  "$root_dir/src/useless_taper_core/analog/tape_path.cpp" \
+  "$root_dir/src/useless_taper_core/analog/transport_motor.cpp" \
   "$root_dir/src/useless_taper_core/engine.cpp" \
   "$root_dir/src/useless_taper_core/engine_controller.cpp" \
   "$root_dir/src/useless_taper_core/engine_transport.cpp" \
@@ -26,6 +28,8 @@ c++ -std=c++17 -Wall -Wextra -Werror \
   -I"$root_dir/include" \
   -I"$root_dir/vendor/miniaudio" \
   "$root_dir/src/useless_taper_core/audio_file.cpp" \
+  "$root_dir/src/useless_taper_core/analog/tape_path.cpp" \
+  "$root_dir/src/useless_taper_core/analog/transport_motor.cpp" \
   "$root_dir/src/useless_taper_core/engine.cpp" \
   "$root_dir/src/useless_taper_core/engine_controller.cpp" \
   "$root_dir/src/useless_taper_core/engine_transport.cpp" \
