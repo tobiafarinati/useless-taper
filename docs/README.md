@@ -36,10 +36,6 @@ docs/
     useless_taper_reference_research.md
     useless_taper_reference_notes.md
 
-  99-reference/
-    ableton_move_complete_guide.txt
-    ableton_move_manual.pdf
-
   archive/
     README.md                reserved for deprecated/speculative notes
 ```
@@ -80,7 +76,6 @@ For the current tape recorder project:
 These are useful references, but they are too large or too specific for default startup context:
 
 ```text
-99-reference/*
 archive/*
 ```
 
